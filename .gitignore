@@ -1,0 +1,27 @@
+# Release zips, created by tools/package_plugin.py
+dist/
+
+# --- Python ---------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# --- Editors / OS ---------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Agent tooling --------------------------------------------------------
+.claude/settings.local.json
+.claude/worktrees/
+
+# --- Misc -----------------------------------------------------------------
+*.tmp
+*.bak
+*.log
