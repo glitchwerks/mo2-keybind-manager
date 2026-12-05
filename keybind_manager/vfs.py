@@ -194,13 +194,7 @@ class OrganizerVfs:
         return self._org.modsPath()
 
     def custom_controlmap(self) -> str:
-        # In-game remaps live outside Data: the profile folder when the
-        # profile has local game settings, else the game's documents folder.
-        # Exact location to be confirmed in M2/M3 against a real install.
-        profile = self._org.profile()
-        if profile.localSettingsEnabled():
-            folder = profile.absolutePath()
-        else:
-            folder = self._org.managedGame().documentsDirectory().absolutePath()
-        path = os.path.join(folder, "ControlMap_Custom.txt")
+        # In-game remaps live in the game root folder, outside Data and the VFS.
+        game = self._org.managedGame().gameDirectory().absolutePath()
+        path = os.path.join(game, "ControlMap_Custom.txt")
         return path if os.path.isfile(path) else ""

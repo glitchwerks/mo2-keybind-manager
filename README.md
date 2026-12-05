@@ -13,7 +13,7 @@ Tools menu entry shows a scan summary.
 |---|---|---|
 | MCM Helper hotkeys | `MCM/Config/<Mod>/keybinds.json` + `MCM/Settings/keybinds.json` | user keys from Overwrite |
 | MCM Helper keymaps | `MCM/Config/<Mod>/config.json` + `settings.ini` + `MCM/Settings/<Mod>.ini` | user value replaces default; modifiers paired |
-| Vanilla controls | `ControlMap_Custom.txt`, else winning `Interface/Controls/PC/controlmap.txt`, else bundled table | contexts from block headers |
+| Vanilla controls | winning `Interface/Controls/PC/controlmap.txt`, else bundled table, with `ControlMap_Custom.txt` (game root) applied over it | contexts from block headers |
 | Can't read | plain SkyUI MCMs, `GlobalValue` keymaps | keys live in the save; listed by name |
 
 SKSE plugin configs, ENB and ReShade come in milestone 4.

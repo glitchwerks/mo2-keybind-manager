@@ -66,6 +66,20 @@ class TestUserOverDefault(unittest.TestCase):
         self.assertEqual(b.chord, KeyChord(11))
         self.assertEqual([(l.origin, l.raw_value) for l in b.layers], [("Orig", "10")])
 
+    def test_losing_user_copy_never_wins(self):
+        # Overwrite's user INI shadows the mod-provided one, even without the key.
+        files = {
+            "mods/Orig/MCM/Config/M/config.json": config(("iK:S", "ModSettingInt")),
+            "mods/Orig/MCM/Config/M/settings.ini": "[S]\niK=34\n",
+            "mods/Preset/MCM/Settings/M.ini": "[S]\niK=35\n",
+            "overwrite/MCM/Settings/M.ini": "[S]\niOther=1\n",
+        }
+        with TempTree(files) as root:
+            b = PARSER.parse(DirVfs(root)).binds[0]
+        self.assertEqual(b.chord, KeyChord(34))
+        self.assertEqual(b.status, BindStatus.DEFAULT)
+        self.assertEqual(sorted(l.raw_value for l in b.layers), ["35"])
+
     def test_bad_value_warns(self):
         files = {
             "mods/M/MCM/Config/M/config.json": config(("iK:S", "ModSettingInt")),
@@ -146,6 +160,17 @@ class TestLabels(unittest.TestCase):
 
 
 class TestTranslations(unittest.TestCase):
+    def test_broken_translation_keeps_binds(self):
+        files = {
+            "mods/M/MCM/Config/M/config.json": config(("iK:S", "ModSettingInt")),
+            "mods/M/MCM/Config/M/settings.ini": "[S]\niK=2\n",
+            "mods/M/Interface/Translations/M_english.txt": b"\xff\xfeA",
+        }
+        with TempTree(files) as root:
+            r = PARSER.parse(DirVfs(root))
+        self.assertEqual([b.chord for b in r.binds], [KeyChord(2)])
+        self.assertEqual(len(r.warnings), 1)
+
     def test_dollar_labels_resolve(self):
         files = {
             "mods/M/MCM/Config/M/config.json": json.dumps({"pages": [{"content": [

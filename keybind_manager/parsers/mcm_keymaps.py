@@ -11,7 +11,7 @@ from ..keycodes import is_unbound, parse_int
 from ..model import (GAMEPLAY, BindStatus, CantRead, KeyChord, Keybind, ParseResult,
                      SetIn, SourceRef)
 from ..vfs import Vfs, resolve
-from .mcm_common import (CONFIG_ROOT, SETTINGS_ROOT, SRC_INI, SRC_SAVE, IniValue,
+from .mcm_common import (CONFIG_ROOT, SETTINGS_ROOT, SRC_INI, SRC_SAVE,
                          KeymapControl, McmMod, bare_name, ini_value, load_mcm_mods,
                          modifier_base)
 
@@ -36,26 +36,27 @@ def _resolve(vfs: Vfs, mod: McmMod, control: KeymapControl,
         return None
     user_vfs = f"{SETTINGS_ROOT}/{mod.folder}.ini"
     default_vfs = f"{CONFIG_ROOT}/{mod.folder}/settings.ini"
-    user = ini_value(vfs, user_vfs, section, setting, KIND, control.id, result)
-    default = ini_value(vfs, default_vfs, section, setting, KIND, control.id, result)
-    found: list[IniValue] = user + default
-    if not found:
+    user, user_losers = ini_value(vfs, user_vfs, section, setting, KIND, control.id, result)
+    default, default_losers = ini_value(vfs, default_vfs, section, setting, KIND, control.id,
+                                        result)
+    candidates = [v for v in (user, default) if v is not None]
+    if not candidates:
         # MCM Helper returns -1 for a setting it has no value for.
         ref = SourceRef(KIND, mod.config_vfs or default_vfs,
                         resolve(vfs, mod.config_vfs or default_vfs), mod.owner,
                         SetIn.MOD_DEFAULT, control.line, None, "", control.id)
         return _Value(None, BindStatus.NO_KEY, ref, ())
-    winner = found[0]
+    winner = candidates[0]
     code = parse_int(winner.entry.value)
     if code is None:
         result.warnings.append(
             f"{mod.owner}: {winner.ref.vfs_path} line {winner.entry.line} "
             f"is not an int ({winner.entry.value!r})")
         return None
-    layers = tuple(v.ref for v in found[1:])
+    layers = tuple(v.ref for v in candidates[1:] + user_losers + default_losers)
     if is_unbound(code):
         return _Value(None, BindStatus.UNBOUND, winner.ref, layers)
-    status = BindStatus.SET_IN_GAME if user else BindStatus.DEFAULT
+    status = BindStatus.SET_IN_GAME if user is not None else BindStatus.DEFAULT
     return _Value(code, status, winner.ref, layers)
 
 

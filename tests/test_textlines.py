@@ -5,7 +5,7 @@ from keybind_manager.textlines import (JsonError, find_json_key_line, ini_lookup
 
 
 class TestScanIni(unittest.TestCase):
-    TEXT = "﻿; comment\n[Keys]\nuTargetLockKey = 258 ; inline\n# also comment\n" \
+    TEXT = "\ufeff; comment\n[Keys]\nuTargetLockKey = 258 ; inline\n# also comment\n" \
            "iKey=10\n[keys]\nIKEY=11\nnot a setting\n"
 
     def test_entries_and_positions(self):

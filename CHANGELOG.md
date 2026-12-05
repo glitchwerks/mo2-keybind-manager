@@ -22,8 +22,9 @@ All notable changes to this project are documented here. This project adheres to
     `MCM/Settings/<Mod>.ini` replacing the `settings.ini` default (kept as a
     layer), modifier pairing by name, unpaired modifiers kept, `$` labels
     translated.
-  - `controlmap.txt` reader with context blocks; `ControlMap_Custom.txt` wins when
-    present; a bundled vanilla table is used when no loose file exists.
+  - `controlmap.txt` reader with context blocks; a bundled vanilla table is used when
+    no loose file exists. `ControlMap_Custom.txt` (game root) overrides single
+    assignments; a non-text file is reported and the base map kept.
   - Mods with save-bound keys (plain SkyUI MCMs, GlobalValue keymaps) listed as
     "Can't read".
   - Conflict engine: Conflict, Overlap, Modifier warning, Unpaired, and Same mod

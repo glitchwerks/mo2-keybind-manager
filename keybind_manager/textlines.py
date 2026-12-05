@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 
 def strip_bom(text: str) -> str:
-    return text[1:] if text.startswith("﻿") else text
+    return text[1:] if text.startswith("\ufeff") else text
 
 
 # --- INI -----------------------------------------------------------------------

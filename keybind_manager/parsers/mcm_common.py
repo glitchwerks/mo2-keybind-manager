@@ -78,7 +78,7 @@ def _source_kind(control: dict) -> str:
     return SRC_HOTKEY
 
 
-def _translations(vfs: Vfs, names: list[str]) -> dict[str, str]:
+def _translations(vfs: Vfs, names: list[str], result: ParseResult) -> dict[str, str]:
     """``$key -> text`` from Interface/Translations/<name>_english.txt."""
     for name in names:
         copies = vfs.origins(f"Interface/Translations/{name}_english.txt")
@@ -89,8 +89,12 @@ def _translations(vfs: Vfs, names: list[str]) -> dict[str, str]:
                 data = f.read()
         except OSError:
             continue
-        text = data.decode("utf-16") if data[:2] in (b"\xff\xfe", b"\xfe\xff") \
-            else data.decode("utf-8", errors="replace").lstrip("﻿")
+        try:
+            text = data.decode("utf-16") if data[:2] in (b"\xff\xfe", b"\xfe\xff") \
+                else data.decode("utf-8", errors="replace").lstrip("\ufeff")
+        except UnicodeDecodeError as exc:
+            result.warnings.append(f"{copies[0].origin}: {copies[0].real_path}: {exc}")
+            return {}
         out = {}
         for line in text.splitlines():
             key, sep, value = line.partition("\t")
@@ -129,7 +133,7 @@ def load_mcm_mods(vfs: Vfs, result: ParseResult) -> list[McmMod]:
                     pos = doc.key_positions.get(path + ("id",))
                     mod.keymaps.append(KeymapControl(
                         cid, str(control.get("text") or cid), kind, pos.line if pos else None))
-        mod.translations = _translations(vfs, list(dict.fromkeys([folder, mod_name])))
+        mod.translations = _translations(vfs, list(dict.fromkeys([folder, mod_name])), result)
         mods.append(mod)
     return mods
 
@@ -143,13 +147,14 @@ class IniValue:
 
 
 def ini_value(vfs: Vfs, vfs_path: str, section: str, key: str, kind: str,
-              setting: str, result: ParseResult) -> list[IniValue]:
-    """The value of ``[section] key`` in every copy of an INI, winner first.
+              setting: str, result: ParseResult) -> tuple[IniValue | None, list[IniValue]]:
+    """``[section] key`` in the winning copy of an INI, plus losing copies.
 
-    Copies without the key are left out.
+    MO2 shadows whole files, so only the winning copy is what the game reads;
+    a value in a losing copy is provenance (a layer), never the effective one.
     """
-    out = []
-    for copy in vfs.origins(vfs_path):
+    winner, losers = None, []
+    for i, copy in enumerate(vfs.origins(vfs_path)):
         try:
             entries = scan_ini(read_text(copy.real_path))
         except OSError as exc:
@@ -158,11 +163,15 @@ def ini_value(vfs: Vfs, vfs_path: str, section: str, key: str, kind: str,
         entry = ini_lookup(entries).get((section.casefold(), key.casefold()))
         if entry is None:
             continue
-        out.append(IniValue(entry, SourceRef(
+        value = IniValue(entry, SourceRef(
             kind=kind, vfs_path=vfs_path, real_path=copy.real_path, origin=copy.origin,
             set_in=set_in_for(vfs, vfs_path, copy.real_path), line=entry.line,
-            column=entry.column, raw_value=entry.value, setting=setting)))
-    return out
+            column=entry.column, raw_value=entry.value, setting=setting))
+        if i == 0:
+            winner = value
+        else:
+            losers.append(value)
+    return winner, losers
 
 
 _TYPE_PREFIX = re.compile(r"^[iubfs](?=[A-Z])")

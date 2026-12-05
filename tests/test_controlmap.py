@@ -62,14 +62,27 @@ class TestParser(unittest.TestCase):
         self.assertNotIn(("Lockpicking", "RotatePick", "Mouse"), b)
         self.assertEqual(len(r.binds), 6)
 
-    def test_custom_overrides_loose(self):
+    def test_custom_overrides_single_assignments(self):
         files = {f"mods/Base Map/{CM}": TEXT,
-                 "custom/ControlMap_Custom.txt": "// Main Gameplay\nSprint\t0x2a\t0xff\t0xff\t1\t0\t1\t0x8\n"}
+                 "custom/ControlMap_Custom.txt": "// Main Gameplay\nSprint\t0x2a\t0xff\t0x0040\t1\t0\t1\t0x8\n"}
         with TempTree(files) as root:
             r = ControlMapParser(bundled_path="/nonexistent").parse(DirVfs(root))
-        self.assertEqual(len(r.binds), 1)
-        b = r.binds[0]
-        self.assertEqual((b.chord, b.source.set_in, b.source.line), (KeyChord(0x2A), SetIn.CUSTOM_INGAME, 2))
+        b = binds_by(r)
+        self.assertEqual(len(r.binds), 6)                   # base map kept
+        sprint = b[(GAMEPLAY, "Sprint", "Keyboard")]
+        self.assertEqual((sprint.chord, sprint.source.set_in, sprint.source.line),
+                         (KeyChord(0x2A), SetIn.CUSTOM_INGAME, 2))
+        self.assertEqual(sprint.mod, "Base Map")
+        # unchanged assignments still point at the base file
+        self.assertEqual(b[(GAMEPLAY, "Sprint", "Gamepad")].source.set_in, SetIn.MOD_FILE)
+
+    def test_binary_custom_is_reported_and_base_kept(self):
+        files = {f"mods/Base Map/{CM}": TEXT,
+                 "custom/ControlMap_Custom.txt": b"\x01\x00\x02\x00\xff"}
+        with TempTree(files) as root:
+            r = ControlMapParser(bundled_path="/nonexistent").parse(DirVfs(root))
+        self.assertEqual(len(r.binds), 6)
+        self.assertIn("not text", r.warnings[0])
 
     def test_bundled_fallback(self):
         table = {"rows": [["Gameplay", "Journal", "0x24", "0xff", "0x0020"]]}
