@@ -161,6 +161,40 @@ def vk_to_dik(vk: int) -> int | None:
     return VK_TO_DIK.get(vk)
 
 
+# Key names as plugins write them (SKSE Menu Framework "F10", "LB") -> code.
+NAME_ALIASES = {
+    "escape": 0x01, "return": 0x1C, "lshift": 0x2A, "rshift": 0x36, "lctrl": 0x1D,
+    "rctrl": 0x9D, "lalt": 0x38, "ralt": 0xB8, "leftshift": 0x2A, "rightshift": 0x36,
+    "leftctrl": 0x1D, "rightctrl": 0x9D, "leftalt": 0x38, "rightalt": 0xB8,
+    "pageup": 0xC9, "pagedown": 0xD1, "pgup": 0xC9, "pgdn": 0xD1, "del": 0xD3, "ins": 0xD2,
+    "tilde": 0x29, "grave": 0x29, "printscreen": 0xB7, "lb": 274, "rb": 275,
+    "lt": 280, "rt": 281, "start": 270, "back": 271, "select": 271,
+}
+UNBOUND_NAMES = frozenset({"", "none", "off", "disabled", "-1", "0"})
+
+
+def _squash(name: str) -> str:
+    return "".join(ch for ch in name.casefold() if ch not in " _-")
+
+
+@functools.lru_cache(maxsize=None)
+def _names() -> dict[str, int]:
+    table = {}
+    for names in (DIK_NAMES, MOUSE_NAMES, GAMEPAD_NAMES):
+        for code, name in names.items():
+            table.setdefault(_squash(name), code)
+    table.update(NAME_ALIASES)
+    return table
+
+
+def name_to_code(name: str) -> int | None:
+    """Papyrus code for a key name; 0 for "None"/"OFF"; None if unknown."""
+    key = _squash(name.strip())
+    if key in UNBOUND_NAMES:
+        return 0
+    return _names().get(key)
+
+
 def controlmap_to_code(device: str, value: int) -> int | None:
     """Translate one controlmap.txt column value to a Papyrus code.
 

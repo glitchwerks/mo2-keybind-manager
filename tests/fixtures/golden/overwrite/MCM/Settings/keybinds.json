@@ -1,0 +1,20 @@
+{
+    "version": 1,
+    "keybinds": [
+        {
+            "keycode": 34,
+            "modName": "ImmersiveHUD",
+            "id": "ToggleHUD"
+        },
+        {
+            "keycode": 33,
+            "modName": "DAC",
+            "id": "ToggleMode"
+        },
+        {
+            "keycode": 49,
+            "modName": "PhotoMode",
+            "id": "Toggle"
+        }
+    ]
+}

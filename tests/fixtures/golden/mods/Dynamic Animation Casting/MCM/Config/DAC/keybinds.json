@@ -1,0 +1,9 @@
+{
+  "modName": "DAC",
+  "keybinds": [
+    {
+      "id": "ToggleMode",
+      "desc": "Toggle casting mode"
+    }
+  ]
+}

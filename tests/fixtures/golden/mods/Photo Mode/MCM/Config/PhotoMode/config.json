@@ -1,0 +1,10 @@
+{
+  "modName": "PhotoMode",
+  "displayName": "PhotoMode",
+  "pages": [
+    {
+      "pageDisplayName": "Keys",
+      "content": []
+    }
+  ]
+}

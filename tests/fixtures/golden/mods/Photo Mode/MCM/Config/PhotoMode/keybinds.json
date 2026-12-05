@@ -1,0 +1,9 @@
+{
+  "modName": "PhotoMode",
+  "keybinds": [
+    {
+      "id": "Toggle",
+      "desc": "Toggle photo mode"
+    }
+  ]
+}

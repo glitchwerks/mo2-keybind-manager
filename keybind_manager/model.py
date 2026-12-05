@@ -20,6 +20,7 @@ class SetIn(Enum):
     MOD_FILE = "Mod file"                # any other file inside a mod folder
     OVERWRITE = "Overwrite"              # MO2's Overwrite folder (MCM user files)
     GAME_DEFAULT = "Game default"        # bundled vanilla controlmap table
+    GAME_ROOT = "Game root"              # the game folder (enblocal.ini, ReShade.ini)
     CUSTOM_INGAME = "Custom (in-game)"   # ControlMap_Custom.txt
 
 

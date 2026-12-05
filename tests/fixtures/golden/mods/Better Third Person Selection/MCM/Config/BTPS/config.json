@@ -1,0 +1,19 @@
+{
+  "modName": "BTPS",
+  "displayName": "BTPS",
+  "pages": [
+    {
+      "pageDisplayName": "Keys",
+      "content": [
+        {
+          "id": "iCycleKey:Keys",
+          "text": "Cycle target",
+          "type": "keymap",
+          "valueOptions": {
+            "sourceType": "ModSettingInt"
+          }
+        }
+      ]
+    }
+  ]
+}

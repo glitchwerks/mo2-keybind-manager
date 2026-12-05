@@ -10,7 +10,8 @@ import os
 import re
 
 from . import conflicts
-from .model import ScanResult
+from .keycodes import chord_label
+from .model import ScanResult, Severity
 from .parsers import PARSERS
 
 FRAMEWORKS = os.path.join(os.path.dirname(__file__), "rules", "frameworks.json")
@@ -59,3 +60,61 @@ def scan(vfs, parsers=None, frameworks=None) -> ScanResult:
     findings = conflicts.find(binds)
     return ScanResult(binds, findings, conflicts.by_bind(findings), warnings, cant_read,
                       skipped)
+
+
+@dataclasses.dataclass(frozen=True)
+class Summary:
+    """The dialog's summary pills, counted over the whole scan."""
+
+    binds: int
+    conflicts: int            # Conflict groups (Same mod notes excluded)
+    conflict_binds: int       # binds in any Conflict group
+    overlaps: int             # combo binds that overlap a bare key and are not in a Conflict
+    sources: int              # distinct owning mods
+    modifier_warnings: int    # bare binds whose key another bind uses as a modifier
+    unbound: int              # no key: unbound or never registered
+    unpaired: int             # modifier settings with no key
+
+
+def summary(result: ScanResult) -> Summary:
+    by_id = {b.id: b for b in result.binds}
+
+    def ids(severity):
+        return {i for f in result.findings if f.severity is severity for i in f.bind_ids}
+
+    conflict_ids = ids(Severity.CONFLICT)
+    return Summary(
+        binds=len(result.binds),
+        conflicts=sum(f.severity is Severity.CONFLICT for f in result.findings),
+        conflict_binds=len(conflict_ids),
+        overlaps=sum(1 for i in ids(Severity.OVERLAP) - conflict_ids
+                     if by_id[i].chord.modifiers),
+        sources=len({b.mod for b in result.binds}),
+        modifier_warnings=sum(1 for i in ids(Severity.MODIFIER_WARNING)
+                              if not by_id[i].chord.modifiers),
+        unbound=sum(b.chord is None and b.unpaired_modifier is None for b in result.binds),
+        unpaired=sum(b.unpaired_modifier is not None for b in result.binds),
+    )
+
+
+def to_json(result: ScanResult) -> dict:
+    """A path-free, stable view of a scan for golden tests and bug reports."""
+    def ref(r):
+        return {"kind": r.kind, "file": r.vfs_path, "origin": r.origin,
+                "set_in": r.set_in.value, "line": r.line, "setting": r.setting,
+                "raw": r.raw_value}
+
+    return {
+        "summary": dataclasses.asdict(summary(result)),
+        "binds": [{
+            "id": b.id, "mod": b.mod, "action": b.action, "context": b.context,
+            "context_known": b.context_known,
+            "key": chord_label(b.chord.code, b.chord.modifiers) if b.chord else None,
+            "unpaired_modifier": b.unpaired_modifier, "status": b.status.value,
+            "source": ref(b.source), "layers": [ref(r) for r in b.layers],
+        } for b in result.binds],
+        "findings": [{"severity": f.severity.name, "binds": list(f.bind_ids),
+                      "summary": f.summary} for f in result.findings],
+        "warnings": result.warnings,
+        "cant_read": [{"mod": c.mod, "reason": c.reason} for c in result.cant_read],
+    }

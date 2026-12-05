@@ -1,0 +1,131 @@
+{
+  "_comment": "SKSE plugin config files and the keys in them. One entry per plugin. 'files' are VFS paths; a later file overrides an earlier one per setting. A setting is 'Section:Key' for INI/TOML (':Key' when the key has no section) or a dotted path for JSON. 'codes': dik (default; DirectX scan codes, mouse 256-265 and gamepad 266-281 as Papyrus uses them), vk (Windows virtual keys), name (F10, LB, Insert) or vk_or_name. 'combo': the value holds a whole chord such as 0x2A+0x2F or [56, 50]. A modifier is a second setting ('modifier', same codes, or 'modifier_values' to map its values), or on/off settings ('modifier_flags': setting -> key code). Values at or above 'unbound_at_or_above' mean no key. 'context' marks where the key works when known (default: Gameplay, assumed). Every rule was written from a real config file and has a fixture test.",
+  "plugins": [
+    {
+      "name": "SSE Display Tweaks",
+      "files": ["SKSE/Plugins/SSEDisplayTweaks.ini"],
+      "binds": [
+        {"action": "Toggle on-screen display", "key": "OSD:ToggleKey",
+         "modifier": "OSD:ComboKey",
+         "modifier_values": {"1": 42, "2": 54, "3": 29, "4": 157, "5": 56, "6": 184, "7": 219, "8": 220}}
+      ]
+    },
+    {
+      "name": "Immersive Equipment Displays",
+      "files": ["SKSE/Plugins/ImmersiveEquipmentDisplays.ini"],
+      "binds": [
+        {"action": "Open UI", "key": "GUI:ToggleKeys", "combo": true},
+        {"action": "Toggle player displays", "key": "General:TogglePlayerDisplayKeys", "combo": true}
+      ]
+    },
+    {
+      "name": "Simple Dual Sheath",
+      "files": ["SKSE/Plugins/SimpleDualSheath.ini"],
+      "binds": [
+        {"action": "Toggle shield on back", "key": "ShieldOnBack:ToggleKeys", "combo": true}
+      ]
+    },
+    {
+      "name": "TK Dodge RE",
+      "files": ["SKSE/Plugins/TK Dodge RE.ini"],
+      "binds": [
+        {"action": "Dodge", "key": "Main:DodgeHotkey"}
+      ]
+    },
+    {
+      "name": "Dual Wield Parrying",
+      "files": ["SKSE/Plugins/DualWieldParryingSKSE.ini"],
+      "binds": [
+        {"action": "Parry", "key": "DualWieldParrying:ParryKey",
+         "modifier": "DualWieldParrying:Modifier", "unbound_at_or_above": 300},
+        {"action": "Parry (second key)", "key": "DualWieldParrying:ParryKey2",
+         "modifier": "DualWieldParrying:Modifier2", "unbound_at_or_above": 300}
+      ]
+    },
+    {
+      "name": "Console Plus Plus",
+      "files": ["SKSE/Plugins/po3_ConsolePlusPlus.ini"],
+      "binds": [
+        {"action": "Paste into console", "key": "CopyPaste:iSecondaryKey",
+         "modifier": "CopyPaste:iPrimaryKey", "context": "Console"}
+      ]
+    },
+    {
+      "name": "Open Animation Replacer",
+      "files": ["SKSE/Plugins/OpenAnimationReplacer.ini"],
+      "binds": [
+        {"action": "Toggle UI", "key": "UI:uToggleUIKey",
+         "modifier_flags": {"UI:uToggleUIKeyCtrl": 29, "UI:uToggleUIKeyShift": 42, "UI:uToggleUIKeyAlt": 56}}
+      ]
+    },
+    {
+      "name": "SKSE Menu Framework",
+      "files": ["SKSE/Plugins/SKSEMenuFramework.ini"],
+      "binds": [
+        {"action": "Toggle menu", "key": "General:ToggleKey", "codes": "name"},
+        {"action": "Toggle menu (gamepad)", "key": "General:ToggleKeyGamePad", "codes": "name"}
+      ]
+    },
+    {
+      "name": "Compare Equipment NG",
+      "files": ["SKSE/Plugins/CompareEquipmentNG.ini"],
+      "binds": [
+        {"action": "Compare", "key": "Controls:Compare Key"},
+        {"action": "Compare (gamepad)", "key": "Controls:Controller Compare Key"}
+      ]
+    },
+    {
+      "name": "Unsearched Corpse Indicator",
+      "files": ["SKSE/Plugins/UnsearchedCorpsesIndicator.ini"],
+      "binds": [
+        {"action": "Toggle corpse icons", "key": ":iToggleKey"}
+      ]
+    },
+    {
+      "name": "Player Rotation in ShowRaceMenu",
+      "files": ["SKSE/Plugins/PlayerRotation.ini"],
+      "binds": [
+        {"action": "Rotate player", "key": "Main:KeyCode", "context": "RaceMenu"}
+      ]
+    },
+    {
+      "name": "STB Widgets",
+      "files": ["SKSE/Plugins/STB_Widgets.ini"],
+      "binds": [
+        {"action": "Hide widgets", "key": "Keys:HideWidgets"}
+      ]
+    },
+    {
+      "name": "Native Mesh Light Flicker Fix",
+      "files": ["SKSE/Plugins/NativeMeshLightFlickerFix.ini"],
+      "binds": [
+        {"action": "Status overlay", "key": "UI:StatusOverlayHotkey", "codes": "name"}
+      ]
+    },
+    {
+      "name": "Theo's Render Pipeline",
+      "files": ["SKSE/Plugins/TheosRenderPipeline.ini", "SKSE/Plugins/TheosRenderPipeline.User.ini"],
+      "binds": [
+        {"action": "Toggle overlay", "key": "Hotkeys:ToggleOverlay", "codes": "vk_or_name"}
+      ]
+    },
+    {
+      "name": "Sleep in Bed",
+      "files": ["SKSE/Plugins/SleepInBedSKSE.ini"],
+      "binds": [
+        {"action": "Open sleep menu in bed", "key": "Input:iSleepKey"}
+      ]
+    },
+    {
+      "name": "SmoothCam",
+      "files": ["SKSE/Plugins/SmoothCam.json"],
+      "binds": [
+        {"action": "Toggle SmoothCam", "key": "modToggleKey"},
+        {"action": "Next preset", "key": "nextPresetKey"},
+        {"action": "Swap shoulder", "key": "shoulderSwapKey"},
+        {"action": "Apply Z offset", "key": "applyZOffsetKey"},
+        {"action": "Toggle user offset group", "key": "toggleUserDefinedOffsetGroupKey"}
+      ]
+    }
+  ]
+}

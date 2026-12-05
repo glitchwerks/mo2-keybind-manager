@@ -1,10 +1,12 @@
+import dataclasses
 import json
 import os
 import unittest
 
-from keybind_manager.model import GAMEPLAY, KeyChord, SetIn
-from keybind_manager.parsers.controlmap import (ControlMapParser, context_name,
-                                                scan_controlmap)
+from keybind_manager import conflicts
+from keybind_manager.model import GAMEPLAY, KeyChord, Severity, SetIn
+from keybind_manager.parsers.controlmap import (BUNDLED, ControlMapParser, context_name,
+                                                load_bundled, scan_controlmap)
 from keybind_manager.vfs import DirVfs
 
 from .helpers import TempTree
@@ -35,6 +37,38 @@ class TestScan(unittest.TestCase):
         mouse = fields[1]
         self.assertEqual((mouse.text, mouse.column), ("0x1", 25))
         self.assertEqual(fields[-1].context, "Lockpicking")
+
+    def test_header_after_explanatory_comments(self):
+        # Real files put "// Main Gameplay" after a comment block, with no blank line.
+        text = ("// 1st field: User event name.  DO NOT ALTER!\n//\t\t\n"
+                "// Blank lines signify the start of a new input context.\n// Main Gameplay\t\t\n"
+                "Forward\t0x11\t0xff\t0xff\t1\t1\t0\t0x801\n\t\t\n"
+                "// Menu Mode\nAccept\t!0,Forward\t0xff\t0x1000\t0\t0\t0\t0x8\n")
+        fields, warnings = scan_controlmap(text)
+        self.assertEqual(warnings, [])
+        self.assertEqual([f.context for f in fields[::3]], [GAMEPLAY, "Menu Mode"])
+
+    def test_unknown_headers_fall_back_to_vanilla_order(self):
+        # Gamepad++ writes notes as comments; only the block position counts.
+        text = ("// B + LEFT TRIGGER - Zoom out\nForward\t0x11\t0xff\t0xff\t1\t1\t0\n\n"
+                "// my notes\nAccept\t0x1c\t0xff\t0xff\t0\t0\t0\n")
+        fields, _ = scan_controlmap(text)
+        self.assertEqual([f.context for f in fields[::3]], [GAMEPLAY, "Menu Mode"])
+
+    def test_references_resolve_to_block_zero(self):
+        text = ("// Main Gameplay\nActivate\t0x12\t0xff\t0x1000\t1\t1\t1\n"
+                "Tween Menu\t0x0f\t0xff\t0x0020\t1\t1\t1\nPause\t0x01\t0xff\t0xff\t1\t1\t0\n\n"
+                "// Menu Mode\nAccept\t!0,Activate\t0xff\t0x1000\t0\t0\t0\n"
+                "Cancel\t!0,Tween Menu,!0,Pause\t0xff\t!0,Tween Menu\t0\t0\t0\n"
+                "Bad\t!0,Nothing\t0xff\t0xff\t0\t0\t0\n")
+        fields, warnings = scan_controlmap(text)
+        got = {(f.event, f.device): (f.text, f.raw) for f in fields if f.context == "Menu Mode"}
+        self.assertEqual(got[("Accept", "keyboard")], ("0x12", "!0,Activate"))
+        self.assertEqual(got[("Cancel", "keyboard")], ("0x0f,0x01", "!0,Tween Menu,!0,Pause"))
+        self.assertEqual(got[("Cancel", "gamepad")], ("0x0020", "!0,Tween Menu"))
+        self.assertEqual(got[("Bad", "keyboard")][0], "0xff")
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("Nothing", warnings[0])
 
     def test_context_aliases(self):
         self.assertEqual(context_name(" Main Gameplay "), GAMEPLAY)
@@ -92,6 +126,30 @@ class TestParser(unittest.TestCase):
         self.assertEqual([(b.action, b.chord.code, b.source.set_in) for b in r.binds],
                          [("Journal", 0x24, SetIn.GAME_DEFAULT), ("Journal", 271, SetIn.GAME_DEFAULT)])
         self.assertEqual(r.binds[0].mod, "Vanilla")
+
+    def test_shipped_vanilla_table(self):
+        fields = load_bundled(BUNDLED)
+        kb = {(f.context, f.event): f.text for f in fields if f.device == "keyboard"}
+        self.assertEqual(kb[(GAMEPLAY, "Journal")], "0x24")
+        self.assertEqual(kb[(GAMEPLAY, "Sprint")], "0x38")
+        self.assertEqual(kb[(GAMEPLAY, "Toggle POV")], "0x21")
+        self.assertEqual(kb[("Menu Mode", "Accept")], "0x12")
+        self.assertFalse(any("!" in f.text for f in fields))
+        with TempTree({"mods/A/x.txt": ""}) as root:
+            r = ControlMapParser().parse(DirVfs(root))
+        self.assertEqual(r.warnings, [])
+        self.assertGreater(len(r.binds), 150)
+
+    def test_vanilla_check_flags_a_mod_on_a_vanilla_key(self):
+        from .helpers import bind
+        with TempTree({"mods/A/x.txt": ""}) as root:
+            vanilla = ControlMapParser().parse(DirVfs(root)).binds
+        mod_bind = bind(10_000, code=0x24, mod="Photo Mode")      # J
+        binds = [dataclasses.replace(b, id=i) for i, b in enumerate(vanilla, 1)]
+        found = conflicts.find(binds + [mod_bind])
+        hit = [f for f in found if f.severity is Severity.CONFLICT and 10_000 in f.bind_ids]
+        self.assertEqual(len(hit), 1)
+        self.assertIn("Vanilla", hit[0].summary)
 
     def test_no_source_warns(self):
         with TempTree({"mods/A/x.txt": ""}) as root:

@@ -1,0 +1,27 @@
+{
+  "modName": "wheeler",
+  "displayName": "wheeler",
+  "pages": [
+    {
+      "pageDisplayName": "Keys",
+      "content": [
+        {
+          "id": "iOpenKey:Hotkeys",
+          "text": "Open wheel",
+          "type": "keymap",
+          "valueOptions": {
+            "sourceType": "ModSettingInt"
+          }
+        },
+        {
+          "id": "iOpenKeyPad:Hotkeys",
+          "text": "Open wheel (pad)",
+          "type": "keymap",
+          "valueOptions": {
+            "sourceType": "ModSettingInt"
+          }
+        }
+      ]
+    }
+  ]
+}

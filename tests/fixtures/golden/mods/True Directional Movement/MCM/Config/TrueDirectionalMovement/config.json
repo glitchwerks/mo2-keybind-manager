@@ -1,0 +1,35 @@
+{
+  "modName": "TrueDirectionalMovement",
+  "displayName": "TrueDirectionalMovement",
+  "pages": [
+    {
+      "pageDisplayName": "Keys",
+      "content": [
+        {
+          "id": "iTargetLockKey:Controls",
+          "text": "Target lock",
+          "type": "keymap",
+          "valueOptions": {
+            "sourceType": "ModSettingInt"
+          }
+        },
+        {
+          "id": "iHeadtrackKey:Controls",
+          "text": "Toggle head tracking",
+          "type": "keymap",
+          "valueOptions": {
+            "sourceType": "ModSettingInt"
+          }
+        },
+        {
+          "id": "iHeadtrackModifier:Controls",
+          "text": "Head tracking modifier",
+          "type": "keymap",
+          "valueOptions": {
+            "sourceType": "ModSettingInt"
+          }
+        }
+      ]
+    }
+  ]
+}

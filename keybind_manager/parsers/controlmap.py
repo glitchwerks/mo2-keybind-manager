@@ -7,9 +7,13 @@ controlmap.txt is tab-separated with ``//`` comments::
 
 Columns: event, keyboard, mouse, gamepad, three remap flags, event flags.
 ``0xff`` is unbound; ``a,b`` lists alternatives (one bind each); ``a+b`` is a
-chord (last code is the key). A comment line that follows a blank line starts
-a context block, e.g. "Main Gameplay" or "Lockpicking". Contexts are known,
-unlike mod hotkeys.
+chord (last code is the key). ``!0,Activate`` copies that column of event
+``Activate`` in block 0 (the vanilla Menu Mode block does this).
+
+Blank lines separate context blocks; the game counts them and ignores
+comments. A block is named by a known header among the ``//`` comments
+before its first event ("// Main Gameplay", "// Lockpicking"), else by the
+vanilla block order. Contexts are known, unlike mod hotkeys.
 
 In-game remaps go to ControlMap_Custom.txt in the game root (outside Data)
 and override single assignments of the loaded map, so they are applied over
@@ -19,6 +23,7 @@ built by tools/build_vanilla_table.py) is used, so no BSA is read.
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 from dataclasses import dataclass
@@ -43,15 +48,41 @@ CONTEXT_ALIASES = {
 }
 UNKNOWN = "Unknown"
 
+# Skyrim SE's 17 blocks in file order (AE adds "Creations Menu" before Favor).
+SE_CONTEXTS = (
+    "Main Gameplay", "Menu Mode", "Console", "Item Menus", "Inventory", "Debug Text",
+    "Favorites menu", "Map Menu", "Stats", "Cursor", "Book", "Debug overlay", "Journal",
+    "TFC mode", "Debug Map Menu-like mode (but not the actual map menu)", "Lockpicking",
+    "Favor",
+)
+KNOWN_HEADERS = {h.casefold(): h for h in SE_CONTEXTS + ("Creations Menu",)}
+
+
+def _block_name(comments: list[str], block: int) -> str:
+    """A known header among the block's leading comments, else its vanilla name.
+
+    Mods put notes and key charts in comments, so only a known name counts;
+    a block with none falls back to the vanilla order, then to its own last
+    comment.
+    """
+    for c in reversed(comments):
+        known = KNOWN_HEADERS.get(c.strip().casefold())
+        if known:
+            return context_name(known)
+    if block < len(SE_CONTEXTS):
+        return context_name(SE_CONTEXTS[block])
+    return context_name(comments[-1]) if comments else f"Block {block}"
+
 
 @dataclass(frozen=True)
 class Field:
     context: str
     event: str
     device: str
-    text: str        # the column text as written, e.g. "0x1e,0xff"
+    text: str        # the column value, e.g. "0x1e,0xff" (a !N,Event reference resolved)
     line: int | None
     column: int | None
+    raw: str | None = None   # as written, when it differs from text ("!0,Activate")
 
 
 def context_name(header: str) -> str:
@@ -74,19 +105,20 @@ def _split(text: str, sep: str) -> tuple[list[str], list[int]]:
 def scan_controlmap(text: str) -> tuple[list[Field], list[str]]:
     """Every device column of every event line, with its context and position."""
     fields, warnings = [], []
-    context = UNKNOWN
-    after_blank = True
+    block, comments, started = 0, [], False
     for lineno, raw in enumerate(text.splitlines(), start=1):
         stripped = raw.strip()
         if not stripped:
-            after_blank = True
+            if started:
+                block, comments, started = block + 1, [], False
             continue
         if stripped.startswith("//"):
-            if after_blank:
-                context = context_name(stripped[2:])
-            after_blank = False
+            if not started and stripped[2:].strip():
+                comments.append(stripped[2:])
             continue
-        after_blank = False
+        if not started:
+            started = True
+            context = _block_name(comments, block)
         code_part = raw.split("//", 1)[0]
         # Columns are tab-separated (event names contain spaces, e.g.
         # "Left Attack/Block"); fall back to any whitespace for hand edits.
@@ -98,7 +130,36 @@ def scan_controlmap(text: str) -> tuple[list[Field], list[str]]:
             continue
         for d, device in enumerate(DEVICES, start=1):
             fields.append(Field(context, cols[0], device, cols[d], lineno, pos[d]))
-    return fields, warnings
+        fields[-3:] = [dataclasses.replace(f, raw=str(block)) for f in fields[-3:]]
+    return _resolve_refs(fields, warnings), warnings
+
+
+def _resolve_refs(fields: list[Field], warnings: list[str]) -> list[Field]:
+    """Replace ``!N,Event`` columns with that event's column in block N.
+
+    The block number rides in ``raw`` while scanning; it is cleared here.
+    """
+    table = {(f.raw, f.event.casefold(), f.device): f.text for f in fields}
+    out = []
+    for f in fields:
+        text, raw = f.text, None
+        if "!" in text:
+            parts, tokens = [], [t.strip() for t in text.split(",")]
+            while tokens:
+                token = tokens.pop(0)
+                if not token.startswith("!"):
+                    parts.append(token)
+                    continue
+                event = tokens.pop(0) if tokens else ""
+                target = table.get((token[1:].strip(), event.casefold(), f.device))
+                if target is None or "!" in target:
+                    warnings.append(f"line {f.line}: {f.event} {f.device} refers to "
+                                    f"missing event {token},{event}")
+                    continue
+                parts.append(target)
+            text, raw = ",".join(parts) or "0xff", f.text
+        out.append(dataclasses.replace(f, text=text, raw=raw))
+    return out
 
 
 def field_chords(f: Field) -> tuple[list[KeyChord], list[str]]:
@@ -215,7 +276,7 @@ class ControlMapParser:
             if o is None or o.text == f.text:
                 out.append((f, ref))
             else:
-                out.append((Field(f.context, f.event, f.device, o.text, o.line, o.column),
+                out.append((Field(f.context, f.event, f.device, o.text, o.line, o.column, o.raw),
                             _ref(o, "ControlMap_Custom.txt", path, "Custom (in-game)",
                                  SetIn.CUSTOM_INGAME)))
         return out
@@ -231,8 +292,8 @@ class ControlMapParser:
 
 
 def _ref(f: Field, vfs_path, real_path, origin, set_in) -> SourceRef:
-    return SourceRef(KIND, vfs_path, real_path, origin, set_in, f.line, f.column, f.text,
-                     f"{f.context}/{f.event}/{f.device}")
+    return SourceRef(KIND, vfs_path, real_path, origin, set_in, f.line, f.column,
+                     f.raw or f.text, f"{f.context}/{f.event}/{f.device}")
 
 
 PARSER = ControlMapParser()

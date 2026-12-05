@@ -1,0 +1,172 @@
+"""SKSE plugin rules: one fixture per rule, shaped like the real config file."""
+import json
+import os
+import unittest
+
+from keybind_manager.keycodes import chord_label
+from keybind_manager.model import GAMEPLAY, BindStatus, SetIn
+from keybind_manager.parsers.skse_rules import RULES, SkseRulesParser
+from keybind_manager.vfs import DirVfs
+
+from .helpers import TempTree
+
+P = "SKSE/Plugins"
+
+# (mod folder, file, content, {action: expected key label or status})
+CASES = [
+    ("SSE Display Tweaks", "SSEDisplayTweaks.ini",
+     "[Miscellaneous]\nX = 1\n\n[OSD]\n#  ComboKey=1 and ToggleKey=0xD2 is Left Shift + Insert\n"
+     "ComboKey = 1\nToggleKey = 0xD2\n",
+     {"Toggle on-screen display": "LShift + Insert"}),
+    ("Immersive Equipment Displays", "ImmersiveEquipmentDisplays.ini",
+     "[General]\nLogLevel=debug\nTogglePlayerDisplayKeys=\n\n[GUI]\nEnabled=true\nToggleKeys=0x2A+0x2F\n",
+     {"Open UI": "LShift + V", "Toggle player displays": BindStatus.UNBOUND}),
+    ("Simple Dual Sheath", "SimpleDualSheath.ini",
+     "[General]\nA=1\n\n[ShieldOnBack]\n# For example, Left Shift+V would be: ToggleKeys=0x2A+0x2F\nToggleKeys=0x2F\n",
+     {"Toggle shield on back": "V"}),
+    ("TK Dodge RE", "TK Dodge RE.ini",
+     "[Main]\n;EnableDebugLog = false\n\nDodgeHotkey = 16\n;Map the Hotkey that perform dodge\n",
+     {"Dodge": "Q"}),
+    ("Dual Wield Parrying", "DualWieldParryingSKSE.ini",
+     "[DualWieldParrying]\nParryKey = 48\nParryKey2 = 1000000\nModifier = 1000000\nModifier2 = 1000000\n",
+     {"Parry": "B", "Parry (second key)": BindStatus.UNBOUND}),
+    ("Console Plus Plus", "po3_ConsolePlusPlus.ini",
+     "[Settings]\nbCopyPaste = true\n\n[CopyPaste]\n;Default: Left Ctrl\niPrimaryKey = 29\n"
+     ";Default: V\niSecondaryKey = 47\niPasteType = 0\n",
+     {"Paste into console": "LCtrl + V"}),
+    ("Open Animation Replacer", "OpenAnimationReplacer.ini",
+     "[UI]\nbEnableUI = true\nuToggleUIKey = 24\nuToggleUIKeyCtrl = 0\nuToggleUIKeyShift = 1\n"
+     "uToggleUIKeyAlt = 0\n",
+     {"Toggle UI": "LShift + O"}),
+    ("SKSE Menu Framework", "SKSEMenuFramework.ini",
+     "[General]\n\n; Menu toggle key for keyboard\nToggleKey = F10\n\nToggleMode = SINGLEPRESS\n"
+     "ToggleKeyGamePad = LB\n",
+     {"Toggle menu": "F10", "Toggle menu (gamepad)": "LB"}),
+    ("Compare Equipment NG", "CompareEquipmentNG.ini",
+     "[Controls]\n#Default 47 (V key)\nCompare Key = 47\nController Compare Key = 268\n",
+     {"Compare": "V", "Compare (gamepad)": "DPad Left"}),
+    ("Unsearched Corpse Indicator", "UnsearchedCorpsesIndicator.ini",
+     "; Unsearched Corpse Indicator Settings\nfDelay = 0\n; Set to 0 to disable the hotkey\niToggleKey = 38\n",
+     {"Toggle corpse icons": "L"}),
+    ("Player Rotation in ShowRaceMenu", "PlayerRotation.ini",
+     "[Main]\nKeyCode=257\nSensitivity=0.5\n",
+     {"Rotate player": "Right Mouse"}),
+    ("STB Widgets", "STB_Widgets.ini",
+     "﻿[Keys]\nHideWidgets = 87\n\n[Main]\nfPosResistWidgetX = -78.9\n",
+     {"Hide widgets": "F11"}),
+    ("Native Mesh Light Flicker Fix", "NativeMeshLightFlickerFix.ini",
+     " ;Native Mesh Light Flicker Fix\n[UI]\nEnableStatusOverlay=1\n\n; Examples: F2, F8, Insert, Delete, A, 0, None\n"
+     "StatusOverlayHotkey=None\n",
+     {"Status overlay": BindStatus.UNBOUND}),
+    ("Theo's Render Pipeline", "TheosRenderPipeline.ini",
+     "[Hotkeys]\n\n; Win32 virtual key (0x79 is F10) or a key name\nToggleOverlay = 0x23\n",
+     {"Toggle overlay": "End"}),
+    ("Sleep in Bed", "SleepInBedSKSE.ini",
+     "[Input]\n; -1 = the game's Wait binding.\niSleepKey=-1\n",
+     {"Open sleep menu in bed": BindStatus.UNBOUND}),
+    ("SmoothCam", "SmoothCam.json",
+     json.dumps({"applyZOffsetKey": -1, "modToggleKey": 184,
+                 "nextPresetKey": -1, "shoulderSwapKey": 47,
+                 "toggleUserDefinedOffsetGroupKey": -1}, indent=4),
+     {"Toggle SmoothCam": "RAlt", "Swap shoulder": "V", "Next preset": BindStatus.UNBOUND,
+      "Apply Z offset": BindStatus.UNBOUND, "Toggle user offset group": BindStatus.UNBOUND}),
+]
+
+
+def outcome(b):
+    if b.chord:
+        return chord_label(b.chord.code, b.chord.modifiers)
+    return b.status
+
+
+class TestEveryRule(unittest.TestCase):
+    def test_every_rule_has_a_case(self):
+        with open(RULES, encoding="utf-8") as f:
+            names = {p["name"] for p in json.load(f)["plugins"]}
+        self.assertEqual(names, {c[0] for c in CASES})
+
+    def test_cases(self):
+        files = {f"mods/{mod}/{P}/{name}": text for mod, name, text, _ in CASES}
+        with TempTree(files) as root:
+            r = SkseRulesParser().parse(DirVfs(root))
+        self.assertEqual(r.warnings, [])
+        got = {(b.mod, b.action): outcome(b) for b in r.binds}
+        want = {(mod, a): v for mod, _, _, exp in CASES for a, v in exp.items()}
+        self.assertEqual(got, want)
+
+
+class TestBehaviour(unittest.TestCase):
+    def parse(self, files, priority=None):
+        with TempTree(files) as root:
+            return SkseRulesParser().parse(DirVfs(root, priority)), root
+
+    def test_line_column_and_set_in(self):
+        r, _ = self.parse({f"mods/TK Dodge RE/{P}/TK Dodge RE.ini": "[Main]\n\nDodgeHotkey = 16\n"})
+        b = r.binds[0]
+        self.assertEqual((b.source.line, b.source.column, b.source.raw_value), (3, 15, "16"))
+        self.assertEqual(b.source.set_in, SetIn.MOD_FILE)
+        self.assertEqual((b.context, b.context_known), (GAMEPLAY, False))
+
+    def test_overwrite_wins_owner_stays(self):
+        r, _ = self.parse({
+            f"mods/TK Dodge RE/{P}/TK Dodge RE.ini": "[Main]\nDodgeHotkey = 16\n",
+            f"mods/Controller Setup/{P}/TK Dodge RE.ini": "[Main]\nDodgeHotkey = -1\n",
+            f"overwrite/{P}/TK Dodge RE.ini": "[Main]\nDodgeHotkey = 42\n",
+        }, ["TK Dodge RE", "Controller Setup"])
+        b = r.binds[0]
+        self.assertEqual(b.mod, "TK Dodge RE")
+        self.assertEqual(outcome(b), "LShift")
+        self.assertEqual(b.source.set_in, SetIn.OVERWRITE)
+        self.assertEqual([l.origin for l in b.layers], ["Controller Setup", "TK Dodge RE"])
+
+    def test_known_context(self):
+        r, _ = self.parse({f"mods/C/{P}/po3_ConsolePlusPlus.ini":
+                           "[CopyPaste]\niPrimaryKey = 29\niSecondaryKey = 47\n"})
+        self.assertEqual((r.binds[0].context, r.binds[0].context_known), ("Console", True))
+
+    def test_modifier_without_key_is_unpaired(self):
+        r, _ = self.parse({f"mods/DWP/{P}/DualWieldParryingSKSE.ini":
+                           "[DualWieldParrying]\nParryKey = 1000000\nModifier = 157\n"})
+        b = r.binds[0]
+        self.assertIsNone(b.chord)
+        self.assertEqual(b.unpaired_modifier, 157)
+        self.assertEqual(b.source.setting, "DualWieldParrying:Modifier")
+
+    def test_later_file_overrides_per_setting(self):
+        r, _ = self.parse({
+            f"mods/TRP/{P}/TheosRenderPipeline.ini": "[Hotkeys]\nToggleOverlay = 0x23\n",
+            f"mods/TRP/{P}/TheosRenderPipeline.User.ini": "[Hotkeys]\nToggleOverlay = F9\n",
+        })
+        b = r.binds[0]
+        self.assertEqual(outcome(b), "F9")
+        self.assertTrue(b.source.vfs_path.endswith("User.ini"))
+        self.assertEqual([l.raw_value for l in b.layers], ["0x23"])
+
+    def test_missing_setting_is_skipped_and_bad_value_warns(self):
+        r, _ = self.parse({
+            f"mods/A/{P}/TK Dodge RE.ini": "[Main]\nStepDodge = true\n",
+            f"mods/B/{P}/STB_Widgets.ini": "[Keys]\nHideWidgets = banana\n",
+        })
+        self.assertEqual(r.binds, [])
+        self.assertEqual(len(r.warnings), 1)
+        self.assertIn("HideWidgets", r.warnings[0])
+
+    def test_bad_json_warns(self):
+        r, _ = self.parse({f"mods/S/{P}/SmoothCam.json": "{ nope"})
+        self.assertEqual(r.binds, [])
+        self.assertIn("not valid JSON", r.warnings[0])
+
+    def test_toml_and_list_combo(self):
+        rules = {"plugins": [{"name": "T", "files": [f"{P}/T.toml"], "binds": [
+            {"action": "Debug overlay", "key": "Hotkeys:DebugHotkey", "combo": True},
+            {"action": "Menu", "key": "Hotkeys:MenuKey", "codes": "name"}]}]}
+        files = {"rules.json": json.dumps(rules),
+                 f"mods/T/{P}/T.toml": '[Hotkeys]\nDebugHotkey = [56, 50]  # LAlt + M\nMenuKey = "F10"\n'}
+        with TempTree(files) as root:
+            r = SkseRulesParser(os.path.join(root, "rules.json")).parse(DirVfs(root))
+        self.assertEqual(r.warnings, [])
+        self.assertEqual([outcome(b) for b in r.binds], ["LAlt + M", "F10"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -7,6 +7,25 @@ All notable changes to this project are documented here. This project adheres to
 
 ### Added
 
+- **Readers and golden scan (milestone 2):**
+  - SKSE plugin keys from `rules/skse_keybinds.json`: 16 plugins written from real
+    config files (SSE Display Tweaks, Immersive Equipment Displays, SmoothCam, Open
+    Animation Replacer, SKSE Menu Framework, TK Dodge RE, Dual Wield Parrying and
+    more). INI, TOML and JSON; DIK, VK and key-name codes; modifiers as a second
+    setting, a value table or on/off flags; combo values (`0x2A+0x2F`, `[56, 50]`);
+    a later file (`TheosRenderPipeline.User.ini`) overriding per setting; a modifier
+    with no key is Unpaired.
+  - ENB (`enblocal.ini`) and ReShade (`ReShade.ini`) hotkeys, as Global binds, from
+    the game folder or a Root Builder `Root/` folder (highest priority wins).
+  - Bundled vanilla control map (`assets/controlmap_vanilla.json`, 168 events, AE
+    Creations Menu included), so mod keys are checked against vanilla controls when
+    no mod ships a loose `controlmap.txt`.
+  - `tools/build_vanilla_table.py` takes several files and keeps each column's
+    majority value.
+  - `scanner.summary()` (the dialog's pill counts) and `scanner.to_json()`.
+  - Golden scan: a fixture modlist reproducing the mockup's 19 binds and counts,
+    checked against `tests/fixtures/golden_scan.json`.
+
 - **Qt-free core (milestone 1)**, runnable and tested without MO2:
   - `Vfs` over MO2's virtual file system (`OrganizerVfs`) and over a plain folder
     tree for tests (`DirVfs`); every copy of a file is kept, winner first.
@@ -32,3 +51,13 @@ All notable changes to this project are documented here. This project adheres to
   - Scanner with a library-mod skip list (`rules/frameworks.json`).
   - Tools menu entry that shows a scan summary until the dialog lands (M3).
   - `tools/package_plugin.py`, `tools/build_vanilla_table.py`, GitHub Actions tests.
+
+### Changed
+
+- controlmap.txt blocks are named by a known header among their leading comments,
+  else by vanilla block order. Real files put `// Main Gameplay` after the
+  explanatory comment block, which M1 misnamed.
+- controlmap.txt `!0,Activate` references (vanilla Menu Mode) resolve to the
+  referenced event instead of warning.
+- `ControlMap_Custom.txt` is looked for in `Documents\My Games\Skyrim Special
+  Edition` first, then the game folder. Its format is still unverified.

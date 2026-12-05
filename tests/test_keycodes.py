@@ -80,5 +80,17 @@ class TestLabels(unittest.TestCase):
         self.assertFalse(kc.is_unbound(1))
 
 
+
+class TestNames(unittest.TestCase):
+    def test_name_to_code(self):
+        from keybind_manager.keycodes import name_to_code
+        self.assertEqual(name_to_code("F10"), 0x44)
+        self.assertEqual(name_to_code("LB"), 274)
+        self.assertEqual(name_to_code("page up"), 0xC9)
+        self.assertEqual(name_to_code("Left Shift"), 0x2A)
+        self.assertEqual(name_to_code("None"), 0)
+        self.assertIsNone(name_to_code("banana"))
+
+
 if __name__ == "__main__":
     unittest.main()
