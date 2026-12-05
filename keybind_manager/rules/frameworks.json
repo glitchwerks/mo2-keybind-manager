@@ -1,0 +1,8 @@
+{
+  "_comment": "Library mods whose files define key tables or examples, not player binds. Their binds are skipped and counted in the footer. A mod is a match when its MO2 name starts with one of the 'match' tokens, ignoring case, spaces and punctuation.",
+  "mods": [
+    {"name": "Dylbills Papyrus Functions", "match": ["Dylbills Papyrus Functions", "Dylbill's Papyrus Functions"]},
+    {"name": "MCM Helper", "match": ["MCM Helper"]},
+    {"name": "PapyrusUtil", "match": ["PapyrusUtil"]}
+  ]
+}

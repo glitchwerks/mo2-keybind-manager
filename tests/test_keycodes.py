@@ -1,0 +1,84 @@
+import unittest
+
+from keybind_manager import keycodes as kc
+
+
+class TestControlmapTranslation(unittest.TestCase):
+    def test_keyboard_is_identity(self):
+        self.assertEqual(kc.controlmap_to_code("keyboard", 0x2A), 42)
+        self.assertEqual(kc.controlmap_to_code("keyboard", 0x9D), 157)
+
+    def test_mouse_adds_256(self):
+        self.assertEqual(kc.controlmap_to_code("mouse", 0x0), 256)
+        self.assertEqual(kc.controlmap_to_code("mouse", 0x1), 257)
+        self.assertEqual(kc.controlmap_to_code("mouse", 0x8), 264)
+
+    def test_mouse_move_has_no_code(self):
+        self.assertIsNone(kc.controlmap_to_code("mouse", 0xA))
+
+    def test_gamepad_bitmask(self):
+        cases = {0x0001: 266, 0x0010: 270, 0x1000: 276, 0x8000: 279, 0x0009: 280, 0x000A: 281}
+        for hexval, code in cases.items():
+            self.assertEqual(kc.controlmap_to_code("gamepad", hexval), code, hex(hexval))
+
+    def test_sticks_have_no_code(self):
+        self.assertIsNone(kc.controlmap_to_code("gamepad", 0x000B))
+
+    def test_0xff_is_unbound_on_every_device(self):
+        for device in ("keyboard", "mouse", "gamepad"):
+            self.assertIsNone(kc.controlmap_to_code(device, 0xFF))
+
+
+class TestVkToDik(unittest.TestCase):
+    def test_examples(self):
+        self.assertEqual(kc.vk_to_dik(0x23), 207)        # End
+        self.assertEqual(kc.vk_to_dik(ord("A")), 0x1E)
+        self.assertEqual(kc.vk_to_dik(ord("0")), 0x0B)
+        self.assertEqual(kc.vk_to_dik(0x70), 0x3B)       # F1
+        self.assertEqual(kc.vk_to_dik(0xA3), 157)        # RCtrl
+        self.assertEqual(kc.vk_to_dik(0x02), 257)        # right mouse
+
+    def test_unknown(self):
+        self.assertIsNone(kc.vk_to_dik(0xFF))
+
+    def test_every_letter_maps(self):
+        for ch in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+            self.assertEqual(kc.label(kc.vk_to_dik(ord(ch))), ch)
+
+
+class TestParseChord(unittest.TestCase):
+    def test_forms(self):
+        self.assertEqual(kc.parse_chord("42,29"), (29, frozenset({42})))
+        self.assertEqual(kc.parse_chord("[56, 50]"), (50, frozenset({56})))
+        self.assertEqual(kc.parse_chord("0x2A+0x1D"), (0x1D, frozenset({0x2A})))
+        self.assertEqual(kc.parse_chord("34"), (34, frozenset()))
+
+    def test_unbound_parts_drop(self):
+        self.assertEqual(kc.parse_chord("-1,34"), (34, frozenset()))
+        self.assertIsNone(kc.parse_chord("-1"))
+        self.assertIsNone(kc.parse_chord("abc"))
+
+
+class TestLabels(unittest.TestCase):
+    def test_devices(self):
+        self.assertEqual(kc.device_of(42), "Keyboard")
+        self.assertEqual(kc.device_of(257), "Mouse")
+        self.assertEqual(kc.device_of(280), "Gamepad")
+
+    def test_labels(self):
+        self.assertEqual(kc.label(57), "Space")
+        self.assertEqual(kc.label(264), "Wheel Up")
+        self.assertEqual(kc.label(276), "A")
+        self.assertEqual(kc.label(999), "Key 999")
+
+    def test_chord_label_orders_modifiers(self):
+        self.assertEqual(kc.chord_label(34, frozenset({42, 29})), "LCtrl + LShift + G")
+
+    def test_unbound(self):
+        for v in (-1, 0, None):
+            self.assertTrue(kc.is_unbound(v))
+        self.assertFalse(kc.is_unbound(1))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,6 @@
+{
+  "pages": [{"content": [
+    {"id": "kGlobalKey", "text": "Global key", "type": "keymap",
+     "valueOptions": {"sourceType": "GlobalValue", "sourceForm": "SaveGlobal.esp|800"}}
+  ]}]
+}

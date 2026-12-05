@@ -1,0 +1,6 @@
+{
+  "pages": [{"content": [
+    {"id": "iExampleKey:Main", "text": "Example", "type": "keymap",
+     "valueOptions": {"sourceType": "ModSettingInt"}}
+  ]}]
+}
