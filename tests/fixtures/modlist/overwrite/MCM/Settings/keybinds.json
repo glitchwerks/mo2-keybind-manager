@@ -1,0 +1,40 @@
+{
+    "version": 1,
+    "keybinds": [
+        {
+            "keycode": 34,
+            "modName": "HotkeyMod",
+            "id": "toggleHUD"
+        },
+        {
+            "keycode": 36,
+            "modName": "HotkeyMod",
+            "id": "openMenu"
+        },
+        {
+            "keycode": 67,
+            "modName": "HotkeyMod",
+            "id": "cycleA"
+        },
+        {
+            "keycode": 67,
+            "modName": "HotkeyMod",
+            "id": "cycleB"
+        },
+        {
+            "keycode": -1,
+            "modName": "HotkeyMod",
+            "id": "cleared"
+        },
+        {
+            "keycode": 47,
+            "modName": "HotkeyMod",
+            "id": "quickCast"
+        },
+        {
+            "keycode": 20,
+            "modName": "Removed Mod",
+            "id": "ghost"
+        }
+    ]
+}

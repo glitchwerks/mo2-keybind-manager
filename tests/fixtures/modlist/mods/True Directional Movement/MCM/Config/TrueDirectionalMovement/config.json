@@ -1,0 +1,25 @@
+{
+  "modName": "TrueDirectionalMovement",
+  "displayName": "True Directional Movement",
+  "pages": [
+    {
+      "pageDisplayName": "Keys",
+      "content": [
+        {"text": "Keys", "type": "header"},
+        {
+          "id": "uTargetLockKey:Keys",
+          "text": "$TDM_TargetLockKey",
+          "type": "keymap",
+          "ignoreConflicts": false,
+          "valueOptions": {"sourceType": "ModSettingInt"}
+        },
+        {
+          "id": "uSwitchTargetLeftKey:Keys",
+          "text": "$TDM_SwitchLeftKey",
+          "type": "keymap",
+          "valueOptions": {"sourceType": "ModSettingInt"}
+        }
+      ]
+    }
+  ]
+}

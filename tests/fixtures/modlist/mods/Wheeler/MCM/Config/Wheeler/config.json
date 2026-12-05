@@ -1,0 +1,11 @@
+{
+  "modName": "Wheeler",
+  "pages": [{"content": [
+    {"id": "iMenuKey:Keys", "text": "Open wheel", "type": "keymap",
+     "valueOptions": {"sourceType": "ModSettingInt"}},
+    {"id": "iMenuKeyModifier:Keys", "text": "Open wheel modifier", "type": "keymap",
+     "valueOptions": {"sourceType": "ModSettingInt"}},
+    {"id": "iDodgeModifier:Other", "text": "Dodge modifier", "type": "keymap",
+     "valueOptions": {"sourceType": "ModSettingInt"}}
+  ]}]
+}

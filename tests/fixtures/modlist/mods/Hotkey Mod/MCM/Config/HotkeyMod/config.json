@@ -1,0 +1,7 @@
+{
+  "modName": "HotkeyMod",
+  // MCM Helper tolerates comments
+  "pages": [{"content": [
+    {"id": "quickCast", "text": "$HM_QuickCast", "type": "keymap"}
+  ]}]
+}

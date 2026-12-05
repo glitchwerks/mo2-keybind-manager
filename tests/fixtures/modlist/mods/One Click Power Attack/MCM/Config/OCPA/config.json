@@ -1,0 +1,9 @@
+{
+  "modName": "OCPA",
+  "pages": [{"content": [
+    {"id": "iKeycode:General", "text": "Power attack key", "type": "keymap",
+     "valueOptions": {"sourceType": "ModSettingInt"}},
+    {"id": "iModifierKey:General", "text": "Modifier", "type": "keymap",
+     "valueOptions": {"sourceType": "ModSettingInt"}}
+  ]}]
+}

@@ -1,0 +1,11 @@
+{
+  "modName": "HotkeyMod",
+  "keybinds": [
+    {"id": "toggleHUD", "desc": "Toggle HUD", "action": {"type": "CallFunction", "function": "ToggleHUD"}},
+    {"id": "openMenu", "desc": "Open menu"},
+    {"id": "cycleA", "desc": "Cycle A"},
+    {"id": "cycleB", "desc": "Cycle B"},
+    {"id": "cleared", "desc": "Cleared key"},
+    {"id": "neverSet", "desc": "Never set"},
+  ]
+}
