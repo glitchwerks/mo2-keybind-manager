@@ -40,8 +40,8 @@ CASES = [
      {"Toggle UI": "LShift + O"}),
     ("SKSE Menu Framework", "SKSEMenuFramework.ini",
      "[General]\n\n; Menu toggle key for keyboard\nToggleKey = F10\n\nToggleMode = SINGLEPRESS\n"
-     "ToggleKeyGamePad = LB\n",
-     {"Toggle menu": "F10", "Toggle menu (gamepad)": "LB"}),
+     "ToggleKeyGamePad = A\n",
+     {"Toggle menu": "F10", "Toggle menu (gamepad)": "A"}),
     ("Compare Equipment NG", "CompareEquipmentNG.ini",
      "[Controls]\n#Default 47 (V key)\nCompare Key = 47\nController Compare Key = 268\n",
      {"Compare": "V", "Compare (gamepad)": "DPad Left"}),
@@ -118,6 +118,12 @@ class TestBehaviour(unittest.TestCase):
         self.assertEqual(outcome(b), "LShift")
         self.assertEqual(b.source.set_in, SetIn.OVERWRITE)
         self.assertEqual([l.origin for l in b.layers], ["Controller Setup", "TK Dodge RE"])
+
+    def test_gamepad_name_is_a_gamepad_button(self):
+        r, _ = self.parse({f"mods/SMF/{P}/SKSEMenuFramework.ini":
+                           "[General]\nToggleKey = A\nToggleKeyGamePad = A\n"})
+        self.assertEqual({b.action: b.chord.code for b in r.binds},
+                         {"Toggle menu": 0x1E, "Toggle menu (gamepad)": 276})
 
     def test_known_context(self):
         r, _ = self.parse({f"mods/C/{P}/po3_ConsolePlusPlus.ini":

@@ -91,6 +91,19 @@ class TestNames(unittest.TestCase):
         self.assertEqual(name_to_code("None"), 0)
         self.assertIsNone(name_to_code("banana"))
 
+    def test_sentinels_and_punctuation_before_squashing(self):
+        from keybind_manager.keycodes import name_to_code
+        self.assertEqual(name_to_code("-1"), 0)
+        self.assertEqual(name_to_code("-"), 0x0C)
+        self.assertEqual(name_to_code("="), 0x0D)
+
+    def test_gamepad_names(self):
+        from keybind_manager.keycodes import name_to_code
+        self.assertEqual(name_to_code("A"), 0x1E)
+        self.assertEqual(name_to_code("A", "gamepad"), 276)
+        self.assertEqual(name_to_code("Start", "gamepad"), 270)
+        self.assertEqual(name_to_code("F10", "gamepad"), 0x44)
+
 
 if __name__ == "__main__":
     unittest.main()

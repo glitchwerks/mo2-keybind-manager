@@ -178,21 +178,35 @@ def _squash(name: str) -> str:
 
 
 @functools.lru_cache(maxsize=None)
-def _names() -> dict[str, int]:
+def _names(gamepad_first: bool) -> dict[str, int]:
+    tables = (GAMEPAD_NAMES, DIK_NAMES, MOUSE_NAMES) if gamepad_first \
+        else (DIK_NAMES, MOUSE_NAMES, GAMEPAD_NAMES)
     table = {}
-    for names in (DIK_NAMES, MOUSE_NAMES, GAMEPAD_NAMES):
+    for names in tables:
         for code, name in names.items():
             table.setdefault(_squash(name), code)
-    table.update(NAME_ALIASES)
+    for alias, code in NAME_ALIASES.items():
+        table.setdefault(alias, code)
     return table
 
 
-def name_to_code(name: str) -> int | None:
-    """Papyrus code for a key name; 0 for "None"/"OFF"; None if unknown."""
-    key = _squash(name.strip())
-    if key in UNBOUND_NAMES:
+def name_to_code(name: str, device: str = "") -> int | None:
+    """Papyrus code for a key name; 0 for "None"/"OFF"/"-1"; None if unknown.
+
+    ``device="gamepad"`` reads A, B, X, Y, Start and Back as gamepad buttons.
+    """
+    text = name.strip()
+    if text.casefold() in UNBOUND_NAMES:
         return 0
-    return _names().get(key)
+    if len(text) == 1:                     # "-", "=", "A": no separators to drop
+        for code, label in (GAMEPAD_NAMES.items() if device == "gamepad" else ()):
+            if label == text.upper():
+                return code
+        for code, label in DIK_NAMES.items():
+            if label == text.upper():
+                return code
+        return None
+    return _names(device == "gamepad").get(_squash(text))
 
 
 def controlmap_to_code(device: str, value: int) -> int | None:

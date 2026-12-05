@@ -89,16 +89,16 @@ def _json_values(text: str, ref) -> dict[str, Value] | None:
     return out
 
 
-def _code(text: str, codes: str) -> int | None:
+def _code(text: str, codes: str, device: str = "") -> int | None:
     """One key in the rule's code scheme; 0 = no key; None = not readable."""
     text = text.strip().strip('"')
     if codes in ("vk", "vk_or_name"):
         value = parse_int(text)
         if value is not None:
             return 0 if is_unbound(value) else vk_to_dik(value)
-        return name_to_code(text) if codes == "vk_or_name" else None
+        return name_to_code(text, device) if codes == "vk_or_name" else None
     if codes == "name":
-        return name_to_code(text)
+        return name_to_code(text, device)
     value = parse_int(text)
     return value if value is not None else (0 if text in ("", "[]") else None)
 
@@ -123,7 +123,7 @@ def _chord(text: str, rule: dict) -> tuple[int, frozenset[int]] | None | str:
         if limit is not None and key >= limit:
             return None
         return key, mods
-    code = _code(text, codes)
+    code = _code(text, codes, rule.get("device", ""))
     if code is None:
         return "bad"
     if is_unbound(code) or (limit is not None and code >= limit):
