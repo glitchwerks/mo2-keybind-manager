@@ -31,6 +31,7 @@ class BindStatus(Enum):
     DEFAULT = "Default, not yet saved in game"    # only the mod's default exists
     NO_KEY = "No key yet"                         # declared, never registered
     UNBOUND = "Unbound"                           # user cleared it (-1, 0, 0xff)
+    SAME_AS_GAME = "Uses a game control's key"    # e.g. Sleep in Bed -1 = the Wait key
 
     @property
     def counts(self) -> bool:

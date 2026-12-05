@@ -14,7 +14,8 @@ All notable changes to this project are documented here. This project adheres to
     more). INI, TOML and JSON; DIK, VK and key-name codes; modifiers as a second
     setting, a value table or on/off flags; combo values (`0x2A+0x2F`, `[56, 50]`);
     a later file (`TheosRenderPipeline.User.ini`) overriding per setting; a modifier
-    with no key is Unpaired.
+    with no key is Unpaired; a setting that reuses a game control's key (Sleep in
+    Bed `-1` = Wait) is listed as "Uses a game control's key" and never conflicts.
   - ENB (`enblocal.ini`) and ReShade (`ReShade.ini`) hotkeys, as Global binds, from
     the game folder or a Root Builder `Root/` folder (highest priority wins).
   - Bundled vanilla control map (`assets/controlmap_vanilla.json`, 168 events, AE

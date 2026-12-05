@@ -50,9 +50,9 @@ class _File:
 
             if vfs_path.casefold().endswith(".json"):
                 values = _json_values(text, ref)
-                if values is None:
+                if values is None:     # keep its place: it still shadows lower copies
                     result.warnings.append(f"{copy.origin}: {vfs_path} is not valid JSON")
-                    continue
+                    values = {}
             else:
                 values = {
                     f"{section}:{key}": Value(e.value, ref(f"{e.section}:{e.key}", e.line,
@@ -166,6 +166,17 @@ class SkseRulesParser:
         value, layers = self._lookup(files, rule["key"])
         if value is None:
             return      # setting absent: an older or newer plugin version
+        context = rule.get("context", GAMEPLAY)
+        common = dict(id=0, mod=owner, action=rule["action"], context=context,
+                      context_known="context" in rule, source=value.ref,
+                      layers=tuple(layers),
+                      can_store_modifier=bool(rule.get("combo") or "modifier" in rule
+                                              or "modifier_flags" in rule))
+        same_as = rule.get("same_as", {}).get(value.text.strip().strip('"'))
+        if same_as:     # the plugin reuses a game control's key: not a key of its own
+            common["action"] = f"{rule['action']} (uses {same_as})"
+            result.binds.append(Keybind(chord=None, status=BindStatus.SAME_AS_GAME, **common))
+            return
         chord = _chord(value.text, rule)
         if chord == "bad":
             result.warnings.append(
@@ -195,12 +206,6 @@ class SkseRulesParser:
             flag, _ = self._lookup(files, setting)
             if flag is not None and flag.text.strip().casefold() in ("1", "true"):
                 modifiers.add(code)
-        context = rule.get("context", GAMEPLAY)
-        common = dict(id=0, mod=owner, action=rule["action"], context=context,
-                      context_known="context" in rule, source=value.ref,
-                      layers=tuple(layers),
-                      can_store_modifier=bool(rule.get("combo") or "modifier" in rule
-                                              or "modifier_flags" in rule))
         if chord is None:
             if modifiers:   # a modifier with no key to pair with
                 common["source"] = modifier_ref

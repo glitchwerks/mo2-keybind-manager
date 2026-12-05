@@ -63,7 +63,7 @@ CASES = [
      {"Toggle overlay": "End"}),
     ("Sleep in Bed", "SleepInBedSKSE.ini",
      "[Input]\n; -1 = the game's Wait binding.\niSleepKey=-1\n",
-     {"Open sleep menu in bed": BindStatus.UNBOUND}),
+     {"Open sleep menu in bed (uses Wait)": BindStatus.SAME_AS_GAME}),
     ("SmoothCam", "SmoothCam.json",
      json.dumps({"applyZOffsetKey": -1, "modToggleKey": 184,
                  "nextPresetKey": -1, "shoulderSwapKey": 47,
@@ -161,6 +161,23 @@ class TestBehaviour(unittest.TestCase):
         r, _ = self.parse({f"mods/S/{P}/SmoothCam.json": "{ nope"})
         self.assertEqual(r.binds, [])
         self.assertIn("not valid JSON", r.warnings[0])
+
+    def test_bad_winning_json_still_shadows_lower_copies(self):
+        r, _ = self.parse({
+            f"mods/Low/{P}/SmoothCam.json": '{"modToggleKey": 47}',
+            f"mods/High/{P}/SmoothCam.json": "{ nope",
+        }, ["Low", "High"])
+        self.assertEqual(r.binds, [])
+        self.assertIn("High", r.warnings[0])
+
+    def test_same_as_game_control_is_listed_not_counted(self):
+        r, _ = self.parse({f"mods/S/{P}/SleepInBedSKSE.ini": "[Input]\niSleepKey=-1\n"})
+        b = r.binds[0]
+        self.assertEqual((b.action, b.status), ("Open sleep menu in bed (uses Wait)",
+                                                BindStatus.SAME_AS_GAME))
+        self.assertFalse(b.counts)
+        r, _ = self.parse({f"mods/S/{P}/SleepInBedSKSE.ini": "[Input]\niSleepKey=-2\n"})
+        self.assertEqual(r.binds[0].status, BindStatus.UNBOUND)
 
     def test_toml_and_list_combo(self):
         rules = {"plugins": [{"name": "T", "files": [f"{P}/T.toml"], "binds": [
