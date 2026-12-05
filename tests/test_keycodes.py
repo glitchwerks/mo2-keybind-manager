@@ -95,6 +95,7 @@ class TestNames(unittest.TestCase):
         from keybind_manager.keycodes import name_to_code
         self.assertEqual(name_to_code("-1"), 0)
         self.assertEqual(name_to_code("-"), 0x0C)
+        self.assertEqual(name_to_code("0"), 0x0B)    # the 0 key, not unbound
         self.assertEqual(name_to_code("="), 0x0D)
 
     def test_gamepad_names(self):

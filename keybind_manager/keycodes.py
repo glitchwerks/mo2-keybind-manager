@@ -170,7 +170,7 @@ NAME_ALIASES = {
     "tilde": 0x29, "grave": 0x29, "printscreen": 0xB7, "lb": 274, "rb": 275,
     "lt": 280, "rt": 281, "start": 270, "back": 271, "select": 271,
 }
-UNBOUND_NAMES = frozenset({"", "none", "off", "disabled", "-1", "0"})
+UNBOUND_NAMES = frozenset({"", "none", "off", "disabled", "-1"})   # "0" is the 0 key
 
 
 def _squash(name: str) -> str:
