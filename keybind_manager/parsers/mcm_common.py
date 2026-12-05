@@ -68,9 +68,12 @@ def _walk_controls(node, path=()):
             yield from _walk_controls(v, path + (i,))
 
 
-def _source_kind(control: dict) -> str:
+def _source_kind(control: dict) -> str | None:
+    """SRC_INI, SRC_SAVE or SRC_HOTKEY; None for a malformed sourceType."""
     opts = control.get("valueOptions")
     source = opts.get("sourceType", "") if isinstance(opts, dict) else ""
+    if not isinstance(source, str):
+        return None
     if source.startswith("ModSetting"):
         return SRC_INI
     if source in ("GlobalValue", "PropertyValue"):
@@ -126,6 +129,10 @@ def load_mcm_mods(vfs: Vfs, result: ParseResult) -> list[McmMod]:
                 for control, path in _walk_controls(doc.data):
                     cid = control.get("id")
                     kind = _source_kind(control)
+                    if kind is None:
+                        result.warnings.append(
+                            f"{owner}: keymap {cid!r} has an invalid sourceType; skipped")
+                        continue
                     if not isinstance(cid, str) or not cid:
                         if kind != SRC_HOTKEY:
                             result.warnings.append(f"{owner}: keymap control without an id")

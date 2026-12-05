@@ -97,6 +97,18 @@ class TestUserOverDefault(unittest.TestCase):
         self.assertEqual(result.binds, [])
         self.assertEqual(len(result.warnings), 1)
 
+    def test_invalid_source_type_skips_only_that_control(self):
+        cfg = json.dumps({"pages": [{"content": [
+            {"id": "iBad:S", "text": "Bad", "type": "keymap", "valueOptions": {"sourceType": None}},
+            {"id": "iK:S", "text": "Good", "type": "keymap",
+             "valueOptions": {"sourceType": "ModSettingInt"}}]}]})
+        files = {"mods/M/MCM/Config/M/config.json": cfg,
+                 "mods/M/MCM/Config/M/settings.ini": "[S]\niK=2\niBad=3\n"}
+        with TempTree(files) as root:
+            r = PARSER.parse(DirVfs(root))
+        self.assertEqual([b.action for b in r.binds], ["Good"])
+        self.assertIn("invalid sourceType", r.warnings[0])
+
     def test_save_bound_sources_are_cant_read(self):
         files = {"mods/G/MCM/Config/G/config.json": config(
             ("kA", "GlobalValue"), ("kB", "PropertyValue"))}
