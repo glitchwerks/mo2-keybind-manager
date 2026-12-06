@@ -10,7 +10,7 @@ try:
     from PyQt6.QtWidgets import QApplication, QPlainTextEdit
 
     from keybind_manager.ui.bind_model import ID_ROLE, KIND_ROLE
-    from keybind_manager.ui.dialog import KeybindDialog
+    from keybind_manager.ui.dialog import KeybindDialog, show_once
 except ImportError:          # no PyQt6, or no Qt platform libraries
     if os.environ.get("REQUIRE_QT"):
         raise
@@ -152,6 +152,25 @@ class TestDialog(unittest.TestCase):
         self.assertTrue(d.details_box.isVisible())
         self.assertIn("save games", d.details_box.findChild(QPlainTextEdit).toPlainText())
         d.details_box.accept()
+
+    def test_show_once_is_modeless_and_reuses_the_open_dialog(self):
+        made = []
+
+        def make():
+            made.append(KeybindDialog(lambda: DirVfs(GOLDEN), "P", MemoryStore()))
+            return made[-1]
+
+        first = show_once("P", make)
+        self.assertTrue(first.isVisible())
+        self.assertFalse(first.isModal())
+        self.assertIs(show_once("P", make), first)            # reopened: same window
+        other = show_once("Q", make)                           # another profile: a new one
+        self.assertIsNot(other, first)
+        self.assertFalse(first.isVisible())
+        other.reject()
+        self.assertIsNot(show_once("Q", make), other)          # closed: made again
+        self.assertEqual(len(made), 3)
+        made[-1].reject()
 
     def test_selection_fills_the_detail_pane(self):
         d = self.open()
