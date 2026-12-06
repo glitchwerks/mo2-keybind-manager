@@ -111,6 +111,13 @@ QTabBar#contextTabs::tab:selected {{ color: {gold_hi}; border-bottom-color: {gol
 QTabBar#contextTabs QToolButton {{ background: {panel}; border: 1px solid {line_hi}; }}
 QPlainTextEdit {{ background: {well}; border: 1px solid {line_hi}; color: {soft}; padding: 8px; }}
 QFrame#callout[tone="modifier"] {{ background: {stamina_bg}; border-radius: 3px; }}
+QListWidget#filterList {{ background: {well}; border: 1px solid {line_hi}; color: {soft};
+  outline: 0; }}
+QListWidget#filterList::item {{ padding: 3px 4px; }}
+QListWidget#filterList::item:hover {{ background: {raised}; color: {bone}; }}
+QListWidget#filterList::indicator {{ width: 13px; height: 13px; border: 1px solid {line_hi};
+  border-radius: 2px; background: {well}; }}
+QListWidget#filterList::indicator:checked {{ background: {gold}; border-color: {gold}; }}
 QLabel#jumpHead {{ color: {stamina_text}; font-weight: 700; }}
 QLabel#jumpRow {{ color: {bone}; }}
 QLabel#jumpRow:hover {{ color: {gold_hi}; text-decoration: underline; }}

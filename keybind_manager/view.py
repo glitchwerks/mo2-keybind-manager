@@ -176,14 +176,43 @@ def search_text(b: Keybind) -> str:
     return " ".join((key_text(b), b.mod, b.action)).casefold()
 
 
+def cell_text(b: Keybind, column: str) -> str:
+    """A column's text for a bind, as the table shows it; header filters match on it."""
+    if column == "key":
+        return key_text(b)
+    if column == "mod":
+        return b.mod
+    if column == "action":
+        return b.action
+    if column == "context":
+        return context_text(b)
+    if column == "source":
+        return b.source.kind
+    return set_in_text(b)
+
+
+def column_values(binds, column: str) -> list[tuple[str, int]]:
+    """Distinct cell texts in a column with their row counts, for a header filter's list."""
+    counts: dict[str, int] = {}
+    for b in binds:
+        t = cell_text(b, column)
+        counts[t] = counts.get(t, 0) + 1
+    return sorted(counts.items(), key=lambda kv: kv[0].casefold())
+
+
 @dataclass(frozen=True)
 class Filter:
     text: str = ""
     device: str = "All"
     conflicts_only: bool = False
+    # Header filters: column name (as in SORTABLE) -> cell texts unchecked in its list.
+    # Hidden rather than shown values, so a rescan's new values stay visible.
+    excluded: dict[str, frozenset[str]] = field(default_factory=dict)
 
     def accepts(self, b: Keybind, result: ScanResult) -> bool:
         if self.device != "All" and device(b) != self.device:
+            return False
+        if any(cell_text(b, c) in vals for c, vals in self.excluded.items()):
             return False
         if self.conflicts_only and row_severity(b, result) not in WARNINGS:
             return False

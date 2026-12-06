@@ -6,7 +6,8 @@ import unittest.mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
-    from PyQt6.QtCore import QModelIndex, Qt
+    from PyQt6.QtCore import QModelIndex, QPoint, Qt
+    from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import QApplication, QPlainTextEdit
 
     from keybind_manager.ui.bind_model import ID_ROLE, KIND_ROLE
@@ -211,7 +212,6 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(len(opened), 2)
 
     def test_enter_on_the_open_cell_opens(self):
-        from PyQt6.QtTest import QTest
         d = self.open()
         opened = []
         d._open = opened.append
@@ -222,7 +222,6 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(len(opened), 1)
 
     def test_click_then_enter_on_the_open_cell_opens_twice(self):
-        from PyQt6.QtTest import QTest
         d = self.open()
         opened = []
         d._open = opened.append
@@ -235,7 +234,6 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(len(opened), 2)
 
     def test_real_double_click_on_the_open_cell_opens_once(self):
-        from PyQt6.QtTest import QTest
         d = self.open()
         opened = []
         d._open = opened.append
@@ -295,6 +293,61 @@ class TestDialog(unittest.TestCase):
         mods = [t for _, t in self.rows(d)]
         self.assertEqual(mods, sorted(mods, key=str.casefold, reverse=True))
         self.assertEqual(d.model.headerData(2, Qt.Orientation.Horizontal), "Mod ▼")
+
+    def test_header_filter_hides_values_and_marks_the_column(self):
+        d = self.open()
+        d.grouping.buttons["None"].click()
+        menu = d.column_filter_menu(5)                  # Source
+        self.assertEqual([i.data(Qt.ItemDataRole.UserRole) for i in menu.items()],
+                         ["controlmap.txt", "MCM hotkey", "MCM keymap", "SKSE plugin"])
+        menu.items()[0].setCheckState(Qt.CheckState.Unchecked)
+        self.assertEqual(len(self.rows(d)), 14)
+        self.assertEqual(d.tree.header().active, {5})
+        # The Mod list now offers only mods left by the Source filter.
+        mods = [i.data(Qt.ItemDataRole.UserRole) for i in d.column_filter_menu(2).items()]
+        self.assertNotIn("Better Control Map", mods)
+        # Search narrows the list; Select all then acts on the matches only.
+        menu.search.setText("mcm")
+        menu.all_box.click()                            # uncheck both MCM sources
+        self.assertEqual(d._excluded["source"],
+                         frozenset({"controlmap.txt", "MCM hotkey", "MCM keymap"}))
+        self.assertEqual(len(self.rows(d)), 6)
+        menu.clear()
+        self.assertEqual(d._excluded, {})
+        self.assertEqual(d.tree.header().active, set())
+        self.assertEqual(len(self.rows(d)), 19)
+
+    def test_excluding_everything_keeps_the_header_to_undo_it(self):
+        d = self.open()
+        menu = d.column_filter_menu(6)                  # Set in
+        menu.all_box.click()
+        self.assertIs(d.stack.currentWidget(), d.tree)
+        self.assertEqual(self.rows(d), [])
+
+    def test_funnel_click_opens_the_filter_not_the_sort(self):
+        d = self.open()
+        header = d.tree.header()
+        d.resize(1400, 800)
+        d.show()
+        self.app.processEvents()
+        opened = []
+        header.filter_clicked.disconnect()
+        header.filter_clicked.connect(opened.append)
+        QTest.mouseClick(header.viewport(), Qt.MouseButton.LeftButton,
+                         pos=header.funnel_rect(2).center())
+        self.assertEqual(opened, [2])
+        self.assertEqual(d._sort_col, "key")
+        QTest.mouseClick(header.viewport(), Qt.MouseButton.LeftButton,
+                         pos=header.funnel_rect(2).center() - QPoint(60, 0))
+        self.assertEqual(d._sort_col, "mod")
+
+    def test_jump_clears_header_filters(self):
+        d = self.open()
+        target = next(b for b in d.result.binds if b.mod == "Wheeler")
+        d.set_column_filter("mod", frozenset({"Wheeler"}))
+        d.jump_to(target.id)
+        self.assertEqual(d._excluded, {})
+        self.assertEqual(d.tree.currentIndex().data(ID_ROLE), target.id)
 
     def test_choices_persist_and_theme_stays_in_the_dialog(self):
         store = MemoryStore()
