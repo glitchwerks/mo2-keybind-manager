@@ -1,0 +1,10 @@
+{
+  "modName": "ImmersiveHUD",
+  "displayName": "ImmersiveHUD",
+  "pages": [
+    {
+      "pageDisplayName": "Keys",
+      "content": []
+    }
+  ]
+}

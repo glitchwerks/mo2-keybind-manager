@@ -45,6 +45,15 @@ class TestVanillaTable(unittest.TestCase):
             r = ControlMapParser(os.path.join(root, "t.json")).parse(DirVfs(root))
         self.assertEqual(len(r.binds), 6)
 
+    def test_consensus_of_several_copies(self):
+        base = "// Main Gameplay\nJournal\t0x24\t0xff\t0x0020\t1\t0\t1\n" \
+               "Sprint\t0x38\t0xff\t0x0100\t1\t0\t1\n"
+        remapped = base.replace("0x38", "0x2a")
+        added = base + "Dodge\t0x2f\t0xff\t0xff\t1\t0\t1\n"
+        rows = build_vanilla_table.build_rows(remapped, base, added)
+        self.assertEqual(rows, [["Gameplay", "Journal", "0x24", "0xff", "0x0020"],
+                                ["Gameplay", "Sprint", "0x38", "0xff", "0x0100"]])
+
 
 if __name__ == "__main__":
     unittest.main()

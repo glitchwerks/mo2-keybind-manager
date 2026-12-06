@@ -1,0 +1,495 @@
+{
+ "summary": {
+  "binds": 19,
+  "conflicts": 4,
+  "conflict_binds": 9,
+  "overlaps": 1,
+  "sources": 12,
+  "modifier_warnings": 1,
+  "unbound": 1,
+  "unpaired": 1
+ },
+ "binds": [
+  {
+   "id": 1,
+   "mod": "Dynamic Animation Casting",
+   "action": "Toggle casting mode",
+   "context": "Gameplay",
+   "context_known": false,
+   "key": "F",
+   "unpaired_modifier": null,
+   "status": "Set in game",
+   "source": {
+    "kind": "MCM hotkey",
+    "file": "MCM/Settings/keybinds.json",
+    "origin": "Overwrite",
+    "set_in": "Overwrite",
+    "line": 10,
+    "setting": "keybinds[ToggleMode]",
+    "raw": "33"
+   },
+   "layers": []
+  },
+  {
+   "id": 2,
+   "mod": "Immersive HUD",
+   "action": "Toggle HUD",
+   "context": "Gameplay",
+   "context_known": false,
+   "key": "G",
+   "unpaired_modifier": null,
+   "status": "Set in game",
+   "source": {
+    "kind": "MCM hotkey",
+    "file": "MCM/Settings/keybinds.json",
+    "origin": "Overwrite",
+    "set_in": "Overwrite",
+    "line": 5,
+    "setting": "keybinds[ToggleHUD]",
+    "raw": "34"
+   },
+   "layers": []
+  },
+  {
+   "id": 3,
+   "mod": "Photo Mode",
+   "action": "Toggle photo mode",
+   "context": "Gameplay",
+   "context_known": false,
+   "key": "N",
+   "unpaired_modifier": null,
+   "status": "Set in game",
+   "source": {
+    "kind": "MCM hotkey",
+    "file": "MCM/Settings/keybinds.json",
+    "origin": "Overwrite",
+    "set_in": "Overwrite",
+    "line": 15,
+    "setting": "keybinds[Toggle]",
+    "raw": "49"
+   },
+   "layers": []
+  },
+  {
+   "id": 4,
+   "mod": "Better Third Person Selection",
+   "action": "Cycle target",
+   "context": "Gameplay",
+   "context_known": false,
+   "key": "Mouse 4",
+   "unpaired_modifier": null,
+   "status": "Set in game",
+   "source": {
+    "kind": "MCM keymap",
+    "file": "MCM/Settings/BTPS.ini",
+    "origin": "Overwrite",
+    "set_in": "Overwrite",
+    "line": 2,
+    "setting": "iCycleKey:Keys",
+    "raw": "259"
+   },
+   "layers": [
+    {
+     "kind": "MCM keymap",
+     "file": "MCM/Config/BTPS/settings.ini",
+     "origin": "Better Third Person Selection",
+     "set_in": "Mod default",
+     "line": 2,
+     "setting": "iCycleKey:Keys",
+     "raw": "-1"
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "mod": "True Directional Movement",
+   "action": "Target lock",
+   "context": "Gameplay",
+   "context_known": false,
+   "key": "G",
+   "unpaired_modifier": null,
+   "status": "Set in game",
+   "source": {
+    "kind": "MCM keymap",
+    "file": "MCM/Settings/TrueDirectionalMovement.ini",
+    "origin": "Overwrite",
+    "set_in": "Overwrite",
+    "line": 2,
+    "setting": "iTargetLockKey:Controls",
+    "raw": "34"
+   },
+   "layers": [
+    {
+     "kind": "MCM keymap",
+     "file": "MCM/Config/TrueDirectionalMovement/settings.ini",
+     "origin": "True Directional Movement",
+     "set_in": "Mod default",
+     "line": 2,
+     "setting": "iTargetLockKey:Controls",
+     "raw": "258"
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "mod": "True Directional Movement",
+   "action": "Toggle head tracking",
+   "context": "Gameplay",
+   "context_known": false,
+   "key": "LCtrl + K",
+   "unpaired_modifier": null,
+   "status": "Default, not yet saved in game",
+   "source": {
+    "kind": "MCM keymap",
+    "file": "MCM/Config/TrueDirectionalMovement/settings.ini",
+    "origin": "True Directional Movement",
+    "set_in": "Mod default",
+    "line": 3,
+    "setting": "iHeadtrackKey:Controls",
+    "raw": "37"
+   },
+   "layers": []
+  },
+  {
+   "id": 7,
+   "mod": "Wheeler",
+   "action": "Open wheel",
+   "context": "Gameplay",
+   "context_known": false,
+   "key": "Mouse 4",
+   "unpaired_modifier": null,
+   "status": "Default, not yet saved in game",
+   "source": {
+    "kind": "MCM keymap",
+    "file": "MCM/Config/wheeler/settings.ini",
+    "origin": "Wheeler",
+    "set_in": "Mod default",
+    "line": 2,
+    "setting": "iOpenKey:Hotkeys",
+    "raw": "259"
+   },
+   "layers": []
+  },
+  {
+   "id": 8,
+   "mod": "Wheeler",
+   "action": "Open wheel (pad)",
+   "context": "Gameplay",
+   "context_known": false,
+   "key": "LB",
+   "unpaired_modifier": null,
+   "status": "Default, not yet saved in game",
+   "source": {
+    "kind": "MCM keymap",
+    "file": "MCM/Config/wheeler/settings.ini",
+    "origin": "Wheeler",
+    "set_in": "Mod default",
+    "line": 3,
+    "setting": "iOpenKeyPad:Hotkeys",
+    "raw": "274"
+   },
+   "layers": []
+  },
+  {
+   "id": 9,
+   "mod": "Better Control Map",
+   "action": "Activate",
+   "context": "Gameplay",
+   "context_known": true,
+   "key": "E",
+   "unpaired_modifier": null,
+   "status": "Set in game",
+   "source": {
+    "kind": "controlmap.txt",
+    "file": "Interface/Controls/PC/controlmap.txt",
+    "origin": "Better Control Map",
+    "set_in": "Mod file",
+    "line": 4,
+    "setting": "Gameplay/Activate/keyboard",
+    "raw": "0x12"
+   },
+   "layers": []
+  },
+  {
+   "id": 10,
+   "mod": "Better Control Map",
+   "action": "Toggle POV",
+   "context": "Gameplay",
+   "context_known": true,
+   "key": "F",
+   "unpaired_modifier": null,
+   "status": "Set in game",
+   "source": {
+    "kind": "controlmap.txt",
+    "file": "Interface/Controls/PC/controlmap.txt",
+    "origin": "Better Control Map",
+    "set_in": "Mod file",
+    "line": 5,
+    "setting": "Gameplay/Toggle POV/keyboard",
+    "raw": "0x21"
+   },
+   "layers": []
+  },
+  {
+   "id": 11,
+   "mod": "Better Control Map",
+   "action": "Sprint",
+   "context": "Gameplay",
+   "context_known": true,
+   "key": "LAlt",
+   "unpaired_modifier": null,
+   "status": "Set in game",
+   "source": {
+    "kind": "controlmap.txt",
+    "file": "Interface/Controls/PC/controlmap.txt",
+    "origin": "Better Control Map",
+    "set_in": "Mod file",
+    "line": 6,
+    "setting": "Gameplay/Sprint/keyboard",
+    "raw": "0x38"
+   },
+   "layers": []
+  },
+  {
+   "id": 12,
+   "mod": "Better Control Map",
+   "action": "Quick Map",
+   "context": "Gameplay",
+   "context_known": true,
+   "key": "M",
+   "unpaired_modifier": null,
+   "status": "Set in game",
+   "source": {
+    "kind": "controlmap.txt",
+    "file": "Interface/Controls/PC/controlmap.txt",
+    "origin": "Better Control Map",
+    "set_in": "Mod file",
+    "line": 7,
+    "setting": "Gameplay/Quick Map/keyboard",
+    "raw": "0x32"
+   },
+   "layers": []
+  },
+  {
+   "id": 13,
+   "mod": "Better Control Map",
+   "action": "Accept",
+   "context": "Menu Mode",
+   "context_known": true,
+   "key": "E",
+   "unpaired_modifier": null,
+   "status": "Set in game",
+   "source": {
+    "kind": "controlmap.txt",
+    "file": "Interface/Controls/PC/controlmap.txt",
+    "origin": "Better Control Map",
+    "set_in": "Mod file",
+    "line": 10,
+    "setting": "Menu Mode/Accept/keyboard",
+    "raw": "!0,Activate"
+   },
+   "layers": []
+  },
+  {
+   "id": 14,
+   "mod": "SSE Display Tweaks",
+   "action": "Toggle on-screen display",
+   "context": "Gameplay",
+   "context_known": false,
+   "key": "LAlt + M",
+   "unpaired_modifier": null,
+   "status": "Set in game",
+   "source": {
+    "kind": "SKSE plugin",
+    "file": "SKSE/Plugins/SSEDisplayTweaks.ini",
+    "origin": "SSE Display Tweaks",
+    "set_in": "Mod file",
+    "line": 6,
+    "setting": "OSD:ToggleKey",
+    "raw": "0x32"
+   },
+   "layers": []
+  },
+  {
+   "id": 15,
+   "mod": "Immersive Equipment Displays",
+   "action": "Open UI",
+   "context": "Gameplay",
+   "context_known": false,
+   "key": "LAlt + M",
+   "unpaired_modifier": null,
+   "status": "Set in game",
+   "source": {
+    "kind": "SKSE plugin",
+    "file": "SKSE/Plugins/ImmersiveEquipmentDisplays.ini",
+    "origin": "Overwrite",
+    "set_in": "Overwrite",
+    "line": 7,
+    "setting": "GUI:ToggleKeys",
+    "raw": "0x38+0x32"
+   },
+   "layers": [
+    {
+     "kind": "SKSE plugin",
+     "file": "SKSE/Plugins/ImmersiveEquipmentDisplays.ini",
+     "origin": "Immersive Equipment Displays",
+     "set_in": "Mod file",
+     "line": 7,
+     "setting": "GUI:ToggleKeys",
+     "raw": "0x0E"
+    }
+   ]
+  },
+  {
+   "id": 16,
+   "mod": "Dual Wield Parrying",
+   "action": "Parry",
+   "context": "Gameplay",
+   "context_known": false,
+   "key": null,
+   "unpaired_modifier": 157,
+   "status": "Set in game",
+   "source": {
+    "kind": "SKSE plugin",
+    "file": "SKSE/Plugins/DualWieldParryingSKSE.ini",
+    "origin": "Dual Wield Parrying",
+    "set_in": "Mod file",
+    "line": 4,
+    "setting": "DualWieldParrying:Modifier",
+    "raw": "157"
+   },
+   "layers": []
+  },
+  {
+   "id": 17,
+   "mod": "Open Animation Replacer",
+   "action": "Toggle UI",
+   "context": "Gameplay",
+   "context_known": false,
+   "key": "LShift + G",
+   "unpaired_modifier": null,
+   "status": "Set in game",
+   "source": {
+    "kind": "SKSE plugin",
+    "file": "SKSE/Plugins/OpenAnimationReplacer.ini",
+    "origin": "Open Animation Replacer",
+    "set_in": "Mod file",
+    "line": 3,
+    "setting": "UI:uToggleUIKey",
+    "raw": "34"
+   },
+   "layers": []
+  },
+  {
+   "id": 18,
+   "mod": "SmoothCam",
+   "action": "Toggle SmoothCam",
+   "context": "Gameplay",
+   "context_known": false,
+   "key": null,
+   "unpaired_modifier": null,
+   "status": "Unbound",
+   "source": {
+    "kind": "SKSE plugin",
+    "file": "SKSE/Plugins/SmoothCam.json",
+    "origin": "SmoothCam",
+    "set_in": "Mod file",
+    "line": 3,
+    "setting": "modToggleKey",
+    "raw": "-1"
+   },
+   "layers": []
+  },
+  {
+   "id": 19,
+   "mod": "SmoothCam",
+   "action": "Next preset",
+   "context": "Gameplay",
+   "context_known": false,
+   "key": "Mouse 4",
+   "unpaired_modifier": null,
+   "status": "Set in game",
+   "source": {
+    "kind": "SKSE plugin",
+    "file": "SKSE/Plugins/SmoothCam.json",
+    "origin": "SmoothCam",
+    "set_in": "Mod file",
+    "line": 4,
+    "setting": "nextPresetKey",
+    "raw": "259"
+   },
+   "layers": []
+  }
+ ],
+ "findings": [
+  {
+   "severity": "CONFLICT",
+   "binds": [
+    1,
+    10
+   ],
+   "summary": "F ×2 in Gameplay: Better Control Map, Dynamic Animation Casting"
+  },
+  {
+   "severity": "CONFLICT",
+   "binds": [
+    2,
+    5
+   ],
+   "summary": "G ×2 in Gameplay: Immersive HUD, True Directional Movement"
+  },
+  {
+   "severity": "CONFLICT",
+   "binds": [
+    4,
+    7,
+    19
+   ],
+   "summary": "Mouse 4 ×3 in Gameplay: Better Third Person Selection, SmoothCam, Wheeler"
+  },
+  {
+   "severity": "CONFLICT",
+   "binds": [
+    14,
+    15
+   ],
+   "summary": "LAlt + M ×2 in Gameplay: Immersive Equipment Displays, SSE Display Tweaks"
+  },
+  {
+   "severity": "OVERLAP",
+   "binds": [
+    2,
+    5,
+    17
+   ],
+   "summary": "LShift + G overlaps bare G in Gameplay"
+  },
+  {
+   "severity": "OVERLAP",
+   "binds": [
+    12,
+    14,
+    15
+   ],
+   "summary": "LAlt + M overlaps bare M in Gameplay"
+  },
+  {
+   "severity": "MODIFIER_WARNING",
+   "binds": [
+    11,
+    14,
+    15
+   ],
+   "summary": "LAlt is also the modifier in 2 combos"
+  },
+  {
+   "severity": "UNPAIRED",
+   "binds": [
+    16
+   ],
+   "summary": "RCtrl: modifier setting DualWieldParrying:Modifier has no key to pair with"
+  }
+ ],
+ "warnings": [],
+ "cant_read": []
+}

@@ -7,7 +7,12 @@ live ``IOrganizer``; ``DirVfs`` serves a plain folder tree for tests::
       mods/<Mod Name>/...        one folder per mod
       overwrite/...              MO2's Overwrite
       game/...                   optional: base game Data (origin "Game")
+      gameroot/...               optional: the game folder itself (ENB, ReShade)
       custom/ControlMap_Custom.txt   optional in-game remaps
+
+Files that live in the game folder, outside Data (enblocal.ini, ReShade.ini),
+come from ``root_files``: a Root Builder ``Root/`` folder in Overwrite or an
+active mod (highest priority first), then the game folder itself.
 
 VFS paths are relative to Data, use forward slashes and are matched
 case-insensitively, as on Windows.
@@ -23,6 +28,9 @@ from .model import SetIn
 
 OVERWRITE = "Overwrite"
 GAME = "Game"
+GAME_ROOT = "Game root"
+ROOT_BUILDER_DIR = "Root"   # Root Builder deploys <mod>/Root/* to the game folder
+MOD_ACTIVE = 0x2            # mobase.ModState.ACTIVE
 
 
 @dataclass(frozen=True)
@@ -48,6 +56,9 @@ class Vfs(Protocol):
     def custom_controlmap(self) -> str:
         """Real path of ControlMap_Custom.txt, or "" when there is none."""
 
+    def root_files(self, name: str) -> list[FileCopy]:
+        """Every copy of a game-folder file, winner first; empty when absent."""
+
 
 def norm(vfs_path: str) -> str:
     return vfs_path.replace("\\", "/").strip("/")
@@ -56,6 +67,13 @@ def norm(vfs_path: str) -> str:
 def resolve(vfs: Vfs, vfs_path: str) -> str:
     copies = vfs.origins(vfs_path)
     return copies[0].real_path if copies else ""
+
+
+def read_error(exc: Exception) -> str:
+    """Why a read failed, without the physical path (exports stay path-free)."""
+    if isinstance(exc, OSError):
+        return exc.strerror or type(exc).__name__
+    return str(exc)
 
 
 def read_text(real_path: str) -> str:
@@ -76,6 +94,18 @@ def _under(path: str, root: str) -> bool:
     path = os.path.normcase(os.path.abspath(path))
     root = os.path.normcase(os.path.abspath(root))
     return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+
+
+def _find_ci(folder: str, name: str) -> str:
+    """Real path of ``name`` directly in ``folder``, matched ignoring case."""
+    try:
+        entries = os.listdir(folder)
+    except OSError:
+        return ""
+    for entry in entries:
+        if entry.casefold() == name.casefold() and os.path.isfile(os.path.join(folder, entry)):
+            return os.path.join(folder, entry)
+    return ""
 
 
 def set_in_for(vfs: Vfs, vfs_path: str, real_path: str) -> SetIn:
@@ -144,6 +174,17 @@ class DirVfs:
         path = os.path.join(self.root, "custom", "ControlMap_Custom.txt")
         return path if os.path.isfile(path) else ""
 
+    def root_files(self, name: str) -> list[FileCopy]:
+        out = []
+        for origin, base in self._layers[:-1]:      # Overwrite, then mods high to low
+            path = _find_ci(os.path.join(base, ROOT_BUILDER_DIR), name)
+            if path:
+                out.append(FileCopy(path, origin))
+        path = _find_ci(os.path.join(self.root, "gameroot"), name)
+        if path:
+            out.append(FileCopy(path, GAME_ROOT))
+        return out
+
 
 class OrganizerVfs:
     """``Vfs`` over a live ``mobase.IOrganizer`` (duck-typed; no import).
@@ -194,7 +235,32 @@ class OrganizerVfs:
         return self._org.modsPath()
 
     def custom_controlmap(self) -> str:
-        # In-game remaps live in the game root folder, outside Data and the VFS.
+        # In-game remaps are written outside Data and the VFS. The folder is
+        # unconfirmed: most likely Documents\My Games\Skyrim Special Edition,
+        # else the game folder. The first one that has the file wins.
+        game = self._org.managedGame()
+        for folder in (game.documentsDirectory(), game.gameDirectory()):
+            path = os.path.join(folder.absolutePath(), "ControlMap_Custom.txt")
+            if os.path.isfile(path):
+                return path
+        return ""
+
+    def root_files(self, name: str) -> list[FileCopy]:
+        mod_list = self._org.modList()
+        out = []
+        path = _find_ci(os.path.join(self._org.overwritePath(), ROOT_BUILDER_DIR), name)
+        if path:
+            out.append(FileCopy(path, OVERWRITE))
+        for mod in reversed(mod_list.allModsByProfilePriority()):   # highest first
+            if not mod_list.state(mod) & MOD_ACTIVE:
+                continue
+            entry = mod_list.getMod(mod)
+            base = entry.absolutePath() if entry else os.path.join(self._org.modsPath(), mod)
+            path = _find_ci(os.path.join(base, ROOT_BUILDER_DIR), name)
+            if path:
+                out.append(FileCopy(path, mod_list.displayName(mod)))
         game = self._org.managedGame().gameDirectory().absolutePath()
-        path = os.path.join(game, "ControlMap_Custom.txt")
-        return path if os.path.isfile(path) else ""
+        path = _find_ci(game, name)
+        if path:
+            out.append(FileCopy(path, GAME_ROOT))
+        return out

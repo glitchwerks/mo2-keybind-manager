@@ -1,0 +1,9 @@
+{
+  "modName": "ImmersiveHUD",
+  "keybinds": [
+    {
+      "id": "ToggleHUD",
+      "desc": "Toggle HUD"
+    }
+  ]
+}

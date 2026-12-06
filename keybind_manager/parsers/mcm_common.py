@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 from ..model import ParseResult, SourceRef
 from ..textlines import IniEntry, JsonError, ini_lookup, load_json, scan_ini
-from ..vfs import Vfs, read_text, set_in_for
+from ..vfs import Vfs, read_error, read_text, set_in_for
 
 CONFIG_ROOT = "MCM/Config"
 SETTINGS_ROOT = "MCM/Settings"
@@ -96,7 +96,7 @@ def _translations(vfs: Vfs, names: list[str], result: ParseResult) -> dict[str, 
             text = data.decode("utf-16") if data[:2] in (b"\xff\xfe", b"\xfe\xff") \
                 else data.decode("utf-8", errors="replace").lstrip("\ufeff")
         except UnicodeDecodeError as exc:
-            result.warnings.append(f"{copies[0].origin}: {copies[0].real_path}: {exc}")
+            result.warnings.append(f"{copies[0].origin}: Interface/Translations/{name}_english.txt: {read_error(exc)}")
             return {}
         out = {}
         for line in text.splitlines():
@@ -122,7 +122,7 @@ def load_mcm_mods(vfs: Vfs, result: ParseResult) -> list[McmMod]:
             try:
                 doc = load_json(read_text(copies[0].real_path))
             except (OSError, JsonError) as exc:
-                result.warnings.append(f"{owner}: {config_vfs}: {exc}")
+                result.warnings.append(f"{owner}: {config_vfs}: {read_error(exc)}")
                 doc = None
             if doc is not None and isinstance(doc.data, dict):
                 mod_name = str(doc.data.get("modName") or folder)
@@ -165,7 +165,7 @@ def ini_value(vfs: Vfs, vfs_path: str, section: str, key: str, kind: str,
         try:
             entries = scan_ini(read_text(copy.real_path))
         except OSError as exc:
-            result.warnings.append(f"{copy.origin}: {vfs_path}: {exc}")
+            result.warnings.append(f"{copy.origin}: {vfs_path}: {read_error(exc)}")
             continue
         entry = ini_lookup(entries).get((section.casefold(), key.casefold()))
         if entry is None:

@@ -2,11 +2,14 @@
 
 Adding a source is adding a module and listing it here.
 """
-from . import controlmap, mcm_hotkeys, mcm_keymaps, save_bound
+from . import controlmap, enb, mcm_hotkeys, mcm_keymaps, reshade, save_bound, skse_rules
 
 PARSERS = [
     mcm_hotkeys.PARSER,
     mcm_keymaps.PARSER,
     controlmap.PARSER,
+    skse_rules.PARSER,
+    enb.PARSER,
+    reshade.PARSER,
     save_bound.PARSER,
 ]

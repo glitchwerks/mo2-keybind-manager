@@ -121,6 +121,11 @@ def device_of(code: int) -> str:
     return "Keyboard"
 
 
+def is_valid_code(code: int) -> bool:
+    """A Papyrus code: keyboard 1-237, mouse 256-265, gamepad 266-281."""
+    return 1 <= code <= 237 or MOUSE_BASE <= code <= GAMEPAD_LAST
+
+
 def is_unbound(code: int | None) -> bool:
     """MCM unbound values are -1 and 0; anything negative counts too."""
     return code is None or code <= 0
@@ -159,6 +164,54 @@ def parse_chord(text: str) -> tuple[int, frozenset[int]] | None:
 
 def vk_to_dik(vk: int) -> int | None:
     return VK_TO_DIK.get(vk)
+
+
+# Key names as plugins write them (SKSE Menu Framework "F10", "LB") -> code.
+NAME_ALIASES = {
+    "escape": 0x01, "return": 0x1C, "lshift": 0x2A, "rshift": 0x36, "lctrl": 0x1D,
+    "rctrl": 0x9D, "lalt": 0x38, "ralt": 0xB8, "leftshift": 0x2A, "rightshift": 0x36,
+    "leftctrl": 0x1D, "rightctrl": 0x9D, "leftalt": 0x38, "rightalt": 0xB8,
+    "pageup": 0xC9, "pagedown": 0xD1, "pgup": 0xC9, "pgdn": 0xD1, "del": 0xD3, "ins": 0xD2,
+    "tilde": 0x29, "grave": 0x29, "printscreen": 0xB7, "lb": 274, "rb": 275,
+    "lt": 280, "rt": 281, "start": 270, "back": 271, "select": 271,
+}
+UNBOUND_NAMES = frozenset({"", "none", "off", "disabled", "-1"})   # "0" is the 0 key
+
+
+def _squash(name: str) -> str:
+    return "".join(ch for ch in name.casefold() if ch not in " _-")
+
+
+@functools.lru_cache(maxsize=None)
+def _names(gamepad_first: bool) -> dict[str, int]:
+    tables = (GAMEPAD_NAMES, DIK_NAMES, MOUSE_NAMES) if gamepad_first \
+        else (DIK_NAMES, MOUSE_NAMES, GAMEPAD_NAMES)
+    table = {}
+    for names in tables:
+        for code, name in names.items():
+            table.setdefault(_squash(name), code)
+    for alias, code in NAME_ALIASES.items():
+        table.setdefault(alias, code)
+    return table
+
+
+def name_to_code(name: str, device: str = "") -> int | None:
+    """Papyrus code for a key name; 0 for "None"/"OFF"/"-1"; None if unknown.
+
+    ``device="gamepad"`` reads A, B, X, Y, Start and Back as gamepad buttons.
+    """
+    text = name.strip()
+    if text.casefold() in UNBOUND_NAMES:
+        return 0
+    if len(text) == 1:                     # "-", "=", "A": no separators to drop
+        for code, label in (GAMEPAD_NAMES.items() if device == "gamepad" else ()):
+            if label == text.upper():
+                return code
+        for code, label in DIK_NAMES.items():
+            if label == text.upper():
+                return code
+        return None
+    return _names(device == "gamepad").get(_squash(text))
 
 
 def controlmap_to_code(device: str, value: int) -> int | None:
