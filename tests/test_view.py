@@ -33,6 +33,22 @@ class TestMarks(unittest.TestCase):
         self.assertIs(view.row_severity(combo, RESULT), Severity.CONFLICT)
         self.assertEqual(view.modifier_note(combo, RESULT), "")
 
+    def test_modifier_warning_lists_the_combos(self):
+        sprint = find("Better Control Map", "Sprint")
+        users = view.modifier_users(sprint, RESULT)
+        self.assertEqual({(o.mod, o.action) for o in users},
+                         {("SSE Display Tweaks", "Toggle on-screen display"),
+                          ("Immersive Equipment Displays", "Open UI")})
+        tip = view.modifier_tip(sprint, RESULT)
+        self.assertTrue(tip.startswith("Also the modifier in:\n"))
+        self.assertIn("LAlt + M · SSE Display Tweaks · Toggle on-screen display · "
+                      "Gameplay (assumed)", tip)
+        d = view.detail(sprint, RESULT)
+        self.assertEqual(sorted(i for i, _ in d.modifier_of), sorted(o.id for o in users))
+        self.assertNotIn(Severity.MODIFIER_WARNING, [sev for sev, _ in d.notes])
+        combo = find("SSE Display Tweaks", "Toggle on-screen display")
+        self.assertEqual(view.modifier_tip(combo, RESULT), "")   # only the bare key gets it
+
     def test_conflict_outranks_overlap(self):
         self.assertIs(view.row_severity(find("Immersive HUD", "Toggle HUD"), RESULT),
                       Severity.CONFLICT)
@@ -60,6 +76,21 @@ class TestFilter(unittest.TestCase):
         self.assertEqual(len(got), 12)
         self.assertIn(find("Dual Wield Parrying", "Parry").id, got)
         self.assertNotIn(find("Photo Mode", "Toggle photo mode").id, got)
+
+    def test_header_filter_hides_excluded_cell_texts(self):
+        got = self.ids(view.Filter(excluded={"source": frozenset({"controlmap.txt"}),
+                                             "mod": frozenset({"Wheeler"})}))
+        self.assertEqual(len(got), 19 - 5 - 2)
+        self.assertNotIn(find("Wheeler", "Open wheel (pad)").id, got)
+
+    def test_column_values_count_cells_as_shown(self):
+        self.assertEqual(view.column_values(RESULT.binds, "source"),
+                         [("controlmap.txt", 5), ("MCM hotkey", 3), ("MCM keymap", 5),
+                          ("SKSE plugin", 6)])
+        contexts = dict(view.column_values(RESULT.binds, "context"))
+        self.assertEqual(contexts["Gameplay (assumed)"], 14)
+        self.assertEqual(view.cell_text(find("SmoothCam", "Toggle SmoothCam"), "set_in"),
+                         "Unbound")
 
 
 class TestGroups(unittest.TestCase):

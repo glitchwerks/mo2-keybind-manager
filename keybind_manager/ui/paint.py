@@ -74,6 +74,14 @@ def paint_icon(p: QPainter, rect: QRectF, name: str, color: QColor) -> None:
     elif name == "search":
         p.drawEllipse(QPointF(11, 11), 7, 7)
         line((20, 20), (16.5, 16.5))
+    elif name in ("funnel", "funnel_on"):
+        path = QPainterPath(QPointF(3, 4))
+        for pt in ((21, 4), (14, 12.5), (14, 20), (10, 18), (10, 12.5)):
+            path.lineTo(QPointF(*pt))
+        path.closeSubpath()
+        if name == "funnel_on":
+            p.setBrush(color)
+        p.drawPath(path)
     p.restore()
 
 

@@ -34,13 +34,15 @@ class RowView:
     set_in: str
     set_in_gold: bool
     context_known: bool
+    modifier_tip: str       # tooltip on the key cell: combos that use this key as modifier
 
 
 def row_view(b: Keybind, result: ScanResult) -> RowView:
     mods, key = view.key_parts(b)
     return RowView(view.row_severity(b, result), mods, key, view.code_text(b),
                    view.modifier_note(b, result), b.chord is not None, view.set_in_text(b),
-                   view.set_in_text(b) == "Overwrite", b.context_known)
+                   view.set_in_text(b) == "Overwrite", b.context_known,
+                   view.modifier_tip(b, result))
 
 
 class BindModel(QStandardItemModel):
@@ -90,7 +92,9 @@ class BindModel(QStandardItemModel):
         texts = ["", view.key_text(b), b.mod, b.action, view.context_text(b), b.source.kind,
                  rv.set_in, ""]
         tips = {
-            COL_SEVERITY: rv.severity.name.replace("_", " ").capitalize() if rv.severity else "",
+            COL_SEVERITY: rv.modifier_tip or (
+                rv.severity.name.replace("_", " ").capitalize() if rv.severity else ""),
+            COL_KEY: rv.modifier_tip,
             COL_CONTEXT: "" if b.context_known else
                 "Mod files don't record where a key works; Gameplay is assumed.",
             COL_SET_IN: b.status.value,

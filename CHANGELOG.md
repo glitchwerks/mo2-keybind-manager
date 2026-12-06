@@ -7,6 +7,18 @@ All notable changes to this project are documented here. This project adheres to
 
 ### Added
 
+- **Column filters:** a funnel on each column header (Key, Mod, Action, Context, Source,
+  Set in) opens a list of that column's values with row counts, a search box and Select
+  all. Unticked values leave the table; the funnel fills gold while a filter is active.
+  The lists combine with the search box, device, Conflicts only, tabs and Contexts menu,
+  and each offers only values the other filters leave. Clear filter undoes one column;
+  jumping to a hidden bind clears them all.
+
+- **Modifier warning details:** hovering a bare key's "Modifier warning" line lists
+  every combo that holds that key as a modifier (key, mod, action, context). The
+  detail pane shows them under "Used as modifier in (N)"; clicking one selects that
+  bind, clearing filters or switching to the All tab if they hide it.
+
 - The dialog is modeless: MO2 stays usable while it is open. Tools > Keybind Manager
   again brings the open window to the front (Rescan picks up changes); for another
   profile it closes and opens a new one.

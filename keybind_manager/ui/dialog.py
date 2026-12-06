@@ -11,7 +11,8 @@ import subprocess
 import sys
 from typing import Callable
 
-from PyQt6.QtCore import QByteArray, QEvent, QModelIndex, Qt, QThread, QTimer, QUrl, pyqtSignal
+from PyQt6.QtCore import (QByteArray, QEvent, QModelIndex, QPoint, Qt, QThread, QTimer, QUrl,
+                          pyqtSignal)
 from PyQt6.QtGui import QDesktopServices, QFont, QGuiApplication, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QFrame,
                              QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox,
@@ -28,7 +29,8 @@ from ..vfs import Vfs
 from . import theme
 from .bind_model import COL_KEY, COL_OPEN, ID_ROLE, KIND_ROLE, BindDelegate, BindModel
 from .paint import make_icon
-from .widgets import DetailPane, DiamondDivider, SegmentedControl
+from .widgets import (ColumnFilterMenu, DetailPane, DiamondDivider, FilterHeader,
+                      SegmentedControl)
 
 
 # Workers still running when their dialog closed: kept alive until they finish,
@@ -84,6 +86,7 @@ class KeybindDialog(QDialog):
         self._by_id = {}
         self._worker: ScanWorker | None = None
         self._status = ""           # "Scanning…" or a failure: shown instead of the table
+        self._excluded: dict[str, frozenset[str]] = {}   # header filters, this session
         self._tab = view.ALL_CONTEXTS     # the context tab shown
         self._key_activation = False     # set by eventFilter for Enter on the tree
         self._sort_col, self._descending = "key", False
@@ -196,7 +199,9 @@ class KeybindDialog(QDialog):
         self.tree.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.tree.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tree.setAllColumnsShowFocus(True)
-        header = self.tree.header()
+        header = FilterHeader(view.SORTABLE, self.tree)
+        self.tree.setHeader(header)
+        header.filter_clicked.connect(self.open_column_filter)
         header.setStretchLastSection(False)
         header.setSectionsClickable(True)
         self.model.set_sort(COL_KEY, False)
@@ -242,6 +247,7 @@ class KeybindDialog(QDialog):
         self.detail.open_requested.connect(lambda: self._open(self._current()))
         self.detail.folder_requested.connect(self._show_in_folder)
         self.detail.copy_requested.connect(self._copy_path)
+        self.detail.jump_requested.connect(self.jump_to)
         lay.addWidget(self.detail)
         return body
 
@@ -407,7 +413,43 @@ class KeybindDialog(QDialog):
 
     def current_filter(self) -> view.Filter:
         return view.Filter(self.filter_box.text(), self.device.value(),
-                           self.conflicts_only.isChecked())
+                           self.conflicts_only.isChecked(), dict(self._excluded))
+
+    # ---- header filters -----------------------------------------------------
+
+    def column_filter_menu(self, col: int) -> ColumnFilterMenu:
+        """The list for one column: values left by every other filter, this one's excluded."""
+        name = view.SORTABLE[col]
+        others = {c: v for c, v in self._excluded.items() if c != name}
+        flt = view.Filter(self.filter_box.text(), self.device.value(),
+                          self.conflicts_only.isChecked(), others)
+        tab = self.current_tab()
+        binds = [b for b in (self.result.binds if self.result else ())
+                 if flt.accepts(b, self.result) and view.in_tab(b, tab)]
+        menu = ColumnFilterMenu(view.COLUMNS[col], view.column_values(binds, name),
+                                self._excluded.get(name, frozenset()), self)
+        menu.changed.connect(lambda ex, n=name: self.set_column_filter(n, ex))
+        return menu
+
+    def open_column_filter(self, col: int) -> None:
+        header = self.tree.header()
+        menu = self.column_filter_menu(col)
+        x = header.sectionViewportPosition(col)
+        menu.exec(header.mapToGlobal(QPoint(x, header.height())))
+        menu.deleteLater()               # a new list is built on every open
+
+    def set_column_filter(self, name: str, excluded) -> None:
+        if excluded:
+            self._excluded[name] = frozenset(excluded)
+        else:
+            self._excluded.pop(name, None)
+        cols = {c for c, n in view.SORTABLE.items() if n in self._excluded}
+        self.tree.header().set_active(cols)
+        self._refresh()
+
+    def clear_column_filters(self) -> None:
+        self._excluded.clear()
+        self.tree.header().set_active(set())
 
     def _refresh(self) -> None:
         if self.result is None:
@@ -425,7 +467,7 @@ class KeybindDialog(QDialog):
         self.tree.expandAll()
         if self._status:
             pass                         # a scan is running or failed: keep saying so
-        elif not binds:
+        elif not binds and not self._excluded:   # header filters keep the header to undo them
             self.message.setText("No binds match this filter." if self._full.binds
                                  else "No keybinds found in this profile.")
             self.stack.setCurrentWidget(self.message)
@@ -455,6 +497,21 @@ class KeybindDialog(QDialog):
         hits = self.model.match(self.model.index(0, 0), ID_ROLE, bind_id, 1,
                                 Qt.MatchFlag.MatchExactly | Qt.MatchFlag.MatchRecursive)
         return hits[0] if hits else None
+
+    def jump_to(self, bind_id: int) -> None:
+        """Select a bind; if the filters hide it, clear them and show All first."""
+        target = self._find_row(bind_id)
+        if target is None:
+            self.filter_box.clear()
+            self.device.set_value("All")
+            self.conflicts_only.setChecked(False)
+            self.clear_column_filters()
+            self.select_tab(view.ALL_CONTEXTS)
+            self._refresh()
+            target = self._find_row(bind_id)
+        if target is not None:
+            self.tree.setCurrentIndex(target)
+            self.tree.scrollTo(target)
 
     def _sort_clicked(self, col: int) -> None:
         name = view.SORTABLE.get(col)
