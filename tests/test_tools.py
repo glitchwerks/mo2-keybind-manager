@@ -29,7 +29,7 @@ class TestPackage(unittest.TestCase):
                 names = zf.namelist()
         self.assertTrue(all(n.startswith("keybind_manager/") for n in names))
         for required in ("__init__.py", "plugin_tools.py", "parsers/controlmap.py",
-                         "rules/frameworks.json"):
+                         "rules/frameworks.json", "opener.py", "LICENSE"):
             self.assertIn(f"keybind_manager/{required}", names)
         self.assertFalse(any("__pycache__" in n or n.endswith(".pyc") for n in names))
 

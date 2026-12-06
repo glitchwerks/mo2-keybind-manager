@@ -180,6 +180,10 @@ class SkseRulesParser:
             switch, _ = self._lookup(files, rule["enabled_by"])
             if switch is None or _unquote(switch.text).casefold() not in ("1", "true"):
                 return
+        if "disabled_by" in rule:   # the plugin ignores this key when that is on
+            switch_off, _ = self._lookup(files, rule["disabled_by"])
+            if switch_off is not None and _unquote(switch_off.text).casefold() in ("1", "true"):
+                return
         value, layers = self._lookup(files, rule["key"])
         if value is None and "default_key" in rule and "enabled_by" in rule:
             value = Value("", switch.ref)   # the plugin is on and uses its default key

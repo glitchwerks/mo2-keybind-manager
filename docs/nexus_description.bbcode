@@ -1,0 +1,40 @@
+[size=5][b]Keybind Manager[/b][/size]
+A Mod Organizer 2 tool plugin for Skyrim Special and Anniversary Edition. It lists every keybind in your active profile, flags the ones that clash, and opens the file each key came from at the right line.
+
+[b]Read-only:[/b] it never changes a file.
+
+[size=4][b]What it reads[/b][/size]
+[list]
+[*]MCM Helper hotkeys and keymaps, with your in-game changes from Overwrite
+[*]The winning [i]controlmap.txt[/i], or the vanilla controls when no mod replaces it
+[*]SKSE plugin configs for 18 plugins, including SSE Display Tweaks, Immersive Equipment Displays, SmoothCam, Open Animation Replacer, SKSE Menu Framework, TK Dodge RE, Dual Wield Parrying, Compare Equipment NG, Sky Parkour and Extended Hotkey System
+[*]ENB ([i]enblocal.ini[/i]) and ReShade ([i]ReShade.ini[/i]), in the game folder or a Root Builder [i]Root[/i] folder
+[/list]
+
+[size=4][b]What it flags[/b][/size]
+[list]
+[*][b]Conflict:[/b] two mods on the same key, modifiers and context
+[*][b]Overlap:[/b] a bare key and a combo on it (G and Shift + G)
+[*][b]Modifier warning:[/b] a key that is also another bind's modifier
+[*][b]Unpaired:[/b] a modifier setting with no key
+[/list]
+Several binds from one mod on one key are shown as a note, not a conflict.
+
+[size=4][b]Using it[/b][/size]
+Tools > Keybind Manager. Filter by key, mod or action; switch device; group by key or mod; tick Conflicts only. Pick a row to see its source file, the value that won and every copy it overrides. Open source file starts VS Code at the bind's line; set [i]editor_command[/i] in the plugin's settings for another editor (for example [i]notepad++.exe -n{line} "{path}"[/i]).
+
+[size=4][b]Install[/b][/size]
+Needs Mod Organizer 2.5 or later. Download manually, unzip into MO2's [i]plugins[/i] folder so that [i]plugins\keybind_manager\__init__.py[/i] exists, then restart MO2. Do not install it as a mod.
+
+[size=4][b]Known limits[/b][/size]
+[list]
+[*]Keys kept in save games can't be read: plain SkyUI MCM menus and MCM Helper keymaps stored as globals. Those mods are named in the dialog's footer.
+[*]In-game remaps ([i]ControlMap_Custom.txt[/i]) are not read.
+[*]Mod hotkeys are treated as Gameplay context unless the plugin says otherwise.
+[*]Left and right Shift, Ctrl and Alt are separate keys.
+[*]SKSE plugins are read only when they have a rule. Ask for yours on the Posts tab with a copy of its config file.
+[/list]
+
+[size=4][b]Source and license[/b][/size]
+GPL-3.0. Source, issues and changelog: https://github.com/glitchwerks/mo2-keybind-manager
+Bundled fonts: Cinzel and Barlow Semi Condensed under the SIL Open Font License.

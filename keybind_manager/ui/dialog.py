@@ -17,7 +17,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QFrame,
                              QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton,
                              QSizePolicy, QStackedWidget, QTreeView, QVBoxLayout, QWidget)
 
-from .. import view
+from .. import opener, view
 from ..model import ScanResult, Severity
 from ..scanner import scan, summary
 from ..snapshot import capture
@@ -62,8 +62,10 @@ class Store:
 
 class KeybindDialog(QDialog):
     def __init__(self, vfs_source: Callable[[], Vfs], profile: str, store: Store | None = None,
-                 parent=None):
+                 parent=None, editor_command: str = "", open_at=opener.open_at):
         super().__init__(parent)
+        self._editor_command = editor_command
+        self._open_at = open_at
         theme.load_fonts()
         self.setObjectName("KeybindDialog")
         self.setWindowTitle("Keybind Manager")
@@ -392,16 +394,23 @@ class KeybindDialog(QDialog):
     # ---- actions ------------------------------------------------------------
 
     def _open(self, b) -> None:
-        """Open the bind's real file in the OS default app (VS Code at the line is M4)."""
+        """Open the bind's real file at its line: VS Code, the user's editor, or the OS app."""
         if b is None or not b.source.real_path:
             return
         path = b.source.real_path
         if not os.path.isfile(path):
             self.detail.show_notice("This file is gone since the scan. Rescan to refresh.")
             return
+        line = b.source.line
+        done = self._open_at(path, line, self._editor_command)
+        if done.ok:
+            self.detail.show_notice(f"Opened in {done.editor}" + (f" at line {line}." if line else "."))
+            return
         QDesktopServices.openUrl(QUrl.fromLocalFile(path))
-        if b.source.line:
-            self.detail.show_notice(f"Look for {b.source.setting} on line {b.source.line}.")
+        why = (f"{done.editor} could not start ({done.error})" if done.error
+               else "VS Code not found")
+        where = f"; look for {b.source.setting} on line {line}" if line else ""
+        self.detail.show_notice(f"{why}. Opened in the default app{where}.")
 
     def _show_in_folder(self) -> None:
         b = self._current()

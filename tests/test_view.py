@@ -102,6 +102,17 @@ class TestDetail(unittest.TestCase):
         self.assertEqual(d.notes, [])
         self.assertIn(("Modifier", "LAlt (56)"), d.grid)
 
+    def test_conflicts_from_one_mod_fold_into_one_line(self):
+        from dataclasses import replace
+        base = find("Immersive HUD", "Toggle HUD")
+        binds = [replace(base, id=i, mod=m, action=a) for i, (m, a) in enumerate(
+            [("Skyrim", "Jump"), ("SmoothCam", "Next preset"), ("Skyrim", "Activate"),
+             ("Skyrim", "Ready weapon"), ("Skyrim", "Jump")], start=100)]
+        binds.append(binds[0])     # the same bind met twice (a Global in two contexts)
+        self.assertEqual(view.fold_by_mod(binds),
+                         ["Skyrim ×4 · Jump, Activate, Ready weapon, Jump",
+                          "SmoothCam · Next preset"])
+
     def test_layers_and_modifier_text(self):
         d = view.detail(find("Immersive Equipment Displays", "Open UI"), RESULT)
         self.assertEqual(len(d.layers), 1)

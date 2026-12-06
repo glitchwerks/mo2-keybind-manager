@@ -41,8 +41,9 @@ class TestDialog(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
-    def open(self, store=None):
-        dialog = KeybindDialog(lambda: DirVfs(GOLDEN), "Test profile", store or MemoryStore())
+    def open(self, store=None, **kwargs):
+        dialog = KeybindDialog(lambda: DirVfs(GOLDEN), "Test profile", store or MemoryStore(),
+                               **kwargs)
         self.addCleanup(dialog.deleteLater)
         self.addCleanup(dialog.reject)
         deadline = time.monotonic() + 10
@@ -157,6 +158,37 @@ class TestDialog(unittest.TestCase):
         QTest.mouseClick(d.tree.viewport(), Qt.MouseButton.LeftButton, pos=center)
         QTest.mouseDClick(d.tree.viewport(), Qt.MouseButton.LeftButton, pos=center)
         self.assertEqual(len(opened), 1)
+
+    def _open_target(self, result):
+        calls = []
+
+        def fake_open_at(path, line, template):
+            calls.append((path, line, template))
+            return result
+
+        d = self.open(editor_command="ed {path}", open_at=fake_open_at)
+        target = next(b for b in d.result.binds if b.source.line and b.source.real_path)
+        return d, target, calls
+
+    def test_open_uses_the_editor_at_the_line(self):
+        from keybind_manager.opener import Opened
+        d, target, calls = self._open_target(Opened(True, "VS Code"))
+        with unittest.mock.patch("keybind_manager.ui.dialog.QDesktopServices.openUrl") as url:
+            d._open(target)
+        url.assert_not_called()
+        self.assertEqual(calls, [(target.source.real_path, target.source.line, "ed {path}")])
+        self.assertEqual(d.detail.notice.text(),
+                         f"Opened in VS Code at line {target.source.line}.")
+
+    def test_open_falls_back_to_the_default_app(self):
+        from keybind_manager.opener import Opened
+        d, target, _ = self._open_target(Opened(False, ""))
+        with unittest.mock.patch("keybind_manager.ui.dialog.QDesktopServices.openUrl") as url:
+            d._open(target)
+        url.assert_called_once()
+        self.assertEqual(d.detail.notice.text(),
+                         f"VS Code not found. Opened in the default app; look for "
+                         f"{target.source.setting} on line {target.source.line}.")
 
     def test_selection_survives_a_refilter(self):
         d = self.open()

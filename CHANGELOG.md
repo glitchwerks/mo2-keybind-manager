@@ -5,8 +5,29 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-06
+
+First Nexus release.
+
 ### Added
 
+- **Release readiness (milestone 4):**
+  - Open source file (button, double-click, Enter, the row's open icon) opens the
+    real file in VS Code at the bind's line (`Code.exe -g path:line`, found beside
+    `code` on PATH or in the default install folders). A plugin setting,
+    `editor_command`, takes another editor's command line instead, e.g.
+    `notepad++.exe -n{line} "{path}"`; it is split before the path is filled in
+    and never runs through a shell. With no editor the OS default app opens the
+    file and the dialog names the setting and line to look for.
+  - SKSE rules for Extended Hotkey System (the Favorites menu modifier) and Sky
+    Parkour (a preset game control or its own key). Rules can name a
+    `disabled_by` switch.
+  - Conflicts with lists one line per mod: several binds from one mod read
+    `Skyrim ×4 · Jump, Activate, …`.
+  - Known gap updated: a real `ControlMap_Custom.txt` (Complete Controller Setup's)
+    is binary, so in-game remaps are not read; the base map is kept with a warning.
+  - The release zip carries the GPL text as `keybind_manager/LICENSE`; Nexus page
+    text in `docs/nexus_description.bbcode`.
 - **Main dialog (milestone 3):** Tools > Keybind Manager opens the dialog from the
   approved mockup, in the Skyrim style (gold on black, bundled Cinzel and Barlow
   Semi Condensed under the OFL, a stylesheet scoped to the dialog so MO2's theme is
@@ -20,7 +41,7 @@ All notable changes to this project are documented here. This project adheres to
     N combos" line, and a Set in badge. Column headers sort inside each group.
   - Selected bind pane: key caps, Conflicts with and Overlap warning callouts, key
     code, modifier, context, source, Set in, setting and raw value, overridden
-    copies, the real path and line, Open source file (OS default app until M4),
+    copies, the real path and line, Open source file,
     Show in folder and Copy path. Change key… is reserved, disabled.
   - Footer: the known limits note, the Can't read mods, binds skipped from library
     mods, and a warnings button listing every read warning.
@@ -101,7 +122,8 @@ All notable changes to this project are documented here. This project adheres to
 ### Known gaps
 
 - Immersive Equipment Displays: an in-game change to the UI key is saved to
-  `SKSE/Plugins/IED/Settings.json`, which is not read yet (only the INI is).
+  `SKSE/Plugins/IED/Settings.json`, which is not read yet (only the INI is); the
+  Nolvus copy holds no key settings to write a rule from.
 - ReShade modifiers match either side (Shift is LShift or RShift); they are stored
   as the left key, so a conflict with an RShift chord is missed.
 - Whether the game counts every blank line in `controlmap.txt` as a block break is
