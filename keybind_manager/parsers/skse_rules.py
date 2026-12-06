@@ -195,7 +195,7 @@ class SkseRulesParser:
             result.binds.append(Keybind(chord=None, status=BindStatus.SAME_AS_GAME, **common))
             return
         chord = _chord(value.text, rule)
-        if chord is None and "default_key" in rule:     # the plugin resets no key to this
+        if chord in (None, "bad") and "default_key" in rule:   # the plugin resets these
             chord = rule["default_key"], frozenset()
         if chord == "bad":
             result.warnings.append(
@@ -207,20 +207,21 @@ class SkseRulesParser:
         modifier_rule = {k: rule[k] for k in ("codes", "unbound_at_or_above") if k in rule}
         if "modifier" in rule:
             mod_value, _ = self._lookup(files, rule["modifier"])
-            if mod_value is not None:
-                text = _unquote(mod_value.text)
+            text = _unquote(mod_value.text) if mod_value else rule.get("modifier_default")
+            if text is not None:
                 if "modifier_values" in rule:
                     code = rule["modifier_values"].get(text)
                     mod = (code, frozenset()) if code else None
                 else:
                     mod = _chord(text, modifier_rule)
-                if mod == "bad":
+                if mod == "bad":    # the plugin's real chord is unknown: list nothing
                     result.warnings.append(
                         f"{owner}: {mod_value.ref.vfs_path} line {mod_value.ref.line}: "
                         f"{rule['modifier']} value {mod_value.text!r} is not a key")
-                elif mod:
+                    return
+                if mod:
                     modifiers.add(mod[0])
-                    modifier_ref = mod_value.ref
+                    modifier_ref = mod_value.ref if mod_value else modifier_ref
         for setting, code in rule.get("modifier_flags", {}).items():
             flag, _ = self._lookup(files, setting)
             if flag is not None and _unquote(flag.text).casefold() in ("1", "true"):

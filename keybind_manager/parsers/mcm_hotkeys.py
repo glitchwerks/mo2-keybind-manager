@@ -15,7 +15,7 @@ from ..keycodes import is_unbound
 from ..model import (GAMEPLAY, BindStatus, KeyChord, Keybind, ParseResult, SetIn,
                      SourceRef)
 from ..textlines import JsonError, load_json
-from ..vfs import Vfs, read_text, resolve, set_in_for
+from ..vfs import Vfs, read_error, read_text, resolve, set_in_for
 from .mcm_common import CONFIG_ROOT, SETTINGS_ROOT, SRC_HOTKEY, SRC_INI, McmMod, load_mcm_mods
 
 KIND = "MCM hotkey"
@@ -32,7 +32,7 @@ def _definitions(vfs: Vfs, mod: McmMod, result: ParseResult):
         try:
             doc = load_json(read_text(copies[0].real_path))
         except (OSError, JsonError) as exc:
-            result.warnings.append(f"{mod.owner}: {defs_vfs}: {exc}")
+            result.warnings.append(f"{mod.owner}: {defs_vfs}: {read_error(exc)}")
             doc = None
         entries = doc.data.get("keybinds") if doc and isinstance(doc.data, dict) else None
         for i, entry in enumerate(entries if isinstance(entries, list) else []):
@@ -59,7 +59,7 @@ def _user_entries(vfs: Vfs, result: ParseResult):
     try:
         doc = load_json(read_text(copy.real_path))
     except (OSError, JsonError) as exc:
-        result.warnings.append(f"{copy.origin}: {USER_FILE}: {exc}")
+        result.warnings.append(f"{copy.origin}: {USER_FILE}: {read_error(exc)}")
         return {}
     entries = doc.data.get("keybinds") if isinstance(doc.data, dict) else None
     out = {}

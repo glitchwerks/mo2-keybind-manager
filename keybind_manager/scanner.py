@@ -13,6 +13,7 @@ from . import conflicts
 from .keycodes import chord_label
 from .model import BindStatus, ScanResult, Severity
 from .parsers import PARSERS
+from .vfs import read_error
 
 FRAMEWORKS = os.path.join(os.path.dirname(__file__), "rules", "frameworks.json")
 
@@ -46,7 +47,7 @@ def scan(vfs, parsers=None, frameworks=None) -> ScanResult:
         try:
             result = parser.parse(vfs)
         except Exception as exc:  # noqa: BLE001 - one bad parser must not sink the scan
-            warnings.append(f"{parser.name}: failed ({exc!r})")
+            warnings.append(f"{parser.name}: failed ({type(exc).__name__}: {read_error(exc)})")
             continue
         warnings.extend(result.warnings)
         for b in result.binds:

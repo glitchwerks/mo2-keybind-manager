@@ -17,7 +17,8 @@ All notable changes to this project are documented here. This project adheres to
     with no key is Unpaired; a setting that reuses a game control's key (Sleep in
     Bed `-1` = Wait) is listed as "Uses a game control's key" and never conflicts.
     SSE Display Tweaks reads `SSEDisplayTweaks_custom.ini` over the base file, lists
-    the OSD key only when `[OSD] Enable` is on, and uses Insert for no key, as the
+    the OSD key only when `[OSD] Enable` is on, and uses Insert for a missing or invalid
+    key and LShift for a missing ComboKey, as the
     plugin does. Codes outside the Papyrus ranges warn instead of entering the
     conflict engine.
   - ENB (`enblocal.ini`) and ReShade (`ReShade.ini`) hotkeys, as Global binds, from

@@ -26,6 +26,27 @@ GOLDEN_DIR = os.path.join(FIXTURES, "golden")
 GOLDEN_JSON = os.path.join(FIXTURES, "golden_scan.json")
 
 
+class TestPathFreeExport(unittest.TestCase):
+    def test_read_failures_export_no_physical_path(self):
+        from unittest import mock
+        from keybind_manager.parsers import PARSERS, mcm_hotkeys
+
+        class Broken:
+            name = "Broken"
+
+            def parse(self, vfs):
+                raise FileNotFoundError(2, "No such file or directory", GOLDEN_DIR + "/x.ini")
+
+        def read(path):
+            raise PermissionError(13, "Permission denied", path)
+        with mock.patch.object(mcm_hotkeys, "read_text", read):
+            data = to_json(scan(DirVfs(GOLDEN_DIR), PARSERS + [Broken()]))
+        text = "\n".join(data["warnings"])
+        self.assertIn("Permission denied", text)
+        self.assertIn("Broken: failed (FileNotFoundError: No such file or directory)", text)
+        self.assertNotIn(GOLDEN_DIR, text)
+
+
 class TestGoldenScan(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

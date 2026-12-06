@@ -208,15 +208,23 @@ class TestBehaviour(unittest.TestCase):
         self.assertEqual(r.binds, [])
         self.assertIn("DodgeHotkey", r.warnings[0])
 
+    def test_bad_separate_modifier_drops_the_bind(self):
+        r, _ = self.parse({f"mods/DWP/{P}/DualWieldParryingSKSE.ini":
+                           "[DualWieldParrying]\nParryKey = 48\nModifier = 255\n"})
+        self.assertEqual(r.binds, [])
+        self.assertIn("Modifier", r.warnings[0])
+
     def test_display_tweaks_enable_default_and_custom(self):
         base = f"mods/SDT/{P}/SSEDisplayTweaks.ini"
         r, _ = self.parse({base: "[OSD]\nEnable = false\nToggleKey = 0x44\n"})
         self.assertEqual(r.binds, [])
         r, _ = self.parse({base: "[OSD]\nToggleKey = 0x44\n"})     # Enable defaults to off
         self.assertEqual(r.binds, [])
-        r, _ = self.parse({base: "[OSD]\nEnable = true\nToggleKey = 0\n"})
+        r, _ = self.parse({base: "[OSD]\nEnable = true\nToggleKey = 0\nComboKey = 0\n"})
         self.assertEqual(outcome(r.binds[0]), "Insert")
-        r, _ = self.parse({base: "[OSD]\nEnable = true\nToggleKey = 0xD2\n",
+        r, _ = self.parse({base: "[OSD]\nEnable = true\nToggleKey = 300\n"})    # ComboKey absent
+        self.assertEqual((outcome(r.binds[0]), r.warnings), ("LShift + Insert", []))
+        r, _ = self.parse({base: "[OSD]\nEnable = true\nComboKey = 0\nToggleKey = 0xD2\n",
                            f"mods/SDT/{P}/SSEDisplayTweaks_custom.ini": "[OSD]\nToggleKey = 0x44\n"})
         self.assertEqual(outcome(r.binds[0]), "F10")
 
