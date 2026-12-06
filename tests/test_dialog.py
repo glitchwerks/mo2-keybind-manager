@@ -189,6 +189,8 @@ class TestDialog(unittest.TestCase):
         d.conflicts_only.setChecked(True)
         self.assertIs(d.stack.currentWidget(), d.message)
         self.assertEqual(d.message.text(), "The scan failed: boom")
+        self.assertTrue(d.pills["binds"].property("stale"))
+        self.assertEqual(d.detail.action.text(), "No bind selected")
 
     def test_scan_failure_is_shown_not_raised(self):
         def broken():

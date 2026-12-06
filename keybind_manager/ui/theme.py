@@ -99,6 +99,7 @@ QLabel#pill[tone="conflict"] {{ background: {ember_bg}; color: {ember}; }}
 QLabel#pill[tone="overlap"] {{ background: {magicka_bg}; color: {magicka_pill}; }}
 QLabel#pill[tone="modifier"] {{ background: {stamina_bg}; color: {stamina_text}; }}
 QLabel#pill[tone="muted"] {{ background: #23211d; color: {dim}; }}
+QLabel#pill[stale="true"] {{ background: {panel}; color: {mute}; }}
 QLineEdit {{ background: {well}; border: 1px solid {line_hi}; border-radius: 3px;
   padding: 0 8px; min-height: 34px; selection-background-color: {select}; }}
 QLineEdit:focus {{ border-color: {gold}; }}

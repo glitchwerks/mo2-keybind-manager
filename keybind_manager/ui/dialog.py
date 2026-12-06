@@ -258,6 +258,7 @@ class KeybindDialog(QDialog):
     def _scanned(self, result: ScanResult) -> None:
         self.rescan_btn.setEnabled(True)
         self._status = ""
+        self._set_stale(False)
         self.result = result
         self._by_id = {b.id: b for b in result.binds}
         s = summary(result)
@@ -277,8 +278,18 @@ class KeybindDialog(QDialog):
         self.rescan_btn.setEnabled(True)
         self._show_message(f"The scan failed: {message}")
 
+    def _set_stale(self, stale: bool) -> None:
+        """Grey the pills while a scan runs or after it fails: they count the last good scan."""
+        for pill in self.pills.values():
+            pill.setProperty("stale", stale)
+            pill.style().unpolish(pill)
+            pill.style().polish(pill)
+            pill.setToolTip("From the previous scan" if stale else "")
+
     def _show_message(self, text: str) -> None:
         self._status = text
+        self._set_stale(self.result is not None)
+        self.detail.show_detail(None)
         self.message.setText(text)
         self.stack.setCurrentWidget(self.message)
 
@@ -309,7 +320,9 @@ class KeybindDialog(QDialog):
         else:
             self.stack.setCurrentWidget(self.tree)
         target = self._find_row(keep.id if keep else None) or self._first_bind()
-        if target is not None and target.isValid():
+        if self._status:
+            self.detail.show_detail(None)   # the table is hidden; don't show its old details
+        elif target is not None and target.isValid():
             self.tree.setCurrentIndex(target)
             self.tree.scrollTo(target)
         else:
