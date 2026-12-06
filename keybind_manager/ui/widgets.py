@@ -430,6 +430,8 @@ class ColumnFilterMenu(QMenu):
         self._set_checks(self._shown(), on)
 
     def clear(self) -> None:
+        """Drop the whole column filter, values other filters keep out of the list too."""
+        self._excluded = frozenset()
         self.search.clear()
         self._set_checks(self.items(), True)
 

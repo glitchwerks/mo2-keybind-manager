@@ -317,6 +317,17 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(d.tree.header().active, set())
         self.assertEqual(len(self.rows(d)), 19)
 
+    def test_clear_filter_drops_values_missing_from_the_list(self):
+        d = self.open()
+        d.set_column_filter("source", frozenset({"controlmap.txt"}))
+        d.filter_box.setText("wheeler")
+        d._refresh()
+        menu = d.column_filter_menu(5)
+        self.assertNotIn("controlmap.txt",
+                         [i.data(Qt.ItemDataRole.UserRole) for i in menu.items()])
+        menu.clear()
+        self.assertEqual(d._excluded, {})
+
     def test_excluding_everything_keeps_the_header_to_undo_it(self):
         d = self.open()
         menu = d.column_filter_menu(6)                  # Set in
