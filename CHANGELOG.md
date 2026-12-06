@@ -5,6 +5,24 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- **Contexts filter:** a Contexts menu lists every context in the scan with its bind
+  count. Unticked contexts leave the table, the summary pills and the conflict check
+  (a Global ENB/ReShade bind is matched only against the contexts still shown). The
+  choice is kept between sessions.
+- **Context tabs** above the table: All, then one tab per shown context with its bind
+  count. A context tab lists only that context's binds (plus Global ones, active
+  everywhere), so Key groups never mix contexts; a tab with conflicts carries the
+  warning icon. The last tab is kept between sessions.
+- The footer is one line ("54 mods can't be read. 20 library binds skipped.");
+  **Details** opens the known limits and the full lists, unreadable mods grouped by
+  reason. A long list no longer squeezes the table and detail pane.
+- **Context rules** (`rules/contexts.json`): a mod's settings can be given the context
+  they work in. Photo Mode's in-mode controls (tabs, take photo, freeze, reset, pan)
+  are now Photo Mode, not Gameplay, which removes its false conflicts with the
+  control map; its open key stays Gameplay.
+
 ## [1.0.0] - 2026-12-06
 
 First Nexus release.

@@ -6,8 +6,8 @@ import unittest.mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
-    from PyQt6.QtCore import Qt
-    from PyQt6.QtWidgets import QApplication
+    from PyQt6.QtCore import QModelIndex, Qt
+    from PyQt6.QtWidgets import QApplication, QPlainTextEdit
 
     from keybind_manager.ui.bind_model import ID_ROLE, KIND_ROLE
     from keybind_manager.ui.dialog import KeybindDialog
@@ -54,17 +54,23 @@ class TestDialog(unittest.TestCase):
         self.assertIsNotNone(dialog.result)
         return dialog
 
-    def rows(self, dialog):
-        """[(kind, text)] top to bottom, children under their header."""
+    def rows(self, dialog, depth=False):
+        """[(kind, text)] top to bottom, children under their header.
+
+        With depth, [(depth, kind, text)].
+        """
         out = []
         model = dialog.model
-        for r in range(model.rowCount()):
-            idx = model.index(r, 0)
-            kind = idx.data(KIND_ROLE)
-            out.append((kind, idx.data() if kind == "group" else model.index(r, 2).data()))
-            for c in range(model.rowCount(idx)):
-                child = model.index(c, 2, idx)
-                out.append((child.data(KIND_ROLE), child.data()))
+
+        def walk(parent, level):
+            for r in range(model.rowCount(parent)):
+                idx = model.index(r, 0, parent)
+                kind = idx.data(KIND_ROLE)
+                text = idx.data() if kind == "group" else model.index(r, 2, parent).data()
+                out.append((level, kind, text) if depth else (kind, text))
+                walk(idx, level + 1)
+
+        walk(QModelIndex(), 0)
         return out
 
     def test_pills_match_the_mockup(self):
@@ -101,6 +107,51 @@ class TestDialog(unittest.TestCase):
         self.assertTrue(all(k == "bind" for k, _ in rows))
         self.assertEqual(len(rows), 12)
         self.assertEqual(d.pills["binds"].text(), "19 binds")    # pills count the whole scan
+
+    def test_hiding_a_context_drops_its_rows_pills_and_conflicts(self):
+        store = MemoryStore()
+        d = self.open(store)
+        self.assertEqual(list(d.context_boxes), ["Gameplay", "Menu Mode"])
+        self.assertEqual(d.context_btn.text(), "Contexts: all")
+        d.context_boxes["Gameplay"].setChecked(False)
+        self.assertEqual(d.context_btn.text(), "Contexts: 1 hidden")
+        self.assertEqual([t for k, t in self.rows(d) if k == "bind"], ["Better Control Map"])
+        self.assertEqual(d.pills["binds"].text(), "1 binds")
+        self.assertEqual(d.pills["conflicts"].text(), "0 conflicts · 0 binds")
+        d.accept()
+        self.assertEqual(store.data["hidden_contexts"], "Gameplay")
+        again = self.open(store)
+        self.assertFalse(again.context_boxes["Gameplay"].isChecked())
+        self.assertEqual(again.pills["binds"].text(), "1 binds")
+        again.context_menu.actions()[0].trigger()          # Show all contexts
+        self.assertTrue(again.context_boxes["Gameplay"].isChecked())
+        self.assertEqual(again.pills["binds"].text(), "19 binds")
+
+    def test_context_tabs_filter_to_one_context(self):
+        store = MemoryStore()
+        d = self.open(store)
+        tabs = [d.tabs.tabText(i) for i in range(d.tabs.count())]
+        self.assertEqual(tabs, ["All  19", "Gameplay  18", "Menu Mode  1"])
+        self.assertFalse(d.tabs.tabIcon(0).isNull())        # All has conflicts
+        self.assertTrue(d.tabs.tabIcon(2).isNull())         # Menu Mode has none
+        d.select_tab("Menu Mode")
+        self.assertEqual([t for k, t in self.rows(d) if k == "bind"], ["Better Control Map"])
+        self.assertEqual(d.pills["binds"].text(), "19 binds")   # pills count every context
+        d.accept()
+        self.assertEqual(store.data["context_tab"], "Menu Mode")
+        again = self.open(store)
+        self.assertEqual(again.current_tab(), "Menu Mode")
+        again.context_boxes["Menu Mode"].setChecked(False)     # hiding it drops its tab
+        self.assertEqual(again.current_tab(), "All")
+        self.assertEqual(again.tabs.count(), 2)
+
+    def test_footer_is_one_line_with_details_in_a_window(self):
+        d = self.open()
+        self.assertFalse(d.footer_text.wordWrap())
+        d.details_btn.click()
+        self.assertTrue(d.details_box.isVisible())
+        self.assertIn("save games", d.details_box.findChild(QPlainTextEdit).toPlainText())
+        d.details_box.accept()
 
     def test_selection_fills_the_detail_pane(self):
         d = self.open()

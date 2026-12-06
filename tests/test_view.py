@@ -2,12 +2,12 @@
 import os
 import unittest
 
-from keybind_manager import view
-from keybind_manager.model import Severity
+from keybind_manager import conflicts, view
+from keybind_manager.model import GLOBAL, ScanResult, Severity
 from keybind_manager.scanner import scan
 from keybind_manager.vfs import DirVfs
 
-from .helpers import FIXTURES
+from .helpers import FIXTURES, bind
 
 RESULT = scan(DirVfs(os.path.join(FIXTURES, "golden")))
 BY_ACTION = {(b.mod, b.action): b for b in RESULT.binds}
@@ -91,6 +91,58 @@ class TestGroups(unittest.TestCase):
         self.assertEqual(mods, sorted(mods, reverse=True))
         keyed = view.group(RESULT.binds, RESULT, "None", "key")[0].binds
         self.assertIsNone(keyed[-1].chord)          # no-key rows sort last
+
+
+class TestContexts(unittest.TestCase):
+    @staticmethod
+    def result(binds):
+        findings = conflicts.find(binds)
+        return ScanResult(binds, findings, conflicts.by_bind(findings))
+
+    def test_gameplay_and_global_lead_then_by_name(self):
+        r = self.result([bind(1, 30, context="Menu Mode"), bind(2, 31, context=GLOBAL),
+                         bind(3, 32), bind(4, 33, context="Creations Menu"), bind(5, 34)])
+        self.assertEqual(view.contexts(r), [("Gameplay", 2), (GLOBAL, 1), ("Creations Menu", 1),
+                                            ("Menu Mode", 1)])
+
+    def test_hidden_context_leaves_the_binds_and_the_findings(self):
+        enb = bind(1, 88, mod="ENB", context=GLOBAL)
+        menu = bind(2, 88, mod="Menu Mod", context="Creations Menu")
+        play = bind(3, 88, mod="Play Mod")
+        r = self.result([enb, menu, play])
+        self.assertEqual(sorted(f.bind_ids for f in r.findings), [(1, 2), (1, 3)])
+        shown = view.visible(r, {"Creations Menu"})
+        self.assertEqual([b.id for b in shown.binds], [1, 3])
+        self.assertEqual([f.bind_ids for f in shown.findings], [(1, 3)])
+        self.assertEqual(set(shown.by_bind), {1, 3})
+        self.assertIs(view.visible(r, set()), r)
+        self.assertIs(view.visible(r, {"Not in this scan"}), r)
+
+    def test_a_context_tab_shows_its_binds_and_global_ones(self):
+        enb = bind(1, 88, mod="ENB", context=GLOBAL)
+        menu = bind(2, 88, mod="Menu Mod", context="Menu Mode")
+        play = bind(3, 30, mod="Play Mod")
+        play2 = bind(4, 30, mod="Other Mod")
+        r = self.result([enb, menu, play, play2])
+        self.assertEqual([b.id for b in r.binds if view.in_tab(b, "Menu Mode")], [1, 2])
+        self.assertEqual([b.id for b in r.binds if view.in_tab(b, view.ALL_CONTEXTS)],
+                         [1, 2, 3, 4])
+        self.assertEqual(view.tab_conflicts(r, "Gameplay"), 3)    # 3 + 4, and ENB vs Menu Mode
+        self.assertEqual(view.tab_conflicts(r, "Menu Mode"), 2)
+
+
+class TestFooter(unittest.TestCase):
+    def test_one_line_with_the_lists_in_details(self):
+        from keybind_manager.model import CantRead
+        r = ScanResult([], [], {}, cant_read=[CantRead(f"Mod {i}", "save") for i in range(8)],
+                       skipped={"MCM Helper": 20})
+        self.assertEqual(view.footer_text(r), "This list may be incomplete: binds stored in "
+                         "save games can't be read. 8 mods can't be read. 20 library binds "
+                         "skipped.")
+        details = view.footer_details(r)
+        self.assertIn("Can't read (8), save:\n• Mod 0\n", details)
+        self.assertIn("• MCM Helper: 20 binds", details)
+        self.assertTrue(details.startswith(view.LIMITS))
 
 
 class TestDetail(unittest.TestCase):

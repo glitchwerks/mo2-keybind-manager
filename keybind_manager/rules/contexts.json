@@ -1,0 +1,12 @@
+{
+  "_comment": "Where a mod's keys work when its files don't say. Mod hotkeys and MCM keymaps are otherwise assumed Gameplay. One entry per mod: 'mod' and 'match' as in frameworks.json, 'context' the context name, 'settings' the bind settings it covers (as the Setting row in the detail pane shows them). Binds of that mod not listed keep their own context. Every entry has a case in tests/test_scanner.py.",
+  "mods": [
+    {"mod": "Photo Mode", "match": ["Photo Mode"], "context": "Photo Mode",
+     "settings": ["iNextTabKey:Controls", "iPreviousTabKey:Controls", "iTakePhotoKey:Controls",
+                  "iToggleMenusKey:Controls", "iFreezeTimeKey:Controls", "iResetKey:Controls",
+                  "iPanCameraKey:Controls", "iNextTabGamePad:Controls",
+                  "iPreviousTabGamePad:Controls", "iTakePhotoGamePad:Controls",
+                  "iToggleMenusGamePad:Controls", "iFreezeTimeGamePad:Controls",
+                  "iResetGamePad:Controls"]}
+  ]
+}

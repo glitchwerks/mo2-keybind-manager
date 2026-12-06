@@ -6,10 +6,13 @@ pane's text. Keeping it here lets plain unittest cover the dialog's logic.
 """
 from __future__ import annotations
 
+import dataclasses
+from collections import Counter
 from dataclasses import dataclass, field
 
+from . import conflicts
 from .keycodes import label
-from .model import BindStatus, Finding, Keybind, ScanResult, Severity
+from .model import GAMEPLAY, GLOBAL, BindStatus, Finding, Keybind, ScanResult, Severity
 
 DEVICES = ("All", "Keyboard", "Mouse", "Gamepad")
 GROUPINGS = ("Key", "Mod", "None")
@@ -24,6 +27,42 @@ NO_MODIFIER = {
     "MCM hotkey": "none (MCM Helper hotkeys can't store one)",
     "controlmap.txt": "none (controlmap has no modifiers)",
 }
+
+
+ALL_CONTEXTS = "All"
+
+
+def contexts(result: ScanResult) -> list[tuple[str, int]]:
+    """(context, bind count) for the menu and tabs: Gameplay, Global, then by name."""
+    counts = Counter(b.context for b in result.binds)
+    return sorted(counts.items(), key=lambda kv: (kv[0] != GAMEPLAY, kv[0] != GLOBAL,
+                                                  kv[0].casefold()))
+
+
+def in_tab(b: Keybind, tab: str) -> bool:
+    """A context tab shows its own binds and the Global ones, active everywhere."""
+    return tab == ALL_CONTEXTS or b.context in (tab, GLOBAL)
+
+
+def tab_conflicts(result: ScanResult, tab: str) -> int:
+    """Binds in Conflict on this tab, for the tab's warning icon."""
+    return sum(in_tab(b, tab) and row_severity(b, result) is Severity.CONFLICT
+               for b in result.binds)
+
+
+def visible(result: ScanResult, hidden) -> ScanResult:
+    """The scan without hidden contexts, its findings found again.
+
+    A hidden context drops out of the pills and marks as well as the table:
+    a Global bind is then matched only against the contexts still shown.
+    """
+    hidden = set(hidden)
+    if not hidden & {b.context for b in result.binds}:
+        return result
+    binds = [b for b in result.binds if b.context not in hidden]
+    findings = conflicts.find(binds)
+    return dataclasses.replace(result, binds=binds, findings=findings,
+                               by_bind=conflicts.by_bind(findings))
 
 
 def is_combo(b: Keybind) -> bool:
@@ -288,16 +327,33 @@ def detail(b: Keybind, result: ScanResult) -> Detail:
                   src.real_path, src.line)
 
 
-def footer_text(result: ScanResult) -> str:
-    """The Known limits note, plus what this scan skipped or could not read."""
-    parts = ["Binds stored in save games (plain SkyUI MCM, MCM Helper GlobalValue "
-             "keymaps) can't be read, so this list may be incomplete. Mod hotkeys are "
-             "treated as Gameplay context. Left and right Shift/Ctrl/Alt are separate keys."]
-    if result.cant_read:
-        parts.append("Can't read: " + ", ".join(c.mod for c in result.cant_read) + ".")
-    if result.skipped:
-        n = sum(result.skipped.values())
-        parts.append(f"Skipped {_plural(n, 'bind')} from library mods "
-                     f"({', '.join(sorted(result.skipped, key=str.casefold))}).")
-    return " ".join(parts)
+LIMITS = ("Binds stored in save games (plain SkyUI MCM, MCM Helper GlobalValue keymaps) "
+          "can't be read, so this list may be incomplete. Mod hotkeys are treated as "
+          "Gameplay context. Left and right Shift/Ctrl/Alt are separate keys.")
 
+
+def footer_text(result: ScanResult) -> str:
+    """The footer's one line; footer_details has the rest."""
+    parts = ["This list may be incomplete: binds stored in save games can't be read"]
+    if result.cant_read:
+        parts.append(f"{_plural(len(result.cant_read), 'mod')} can't be read")
+    if result.skipped:
+        parts.append(f"{_plural(sum(result.skipped.values()), 'library bind')} skipped")
+    return ". ".join(parts) + "."
+
+
+def footer_details(result: ScanResult) -> str:
+    """The Known limits note, then every mod this scan skipped or could not read."""
+    parts = [LIMITS]
+    if result.cant_read:
+        by_reason: dict[str, list[str]] = {}
+        for c in result.cant_read:
+            by_reason.setdefault(c.reason, []).append(c.mod)
+        for reason, mods in by_reason.items():
+            parts.append(f"Can't read ({len(mods)}), {reason}:\n"
+                         + "\n".join(f"• {m}" for m in mods))
+    if result.skipped:
+        parts.append("Skipped from library mods:\n" + "\n".join(
+            f"• {m}: {_plural(n, 'bind')}"
+            for m, n in sorted(result.skipped.items(), key=lambda kv: kv[0].casefold())))
+    return "\n\n".join(parts)

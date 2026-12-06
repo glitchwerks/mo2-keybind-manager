@@ -16,6 +16,7 @@ from .parsers import PARSERS
 from .vfs import read_error
 
 FRAMEWORKS = os.path.join(os.path.dirname(__file__), "rules", "frameworks.json")
+CONTEXTS = os.path.join(os.path.dirname(__file__), "rules", "contexts.json")
 
 
 def _norm(name: str) -> str:
@@ -38,9 +39,27 @@ def framework_of(mod: str, frameworks) -> str | None:
     return None
 
 
-def scan(vfs, parsers=None, frameworks=None) -> ScanResult:
+def load_contexts(path: str = CONTEXTS) -> list[tuple[list[str], str, set[str]]]:
+    """(normalized match tokens, context, settings) for each context rule."""
+    with open(path, encoding="utf-8") as fp:
+        data = json.load(fp)
+    return [([_norm(t) for t in m.get("match", [m["mod"]])], m["context"], set(m["settings"]))
+            for m in data["mods"]]
+
+
+def apply_contexts(b, rules):
+    """The bind with the context a rule gives its setting, else unchanged."""
+    key = _norm(b.mod)
+    for tokens, context, settings in rules:
+        if b.source.setting in settings and any(t and key.startswith(t) for t in tokens):
+            return dataclasses.replace(b, context=context, context_known=True)
+    return b
+
+
+def scan(vfs, parsers=None, frameworks=None, contexts=None) -> ScanResult:
     parsers = PARSERS if parsers is None else parsers
     frameworks = load_frameworks() if frameworks is None else frameworks
+    contexts = load_contexts() if contexts is None else contexts
     binds, warnings, cant_read = [], [], []
     skipped: dict[str, int] = {}
     for parser in parsers:
@@ -55,7 +74,7 @@ def scan(vfs, parsers=None, frameworks=None) -> ScanResult:
             if lib:
                 skipped[lib] = skipped.get(lib, 0) + 1
             else:
-                binds.append(b)
+                binds.append(apply_contexts(b, contexts))
         cant_read.extend(c for c in result.cant_read if not framework_of(c.mod, frameworks))
     misses = sorted(getattr(vfs, "misses", ()))     # a SnapshotVfs gap: a bug, not a mod's fault
     if misses:
