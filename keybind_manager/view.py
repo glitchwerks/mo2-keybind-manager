@@ -146,14 +146,16 @@ def modifier_note(b: Keybind, result: ScanResult) -> str:
 
 def modifier_users(b: Keybind, result: ScanResult) -> list[Keybind]:
     """The combos that hold this bare bind's key as a modifier (its Modifier warning)."""
+    warnings = [f for f in marks(b, result) if f.severity is Severity.MODIFIER_WARNING]
+    if not warnings:            # most rows: no index to build (rebuild calls this per row)
+        return []
     by_id = {x.id: x for x in result.binds}
     out, seen = [], {b.id}
-    for f in marks(b, result):
-        if f.severity is Severity.MODIFIER_WARNING:
-            for i in f.bind_ids:
-                if i not in seen and i in by_id:
-                    seen.add(i)
-                    out.append(by_id[i])
+    for f in warnings:
+        for i in f.bind_ids:
+            if i not in seen and i in by_id:
+                seen.add(i)
+                out.append(by_id[i])
     return out
 
 
