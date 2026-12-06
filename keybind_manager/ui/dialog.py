@@ -188,8 +188,8 @@ class KeybindDialog(QDialog):
                 header.resizeSection(col, width)
         self.tree.selectionModel().currentRowChanged.connect(self._selected)
         self.tree.clicked.connect(self._clicked)
-        self.tree.doubleClicked.connect(lambda i: self._open(self._bind_at(i)))
-        self.tree.activated.connect(lambda i: self._open(self._bind_at(i)))
+        # activated = double-click (or single click, per platform style) and Enter.
+        self.tree.activated.connect(self._activated)
 
         self.stack = QStackedWidget()
         self.stack.addWidget(self.tree)
@@ -345,6 +345,10 @@ class KeybindDialog(QDialog):
 
     def _clicked(self, index: QModelIndex) -> None:
         if index.column() == COL_OPEN:
+            self._open(self._bind_at(index))
+
+    def _activated(self, index: QModelIndex) -> None:
+        if index.column() != COL_OPEN:       # the open column already opened on click
             self._open(self._bind_at(index))
 
     # ---- actions ------------------------------------------------------------

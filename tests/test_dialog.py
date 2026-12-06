@@ -108,6 +108,17 @@ class TestDialog(unittest.TestCase):
         d._copy_path()
         self.assertEqual(QApplication.clipboard().text(), target.source.real_path)
 
+    def test_one_gesture_opens_once(self):
+        d = self.open()
+        opened = []
+        d._open = opened.append
+        idx = d.tree.currentIndex()
+        open_cell = idx.siblingAtColumn(7)
+        d.tree.clicked.emit(open_cell)           # a double-click on the open icon:
+        d.tree.activated.emit(open_cell)         # click, then activated
+        d.tree.activated.emit(idx.siblingAtColumn(2))   # double-click or Enter elsewhere
+        self.assertEqual(len(opened), 2)
+
     def test_selection_survives_a_refilter(self):
         d = self.open()
         target = next(b for b in d.result.binds if b.action == "Sprint")
