@@ -6,13 +6,16 @@ pane's text. Keeping it here lets plain unittest cover the dialog's logic.
 """
 from __future__ import annotations
 
+import dataclasses
+from collections import Counter
 from dataclasses import dataclass, field
 
+from . import conflicts
 from .keycodes import label
-from .model import BindStatus, Finding, Keybind, ScanResult, Severity
+from .model import GAMEPLAY, GLOBAL, BindStatus, Finding, Keybind, ScanResult, Severity
 
 DEVICES = ("All", "Keyboard", "Mouse", "Gamepad")
-GROUPINGS = ("Key", "Mod", "None")
+GROUPINGS = ("Key", "Context", "Mod", "None")
 COLUMNS = ("", "Key", "Mod", "Action", "Context", "Source", "Set in", "")
 SORTABLE = {1: "key", 2: "mod", 3: "action", 4: "context", 5: "source", 6: "set_in"}
 
@@ -24,6 +27,28 @@ NO_MODIFIER = {
     "MCM hotkey": "none (MCM Helper hotkeys can't store one)",
     "controlmap.txt": "none (controlmap has no modifiers)",
 }
+
+
+def contexts(result: ScanResult) -> list[tuple[str, int]]:
+    """(context, bind count) for the context filter: Gameplay, Global, then by name."""
+    counts = Counter(b.context for b in result.binds)
+    return sorted(counts.items(), key=lambda kv: (kv[0] != GAMEPLAY, kv[0] != GLOBAL,
+                                                  kv[0].casefold()))
+
+
+def visible(result: ScanResult, hidden) -> ScanResult:
+    """The scan without hidden contexts, its findings found again.
+
+    A hidden context drops out of the pills and marks as well as the table:
+    a Global bind is then matched only against the contexts still shown.
+    """
+    hidden = set(hidden)
+    if not hidden & {b.context for b in result.binds}:
+        return result
+    binds = [b for b in result.binds if b.context not in hidden]
+    findings = conflicts.find(binds)
+    return dataclasses.replace(result, binds=binds, findings=findings,
+                               by_bind=conflicts.by_bind(findings))
 
 
 def is_combo(b: Keybind) -> bool:
@@ -179,6 +204,7 @@ def group(binds: list[Keybind], result: ScanResult, by: str,
 
     Group by Key: one group per key (combos join their key's group),
     conflicts first, then by key code; Unpaired and Unbound last.
+    Group by Context: conflicts first, then Gameplay, then by name.
     Group by Mod: conflicts first, then by name. None: one untitled group.
     """
     rows = sorted(binds, key=lambda b: sort_key(b, column), reverse=descending)
@@ -189,6 +215,8 @@ def group(binds: list[Keybind], result: ScanResult, by: str,
         if by == "Key":
             k = (b.chord.code if b.chord else
                  UNPAIRED_GROUP if b.unpaired_modifier is not None else UNBOUND_GROUP)
+        elif by == "Context":
+            k = b.context
         else:
             k = b.mod
         buckets.setdefault(k, []).append(b)
@@ -201,6 +229,9 @@ def group(binds: list[Keybind], result: ScanResult, by: str,
             title = k
             n = sum(row_severity(b, result) is Severity.CONFLICT for b in members)
             sub = _plural(len(members), "bind") + (f" · {n} in conflict" if n else "")
+            assumed = sum(not b.context_known for b in members)
+            if by == "Context" and assumed:
+                sub += f" · {assumed} assumed (mod hotkeys with no known context)"
         groups.append((k, Group(title, sub, _worst(members, result), members)))
 
     def order(item):
@@ -209,6 +240,8 @@ def group(binds: list[Keybind], result: ScanResult, by: str,
         if by == "Key":
             last = 0 if not isinstance(k, str) else 1 if k == UNPAIRED_GROUP else 2
             return (last, not conflict, k if not isinstance(k, str) else 0)
+        if by == "Context":
+            return (not conflict, k != GAMEPLAY, k.casefold())
         return (not conflict, k.casefold())
 
     return [g for _, g in sorted(groups, key=order)]

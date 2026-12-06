@@ -1,12 +1,14 @@
 """End-to-end scan of the synthetic modlist in tests/fixtures/modlist."""
+import dataclasses
 import unittest
 
 from keybind_manager.keycodes import chord_label
 from keybind_manager.model import BindStatus, Severity
-from keybind_manager.scanner import framework_of, load_frameworks, scan
+from keybind_manager.scanner import (apply_contexts, framework_of, load_contexts,
+                                     load_frameworks, scan)
 from keybind_manager.vfs import DirVfs
 
-from .helpers import MODLIST
+from .helpers import MODLIST, bind
 
 PRIORITY = ["Better Control Map", "Control Map Patch", "Dylbills Papyrus Functions",
             "Hotkey Mod", "One Click Power Attack", "Plain MCM Mod", "Save Global Mod",
@@ -81,6 +83,31 @@ class TestFrameworks(unittest.TestCase):
         self.assertEqual(framework_of("MCM Helper SE", fw), "MCM Helper")
         self.assertIsNone(framework_of("Hotkey Mod", fw))
         self.assertIsNone(framework_of("Patch for MCM Helper", fw))
+
+
+class TestContextRules(unittest.TestCase):
+    """Every entry in rules/contexts.json has a case here."""
+
+    def setUp(self):
+        self.rules = load_contexts()
+
+    def bind(self, mod, setting):
+        b = bind(1, 18, mod=mod)
+        return dataclasses.replace(b, source=dataclasses.replace(b.source, setting=setting))
+
+    def test_photo_mode_controls_work_only_in_photo_mode(self):
+        b = apply_contexts(self.bind("Photo Mode", "iNextTabKey:Controls"), self.rules)
+        self.assertEqual((b.context, b.context_known), ("Photo Mode", True))
+        pad = apply_contexts(self.bind("Photo Mode", "iResetGamePad:Controls"), self.rules)
+        self.assertEqual(pad.context, "Photo Mode")
+
+    def test_photo_mode_open_key_stays_gameplay(self):
+        b = apply_contexts(self.bind("Photo Mode", "iOpenPhotoModeKey:Controls"), self.rules)
+        self.assertEqual((b.context, b.context_known), ("Gameplay", False))
+
+    def test_other_mods_are_untouched(self):
+        b = self.bind("Some Other Mod", "iNextTabKey:Controls")
+        self.assertIs(apply_contexts(b, self.rules), b)
 
 
 if __name__ == "__main__":

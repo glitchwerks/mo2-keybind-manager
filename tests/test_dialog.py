@@ -102,6 +102,31 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(len(rows), 12)
         self.assertEqual(d.pills["binds"].text(), "19 binds")    # pills count the whole scan
 
+    def test_hiding_a_context_drops_its_rows_pills_and_conflicts(self):
+        store = MemoryStore()
+        d = self.open(store)
+        self.assertEqual(list(d.context_boxes), ["Gameplay", "Menu Mode"])
+        self.assertEqual(d.context_btn.text(), "Contexts: all")
+        d.context_boxes["Gameplay"].setChecked(False)
+        self.assertEqual(d.context_btn.text(), "Contexts: 1 hidden")
+        self.assertEqual([t for k, t in self.rows(d) if k == "bind"], ["Better Control Map"])
+        self.assertEqual(d.pills["binds"].text(), "1 binds")
+        self.assertEqual(d.pills["conflicts"].text(), "0 conflicts · 0 binds")
+        d.accept()
+        self.assertEqual(store.data["hidden_contexts"], "Gameplay")
+        again = self.open(store)
+        self.assertFalse(again.context_boxes["Gameplay"].isChecked())
+        self.assertEqual(again.pills["binds"].text(), "1 binds")
+        again.context_menu.actions()[0].trigger()          # Show all contexts
+        self.assertTrue(again.context_boxes["Gameplay"].isChecked())
+        self.assertEqual(again.pills["binds"].text(), "19 binds")
+
+    def test_group_by_context(self):
+        d = self.open()
+        d.grouping.buttons["Context"].click()
+        headers = [t for k, t in self.rows(d) if k == "group"]
+        self.assertEqual(headers, ["Gameplay", "Menu Mode"])
+
     def test_selection_fills_the_detail_pane(self):
         d = self.open()
         target = next(b for b in d.result.binds if b.action == "Open UI")

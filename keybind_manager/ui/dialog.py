@@ -14,8 +14,9 @@ from typing import Callable
 from PyQt6.QtCore import QByteArray, QEvent, QModelIndex, Qt, QThread, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices, QFont, QGuiApplication, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QFrame,
-                             QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton,
-                             QSizePolicy, QStackedWidget, QTreeView, QVBoxLayout, QWidget)
+                             QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox,
+                             QPushButton, QSizePolicy, QStackedWidget, QTreeView, QVBoxLayout,
+                             QWidget, QWidgetAction)
 
 from .. import opener, view
 from ..model import ScanResult, Severity
@@ -74,7 +75,10 @@ class KeybindDialog(QDialog):
         self.resize(1280, 860)
         self._vfs_source = vfs_source
         self._store = store or Store()
-        self.result: ScanResult | None = None
+        self.result: ScanResult | None = None     # the scan as shown: hidden contexts left out
+        self._full: ScanResult | None = None      # the whole scan
+        self._hidden: set[str] = set()            # contexts the user hid
+        self.context_boxes: dict[str, QCheckBox] = {}
         self._by_id = {}
         self._worker: ScanWorker | None = None
         self._status = ""           # "Scanning…" or a failure: shown instead of the table
@@ -150,6 +154,14 @@ class KeybindDialog(QDialog):
         self.device = SegmentedControl(view.DEVICES, "All")
         self.device.changed.connect(lambda _: self._refresh())
         controls.addWidget(self.device)
+        self.context_btn = QPushButton("Contexts: all")
+        self.context_btn.setObjectName("contexts")
+        self.context_btn.setToolTip("Hide contexts you don't care about. Hidden binds "
+                                    "leave the table, the counts and the conflict check.")
+        self.context_menu = QMenu(self.context_btn)
+        self.context_menu.setObjectName("contextMenu")
+        self.context_btn.setMenu(self.context_menu)
+        controls.addWidget(self.context_btn)
         group_label = QLabel("Group by")
         group_label.setObjectName("muted")
         controls.addWidget(group_label)
@@ -264,6 +276,52 @@ class KeybindDialog(QDialog):
         self.rescan_btn.setEnabled(True)
         self._status = ""
         self._set_stale(False)
+        self._full = result
+        self._fill_context_menu()
+        self.footer_text.setText(view.footer_text(result))
+        n = len(result.warnings)
+        self.warnings_btn.setText(f"{n} warning{'s' * (n != 1)}")
+        self.warnings_btn.setVisible(bool(n))
+        self._apply_contexts()
+
+    # ---- contexts -----------------------------------------------------------
+
+    def _fill_context_menu(self) -> None:
+        menu = self.context_menu
+        menu.clear()
+        self.context_boxes = {}
+        menu.addAction("Show all contexts").triggered.connect(lambda: self.set_hidden(set()))
+        menu.addSeparator()
+        for ctx, n in view.contexts(self._full):
+            box = QCheckBox(f"{ctx}   {n}")
+            box.setObjectName("contextBox")
+            box.setChecked(ctx not in self._hidden)
+            box.toggled.connect(lambda on, c=ctx: self._context_toggled(c, on))
+            action = QWidgetAction(menu)
+            action.setDefaultWidget(box)
+            menu.addAction(action)
+            self.context_boxes[ctx] = box
+
+    def _context_toggled(self, ctx: str, shown: bool) -> None:
+        (self._hidden.discard if shown else self._hidden.add)(ctx)
+        self._apply_contexts()
+
+    def set_hidden(self, hidden) -> None:
+        """Hide exactly these contexts (others shown)."""
+        self._hidden = set(hidden)
+        for ctx, box in self.context_boxes.items():
+            box.blockSignals(True)
+            box.setChecked(ctx not in self._hidden)
+            box.blockSignals(False)
+        self._apply_contexts()
+
+    def _apply_contexts(self) -> None:
+        if self._full is None:
+            return
+        present = [c for c in self.context_boxes if c in self._hidden]
+        self.context_btn.setText(f"Contexts: {len(present)} hidden" if present
+                                 else "Contexts: all")
+        result = view.visible(self._full, self._hidden)
         self.result = result
         self._by_id = {b.id: b for b in result.binds}
         s = summary(result)
@@ -273,10 +331,6 @@ class KeybindDialog(QDialog):
         self.pills["sources"].setText(f"{s.sources} sources")
         self.pills["modifier"].setText(f"{s.modifier_warnings} modifier warnings")
         self.pills["unbound"].setText(f"{s.unbound} unbound · {s.unpaired} unpaired")
-        self.footer_text.setText(view.footer_text(result))
-        n = len(result.warnings)
-        self.warnings_btn.setText(f"{n} warning{'s' * (n != 1)}")
-        self.warnings_btn.setVisible(bool(n))
         self._refresh()
 
     def _failed(self, message: str) -> None:
@@ -319,7 +373,7 @@ class KeybindDialog(QDialog):
         if self._status:
             pass                         # a scan is running or failed: keep saying so
         elif not binds:
-            self.message.setText("No binds match this filter." if self.result.binds
+            self.message.setText("No binds match this filter." if self._full.binds
                                  else "No keybinds found in this profile.")
             self.stack.setCurrentWidget(self.message)
         else:
@@ -429,14 +483,14 @@ class KeybindDialog(QDialog):
             self.detail.show_notice("Path copied.")
 
     def _show_warnings(self) -> None:
-        if not self.result or not self.result.warnings:
+        if not self._full or not self._full.warnings:
             return
         box = QMessageBox(self)
         box.setWindowTitle("Scan warnings")
-        n = len(self.result.warnings)
+        n = len(self._full.warnings)
         box.setText(f"{n} file{'s' * (n != 1)} or setting{'s' * (n != 1)} could not be read "
                     "as expected. Their other binds are still listed.")
-        box.setDetailedText("\n".join(self.result.warnings))
+        box.setDetailedText("\n".join(self._full.warnings))
         box.exec()
 
     # ---- persistence --------------------------------------------------------
@@ -447,11 +501,14 @@ class KeybindDialog(QDialog):
             self.restoreGeometry(QByteArray.fromHex(geometry.encode("ascii")))
         self.grouping.set_value(self._store.get("group_by", "Key"))
         self.device.set_value(self._store.get("device", "All"))
+        self._hidden = {c for c in str(self._store.get("hidden_contexts", "") or "").split("\n")
+                        if c}
 
     def _save(self) -> None:
         self._store.set("geometry", bytes(self.saveGeometry().toHex()).decode("ascii"))
         self._store.set("group_by", self.grouping.value())
         self._store.set("device", self.device.value())
+        self._store.set("hidden_contexts", "\n".join(sorted(self._hidden)))
 
     def done(self, code: int) -> None:
         self._save()

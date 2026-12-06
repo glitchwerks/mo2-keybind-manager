@@ -94,6 +94,15 @@ QFrame#segments {{ border: 1px solid {line_hi}; border-radius: 3px; background: 
 QPushButton#segment {{ background: {panel}; color: {soft}; border: 0; border-radius: 0;
   min-height: 32px; padding: 0 12px; }}
 QPushButton#segment:checked {{ background: {gold}; color: {ink}; }}
+QMenu#contextMenu {{ background: {panel}; border: 1px solid {line_hi}; padding: 4px 0; }}
+QMenu#contextMenu::item {{ padding: 6px 14px; color: {soft}; }}
+QMenu#contextMenu::item:selected {{ background: {raised}; color: {bone}; }}
+QMenu#contextMenu::separator {{ height: 1px; background: {line}; margin: 4px 8px; }}
+QCheckBox#contextBox {{ padding: 5px 14px; color: {soft}; }}
+QCheckBox#contextBox:hover {{ background: {raised}; color: {bone}; }}
+QCheckBox#contextBox::indicator:checked {{ background: {gold}; border-color: {gold}; }}
+QPushButton#contexts::menu-indicator {{ subcontrol-position: right center; right: 8px; }}
+QPushButton#contexts {{ padding-right: 24px; }}
 QLabel#pill {{ padding: 5px 12px; border-radius: 3px; background: {raised}; color: {soft}; }}
 QLabel#pill[tone="conflict"] {{ background: {ember_bg}; color: {ember}; }}
 QLabel#pill[tone="overlap"] {{ background: {magicka_bg}; color: {magicka_pill}; }}

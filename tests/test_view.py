@@ -2,12 +2,12 @@
 import os
 import unittest
 
-from keybind_manager import view
-from keybind_manager.model import Severity
+from keybind_manager import conflicts, view
+from keybind_manager.model import GLOBAL, ScanResult, Severity
 from keybind_manager.scanner import scan
 from keybind_manager.vfs import DirVfs
 
-from .helpers import FIXTURES
+from .helpers import FIXTURES, bind
 
 RESULT = scan(DirVfs(os.path.join(FIXTURES, "golden")))
 BY_ACTION = {(b.mod, b.action): b for b in RESULT.binds}
@@ -91,6 +91,47 @@ class TestGroups(unittest.TestCase):
         self.assertEqual(mods, sorted(mods, reverse=True))
         keyed = view.group(RESULT.binds, RESULT, "None", "key")[0].binds
         self.assertIsNone(keyed[-1].chord)          # no-key rows sort last
+
+
+class TestContexts(unittest.TestCase):
+    @staticmethod
+    def result(binds):
+        findings = conflicts.find(binds)
+        return ScanResult(binds, findings, conflicts.by_bind(findings))
+
+    def test_gameplay_and_global_lead_then_by_name(self):
+        r = self.result([bind(1, 30, context="Menu Mode"), bind(2, 31, context=GLOBAL),
+                         bind(3, 32), bind(4, 33, context="Creations Menu"), bind(5, 34)])
+        self.assertEqual(view.contexts(r), [("Gameplay", 2), (GLOBAL, 1), ("Creations Menu", 1),
+                                            ("Menu Mode", 1)])
+
+    def test_hidden_context_leaves_the_binds_and_the_findings(self):
+        enb = bind(1, 88, mod="ENB", context=GLOBAL)
+        menu = bind(2, 88, mod="Menu Mod", context="Creations Menu")
+        play = bind(3, 88, mod="Play Mod")
+        r = self.result([enb, menu, play])
+        self.assertEqual(sorted(f.bind_ids for f in r.findings), [(1, 2), (1, 3)])
+        shown = view.visible(r, {"Creations Menu"})
+        self.assertEqual([b.id for b in shown.binds], [1, 3])
+        self.assertEqual([f.bind_ids for f in shown.findings], [(1, 3)])
+        self.assertEqual(set(shown.by_bind), {1, 3})
+        self.assertIs(view.visible(r, set()), r)
+        self.assertIs(view.visible(r, {"Not in this scan"}), r)
+
+    def test_group_by_context(self):
+        groups = view.group(RESULT.binds, RESULT, "Context")
+        self.assertEqual([g.title for g in groups], ["Gameplay", "Menu Mode"])
+        self.assertEqual(groups[0].sub, "18 binds · 9 in conflict · 14 assumed "
+                                        "(mod hotkeys with no known context)")
+        self.assertIs(groups[0].severity, Severity.CONFLICT)
+        self.assertEqual(groups[1].sub, "1 bind")
+
+    def test_group_by_context_puts_conflicts_then_gameplay_first(self):
+        r = self.result([bind(1, 30, context="Menu Mode"), bind(2, 31),
+                         bind(3, 40, mod="A", context="Map Menu"),
+                         bind(4, 40, mod="B", context="Map Menu")])
+        self.assertEqual([g.title for g in view.group(r.binds, r, "Context")],
+                         ["Map Menu", "Gameplay", "Menu Mode"])
 
 
 class TestDetail(unittest.TestCase):
