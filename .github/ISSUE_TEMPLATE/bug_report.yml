@@ -1,0 +1,53 @@
+name: Bug report
+description: The plugin crashes, misreads a file, or shows a wrong bind or conflict.
+labels: ["bug"]
+body:
+  - type: input
+    id: plugin_version
+    attributes:
+      label: Plugin version
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: mo2_version
+    attributes:
+      label: Mod Organizer 2 version
+      placeholder: "2.5.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Skyrim edition
+      options:
+        - SE
+        - AE
+    validations:
+      required: true
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Tools > Keybind Manager
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Scan log or screenshot
+      description: Attach one if you have it, or write "none". Do not attach Bethesda or other copyrighted files.
