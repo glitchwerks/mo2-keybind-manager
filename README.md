@@ -1,18 +1,48 @@
 # Keybind Manager for Mod Organizer 2
 
+## What it is
+
 A Mod Organizer 2 tool plugin for Skyrim SE/AE that lists every keybind in the
 active profile, flags conflicts, and opens the file each bind came from.
+Tools > Keybind Manager opens the main dialog: every bind grouped by key with
+conflicts first, a filter box, device and group-by switches, a Conflicts only
+box, and a details pane with the file each bind came from.
 
-**Status:** 1.0.0, read-only. Tools > Keybind Manager opens the main dialog:
-every bind grouped by key with conflicts first, a filter box, device and
-group-by switches, a Conflicts only box, and a details pane with the file each
-bind came from. Open source file opens that file in VS Code at the bind's line.
+**Status:** 1.0.0, read-only. Open source file opens that file in VS Code at the
+bind's line; nothing is ever written back to your mods.
+
+## Why it exists
+
+Skyrim keybinds are scattered across many places: each mod's MCM menu, MCM
+Helper JSON and INI files, `controlmap.txt`, SKSE plugin configs, and the ENB
+and ReShade INIs. Nothing lists them together, so a clash between two mods
+(or between a mod and a vanilla control) stays hidden until a key does the
+wrong thing in game. Keybind Manager reads all of those sources, normalizes
+them to one key table, and shows where the same key is claimed twice.
 
 ## Install
 
 Needs Mod Organizer 2.5 or later (PyQt6). Unzip the release into MO2's
 `plugins/` folder, so that `plugins/keybind_manager/__init__.py` exists, and
 restart MO2. Don't install it as a mod: MO2 plugins live outside the mod list.
+
+## How it compares with alternatives
+
+Without this plugin, finding keybind conflicts means one of:
+
+- **Opening each mod's MCM in game** and reading its hotkey page. This misses
+  mods that keep keys in files rather than an MCM, and it shows one mod at a
+  time, so you compare by memory.
+- **Reading config files by hand or with grep.** This finds every file, but
+  you have to know which files hold keys, translate key codes yourself, and
+  work out which copy wins in a modded load order.
+- **Finding conflicts by trial in game**, when a key does two things or nothing.
+  This is slow and cannot tell you which mods are involved.
+
+Keybind Manager does the file reading and code translation for you, honors
+MO2's virtual file system (winning copy, Overwrite, Root Builder `Root/`
+folders), and reports conflicts with the source file and line. It cannot see
+keys stored only in a save (see "Can't read" below).
 
 ## Opening files
 
@@ -46,12 +76,6 @@ copy checked (shipped by Complete Controller Setup) is binary, not text. The
 plugin looks in `Documents\My Games\Skyrim Special Edition`, then the game
 folder, and warns and keeps the base map when the file is not text.
 
-### Adding an SKSE plugin
-
-Add an entry to `keybind_manager/rules/skse_keybinds.json` (the format is in
-its `_comment`) and a case to `tests/test_skse_rules.py` shaped like the real
-file.
-
 ## Conflict levels
 
 | Level | Rule |
@@ -61,6 +85,12 @@ file.
 | Overlap | same key and context, bare vs with modifiers (G vs LShift + G) |
 | Modifier warning | a bare key that another bind uses as its modifier |
 | Unpaired | a modifier setting with no key to pair with |
+
+## Adding an SKSE plugin
+
+Add an entry to `keybind_manager/rules/skse_keybinds.json` (the format is in
+its `_comment`) and a case to `tests/test_skse_rules.py` shaped like the real
+file.
 
 ## Development
 
@@ -82,8 +112,7 @@ summary counts; after an intended change, regenerate `golden_scan.json` with
 Rebuild the bundled vanilla table with `python tools/build_vanilla_table.py
 <controlmap.txt>...` (one vanilla file, or several mod copies for a consensus).
 
-Build the release zip with `python tools/package_plugin.py`. The Nexus page text
-is `docs/nexus_description.bbcode`.
+Build the release zip with `python tools/package_plugin.py`.
 
 ### Checking in MO2
 

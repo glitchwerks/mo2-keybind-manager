@@ -41,7 +41,7 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [1.0.0] - 2026-12-06
 
-First Nexus release.
+First release.
 
 ### Added
 
@@ -60,8 +60,7 @@ First Nexus release.
     `Skyrim ×4 · Jump, Activate, …`.
   - Known gap updated: a real `ControlMap_Custom.txt` (Complete Controller Setup's)
     is binary, so in-game remaps are not read; the base map is kept with a warning.
-  - The release zip carries the GPL text as `keybind_manager/LICENSE`; Nexus page
-    text in `docs/nexus_description.bbcode`.
+  - The release zip carries the GPL text as `keybind_manager/LICENSE`.
 - **Main dialog (milestone 3):** Tools > Keybind Manager opens the dialog from the
   approved mockup, in the Skyrim style (gold on black, bundled Cinzel and Barlow
   Semi Condensed under the OFL, a stylesheet scoped to the dialog so MO2's theme is
