@@ -9,12 +9,13 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import time
 from typing import Callable
 
 from PyQt6.QtCore import QByteArray, QModelIndex, Qt, QThread, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices, QFont, QGuiApplication, QKeySequence, QShortcut
-from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QFrame, QHBoxLayout,
-                             QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton,
+from PyQt6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDialog, QFrame,
+                             QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton,
                              QSizePolicy, QStackedWidget, QTreeView, QVBoxLayout, QWidget)
 
 from .. import view
@@ -76,6 +77,7 @@ class KeybindDialog(QDialog):
         self._by_id = {}
         self._worker: ScanWorker | None = None
         self._status = ""           # "Scanning…" or a failure: shown instead of the table
+        self._open_click = (None, 0.0)   # (bind id, time) of the last click on an open icon
         self._sort_col, self._descending = "key", False
 
         root = QVBoxLayout(self)
@@ -369,11 +371,18 @@ class KeybindDialog(QDialog):
 
     def _clicked(self, index: QModelIndex) -> None:
         if index.column() == COL_OPEN:
+            self._open_click = (index.data(ID_ROLE), time.monotonic())
             self._open(self._bind_at(index))
 
     def _activated(self, index: QModelIndex) -> None:
-        if index.column() != COL_OPEN:       # the open column already opened on click
-            self._open(self._bind_at(index))
+        # A double-click on the open icon already opened on its first click;
+        # Enter on that cell, or activation anywhere else, opens here.
+        bind_id, at = self._open_click
+        interval = QApplication.doubleClickInterval() / 1000
+        if (index.column() == COL_OPEN and bind_id == index.data(ID_ROLE)
+                and time.monotonic() - at <= interval):
+            return
+        self._open(self._bind_at(index))
 
     # ---- actions ------------------------------------------------------------
 
@@ -436,8 +445,11 @@ class KeybindDialog(QDialog):
         if worker is not None and worker.isRunning():
             worker.done.disconnect()
             worker.failed.disconnect()
-            _ORPHANS.add(worker)
             worker.finished.connect(lambda: _ORPHANS.discard(worker))
+            # Prune too, in case one finished before its cleanup was connected.
+            _ORPHANS.difference_update([w for w in _ORPHANS if w.isFinished()])
+            if not worker.isFinished():
+                _ORPHANS.add(worker)
         super().done(code)
 
 
