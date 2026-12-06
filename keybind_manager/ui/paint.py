@@ -1,0 +1,132 @@
+"""Hand-drawn icons and key caps, shared by the table delegate and the widgets.
+
+Icons are the mockup's 24-unit line icons drawn with QPainter, so the plugin
+needs no SVG image plugin.
+"""
+from __future__ import annotations
+
+from PyQt6.QtCore import QPointF, QRectF, Qt
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPen, QPixmap
+
+from . import theme
+
+
+def paint_icon(p: QPainter, rect: QRectF, name: str, color: QColor) -> None:
+    """Draw a 24-unit icon scaled into ``rect``."""
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.translate(rect.topLeft())
+    s = min(rect.width(), rect.height()) / 24.0
+    p.scale(s, s)
+    pen = QPen(color, 2.0)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+
+    def line(*pts):
+        path = QPainterPath(QPointF(*pts[0]))
+        for pt in pts[1:]:
+            path.lineTo(QPointF(*pt))
+        p.drawPath(path)
+
+    def dot(x, y):
+        line((x, y), (x + 0.01, y))
+
+    if name == "conflict":
+        line((12, 3), (2, 21), (22, 21), (12, 3))
+        line((12, 10), (12, 15))
+        dot(12, 18)
+    elif name == "overlap":
+        line((12, 3), (21, 8), (12, 13), (3, 8), (12, 3))
+        line((3, 13), (12, 18), (21, 13))
+    elif name in ("modifier", "info", "same"):
+        p.drawEllipse(QPointF(12, 12), 9, 9)
+        if name == "info":
+            line((12, 11), (12, 16))
+            dot(12, 8)
+        elif name == "modifier":
+            line((12, 7), (12, 13))
+            dot(12, 16.5)
+        else:
+            line((8, 12), (16, 12))
+    elif name == "unpaired":
+        dashed = QPen(pen)
+        dashed.setDashPattern([1.5, 1.5])
+        p.setPen(dashed)
+        p.drawEllipse(QPointF(12, 12), 9, 9)
+        p.setPen(pen)
+        path = QPainterPath(QPointF(9.5, 9.5))
+        path.arcTo(QRectF(9.5, 7, 5, 5), 180, -250)
+        path.lineTo(QPointF(12, 13.5))
+        p.drawPath(path)
+        dot(12, 17)
+    elif name == "open":
+        line((14, 3), (21, 3), (21, 10))
+        line((10, 14), (21, 3))
+        line((19, 14), (19, 21), (3, 21), (3, 5), (10, 5))
+    elif name == "rescan":
+        path = QPainterPath()
+        path.arcMoveTo(QRectF(3, 3, 18, 18), 30)
+        path.arcTo(QRectF(3, 3, 18, 18), 30, 300)
+        p.drawPath(path)
+        line((21, 3), (21, 8), (16, 8))
+    elif name == "search":
+        p.drawEllipse(QPointF(11, 11), 7, 7)
+        line((20, 20), (16.5, 16.5))
+    p.restore()
+
+
+def make_icon(name: str, color: QColor, size: int = 16) -> QIcon:
+    pm = QPixmap(size * 2, size * 2)
+    pm.setDevicePixelRatio(2.0)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    paint_icon(p, QRectF(0, 0, size, size), name, color)
+    p.end()
+    return QIcon(pm)
+
+
+def _cap(p: QPainter | None, x: float, y: float, h: float, text: str, f: QFont, border: QColor,
+         fill: QColor, fg: QColor, pad: float, min_w: float = 0) -> float:
+    w = max(QFontMetrics(f).horizontalAdvance(text) + 2 * pad, min_w)
+    if p is None:
+        return w
+    r = QRectF(x, y, w, h)
+    p.setPen(QPen(border, 1))
+    p.setBrush(fill)
+    p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4)
+    p.setPen(fg)
+    p.setFont(f)
+    p.drawText(r, Qt.AlignmentFlag.AlignCenter, text)
+    return w
+
+
+def paint_chord(p: QPainter | None, x: float, y: float, mods: list[str], key: str, *, big: bool,
+                key_fg: QColor, key_border: QColor) -> float:
+    """Modifier chips, '+' and the key cap from (x, y); returns the end x.
+
+    With ``p`` None nothing is drawn: the call only measures.
+    """
+    px = 15 if big else 12
+    key_px = 18 if big else 12
+    h = 30 if big else 20
+    f = theme.font(theme.MONO, px)
+    kf = theme.font(theme.MONO, key_px)
+    plus = theme.font(theme.BODY, px - 1)
+    if p is not None:
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    for m in mods:
+        x += _cap(p, x, y, h, m, f, theme.color("chip_border"), theme.color("chip_bg"),
+                  theme.color("chip_fg"), 8 if big else 6) + 4
+        if p is not None:
+            p.setPen(theme.color("mute"))
+            p.setFont(plus)
+            p.drawText(QRectF(x, y, 10, h), Qt.AlignmentFlag.AlignCenter, "+")
+        x += 14
+    x += _cap(p, x, y, h, key, kf, key_border, theme.color("well"), key_fg,
+              12 if big else 7, 22)
+    if p is not None:
+        p.restore()
+    return x

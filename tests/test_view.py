@@ -1,0 +1,124 @@
+"""What the dialog shows, checked on the golden scan without Qt."""
+import os
+import unittest
+
+from keybind_manager import view
+from keybind_manager.model import Severity
+from keybind_manager.scanner import scan
+from keybind_manager.vfs import DirVfs
+
+from .helpers import FIXTURES
+
+RESULT = scan(DirVfs(os.path.join(FIXTURES, "golden")))
+BY_ACTION = {(b.mod, b.action): b for b in RESULT.binds}
+
+
+def find(mod, action):
+    return BY_ACTION[(mod, action)]
+
+
+class TestMarks(unittest.TestCase):
+    def test_overlap_marks_the_combo_not_the_bare_key(self):
+        combo = find("Open Animation Replacer", "Toggle UI")
+        bare = find("Better Control Map", "Quick Map")
+        self.assertIs(view.row_severity(combo, RESULT), Severity.OVERLAP)
+        self.assertIsNone(view.row_severity(bare, RESULT))
+
+    def test_modifier_warning_marks_the_bare_key(self):
+        sprint = find("Better Control Map", "Sprint")
+        self.assertIs(view.row_severity(sprint, RESULT), Severity.MODIFIER_WARNING)
+        self.assertEqual(view.modifier_note(sprint, RESULT),
+                         "Modifier warning: also the modifier in 2 combos")
+        combo = find("Immersive Equipment Displays", "Open UI")
+        self.assertIs(view.row_severity(combo, RESULT), Severity.CONFLICT)
+        self.assertEqual(view.modifier_note(combo, RESULT), "")
+
+    def test_conflict_outranks_overlap(self):
+        self.assertIs(view.row_severity(find("Immersive HUD", "Toggle HUD"), RESULT),
+                      Severity.CONFLICT)
+
+
+class TestFilter(unittest.TestCase):
+    def ids(self, flt):
+        return {b.id for b in RESULT.binds if flt.accepts(b, RESULT)}
+
+    def test_terms_are_anded_over_key_mod_and_action(self):
+        got = self.ids(view.Filter("shift g"))
+        self.assertEqual(got, {find("Open Animation Replacer", "Toggle UI").id})
+        self.assertEqual(self.ids(view.Filter("wheeler pad")),
+                         {find("Wheeler", "Open wheel (pad)").id})
+
+    def test_device(self):
+        got = self.ids(view.Filter(device="Mouse"))
+        self.assertEqual(len(got), 3)
+        self.assertNotIn(find("SmoothCam", "Toggle SmoothCam").id,
+                         self.ids(view.Filter(device="Keyboard")))   # unbound: All only
+
+    def test_conflicts_only_keeps_warnings_and_unpaired(self):
+        got = self.ids(view.Filter(conflicts_only=True))
+        # 9 conflict binds, the LShift + G overlap, Sprint, the unpaired RCtrl
+        self.assertEqual(len(got), 12)
+        self.assertIn(find("Dual Wield Parrying", "Parry").id, got)
+        self.assertNotIn(find("Photo Mode", "Toggle photo mode").id, got)
+
+
+class TestGroups(unittest.TestCase):
+    def test_by_key_conflicts_first_then_code_then_unpaired_and_unbound(self):
+        groups = view.group(RESULT.binds, RESULT, "Key")
+        titles = [g.title for g in groups]
+        self.assertEqual(titles[:4], ["F (Keyboard)", "G (Keyboard)", "M (Keyboard)",
+                                      "Mouse 4 (Mouse)"])
+        self.assertEqual(titles[-2:], [view.UNPAIRED_GROUP, view.UNBOUND_GROUP])
+        self.assertEqual(sum(len(g.binds) for g in groups), 19)
+        g = groups[1]
+        self.assertEqual(g.sub, "3 binds · G ×2 in Gameplay: Immersive HUD, True Directional "
+                                "Movement · LShift + G overlaps bare G in Gameplay")
+        e = next(g for g in groups if g.title == "E (Keyboard)")
+        self.assertEqual(e.sub, "2 binds · different contexts, no conflict")
+        self.assertIsNone(e.severity)
+
+    def test_by_mod_and_none(self):
+        groups = view.group(RESULT.binds, RESULT, "Mod")
+        self.assertEqual(len(groups), 12)
+        self.assertIs(groups[0].severity, Severity.CONFLICT)
+        flat = view.group(RESULT.binds, RESULT, "None")
+        self.assertEqual(len(flat), 1)
+        self.assertEqual(flat[0].title, "")
+
+    def test_sort_inside_groups(self):
+        flat = view.group(RESULT.binds, RESULT, "None", "mod", descending=True)[0].binds
+        mods = [b.mod.casefold() for b in flat]
+        self.assertEqual(mods, sorted(mods, reverse=True))
+        keyed = view.group(RESULT.binds, RESULT, "None", "key")[0].binds
+        self.assertIsNone(keyed[-1].chord)          # no-key rows sort last
+
+
+class TestDetail(unittest.TestCase):
+    def test_conflict_and_overlap_callouts(self):
+        d = view.detail(find("SSE Display Tweaks", "Toggle on-screen display"), RESULT)
+        self.assertEqual((d.modifiers, d.key), (["LAlt"], "M"))
+        self.assertEqual(d.conflicts, ["Immersive Equipment Displays · Open UI"])
+        self.assertEqual(d.overlaps, ["M · Better Control Map · Quick Map"])
+        self.assertEqual(d.notes, [])
+        self.assertIn(("Modifier", "LAlt (56)"), d.grid)
+
+    def test_layers_and_modifier_text(self):
+        d = view.detail(find("Immersive Equipment Displays", "Open UI"), RESULT)
+        self.assertEqual(len(d.layers), 1)
+        self.assertIn("Immersive Equipment Displays · Mod file", d.layers[0])
+        hud = view.detail(find("Immersive HUD", "Toggle HUD"), RESULT)
+        self.assertIn(("Modifier", "none (MCM Helper hotkeys can't store one)"), hud.grid)
+
+    def test_unpaired_and_unbound(self):
+        parry = find("Dual Wield Parrying", "Parry")
+        self.assertEqual(view.key_text(parry), "RCtrl + ?")
+        self.assertEqual(view.set_in_text(parry), "Unpaired")
+        d = view.detail(parry, RESULT)
+        self.assertEqual(d.notes[0][0], Severity.UNPAIRED)
+        unbound = find("SmoothCam", "Toggle SmoothCam")
+        self.assertEqual(view.key_text(unbound), "—")
+        self.assertEqual(view.set_in_text(unbound), "Unbound")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,290 @@
+"""What the dialog shows, computed from a ScanResult without Qt.
+
+The Qt model only paints what these functions return: which finding marks a
+row, which rows a filter keeps, how rows group and sort, and the detail
+pane's text. Keeping it here lets plain unittest cover the dialog's logic.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from .keycodes import label
+from .model import BindStatus, Finding, Keybind, ScanResult, Severity
+
+DEVICES = ("All", "Keyboard", "Mouse", "Gamepad")
+GROUPINGS = ("Key", "Mod", "None")
+COLUMNS = ("", "Key", "Mod", "Action", "Context", "Source", "Set in", "")
+SORTABLE = {1: "key", 2: "mod", 3: "action", 4: "context", 5: "source", 6: "set_in"}
+
+# Shown by "Conflicts only"; Same mod notes are left out, as the plan says.
+WARNINGS = (Severity.CONFLICT, Severity.OVERLAP, Severity.MODIFIER_WARNING, Severity.UNPAIRED)
+UNPAIRED_GROUP = "Unpaired modifiers"
+UNBOUND_GROUP = "Unbound"
+NO_MODIFIER = {
+    "MCM hotkey": "none (MCM Helper hotkeys can't store one)",
+    "controlmap.txt": "none (controlmap has no modifiers)",
+}
+
+
+def is_combo(b: Keybind) -> bool:
+    return b.chord is not None and bool(b.chord.modifiers)
+
+
+def marks(b: Keybind, result: ScanResult) -> list[Finding]:
+    """The findings that mark this row, highest first.
+
+    As in the mockup, an Overlap marks the combo, not the bare key it
+    shadows, and a Modifier warning marks the bare key, not the combos
+    that hold it.
+    """
+    out = []
+    for f in result.by_bind.get(b.id, ()):
+        if f.ignored:
+            continue
+        if f.severity is Severity.OVERLAP and not is_combo(b):
+            continue
+        if f.severity is Severity.MODIFIER_WARNING and (is_combo(b) or b.chord is None):
+            continue
+        out.append(f)
+    return sorted(out, key=lambda f: f.severity.value)
+
+
+def row_severity(b: Keybind, result: ScanResult) -> Severity | None:
+    found = marks(b, result)
+    return found[0].severity if found else None
+
+
+def key_parts(b: Keybind) -> tuple[list[str], str]:
+    """(modifier labels, key label) for the key caps."""
+    if b.chord is not None:
+        return [label(m) for m in sorted(b.chord.modifiers)], label(b.chord.code)
+    if b.unpaired_modifier is not None:
+        return [label(b.unpaired_modifier)], "?"
+    return [], "—"
+
+
+def key_text(b: Keybind) -> str:
+    mods, key = key_parts(b)
+    return " + ".join(mods + [key])
+
+
+def code_text(b: Keybind) -> str:
+    if b.chord is not None:
+        return str(b.chord.code)
+    if b.unpaired_modifier is not None:
+        return "unpaired modifier"
+    return b.status.value.casefold() if b.status is not BindStatus.UNBOUND else "unbound"
+
+
+def device(b: Keybind) -> str | None:
+    """Keyboard, Mouse or Gamepad; None for a bind with no key."""
+    if b.chord is not None:
+        return b.chord.device
+    return "Keyboard" if b.unpaired_modifier is not None else None
+
+
+def set_in_text(b: Keybind) -> str:
+    """The Set in badge: where the value was read, or why there is none."""
+    if b.unpaired_modifier is not None:
+        return "Unpaired"
+    if b.chord is None:
+        return b.status.value if b.status is not BindStatus.SAME_AS_GAME else "Game control"
+    return b.source.set_in.value
+
+
+def context_text(b: Keybind) -> str:
+    return b.context if b.context_known else f"{b.context} (assumed)"
+
+
+def modifier_note(b: Keybind, result: ScanResult) -> str:
+    """Second line under a bare key that other binds hold as a modifier."""
+    for f in marks(b, result):
+        if f.severity is Severity.MODIFIER_WARNING:
+            n = len(f.bind_ids) - 1
+            return f"Modifier warning: also the modifier in {n} combo{'s' * (n != 1)}"
+    return ""
+
+
+def search_text(b: Keybind) -> str:
+    return " ".join((key_text(b), b.mod, b.action)).casefold()
+
+
+@dataclass(frozen=True)
+class Filter:
+    text: str = ""
+    device: str = "All"
+    conflicts_only: bool = False
+
+    def accepts(self, b: Keybind, result: ScanResult) -> bool:
+        if self.device != "All" and device(b) != self.device:
+            return False
+        if self.conflicts_only and row_severity(b, result) not in WARNINGS:
+            return False
+        hay = search_text(b)
+        return all(t in hay for t in self.text.casefold().split())
+
+
+def sort_key(b: Keybind, column: str):
+    if column == "key":
+        if b.chord is None:
+            return (1, 0, 0)
+        return (0, b.chord.code, len(b.chord.modifiers))
+    if column == "mod":
+        return b.mod.casefold()
+    if column == "action":
+        return b.action.casefold()
+    if column == "context":
+        return b.context.casefold()
+    if column == "source":
+        return b.source.kind.casefold()
+    return set_in_text(b).casefold()
+
+
+@dataclass
+class Group:
+    title: str
+    sub: str
+    severity: Severity | None
+    binds: list[Keybind] = field(default_factory=list)
+
+
+def _worst(binds, result) -> Severity | None:
+    levels = [s for s in (row_severity(b, result) for b in binds) if s]
+    return min(levels, key=lambda s: s.value) if levels else None
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'s' * (n != 1)}"
+
+
+def _key_group_sub(binds: list[Keybind], result: ScanResult, title: str) -> str:
+    parts = [_plural(len(binds), "bind")]
+    ids = {b.id for b in binds}
+    seen = []
+    for b in binds:
+        for f in marks(b, result):
+            if f.summary not in seen and ids & set(f.bind_ids):
+                seen.append(f.summary)
+    parts += seen
+    if title == UNPAIRED_GROUP:
+        parts = parts[:1] + ["modifier setting with no matching key"]
+    elif not seen and len(binds) > 1 and len({b.context for b in binds}) > 1:
+        parts.append("different contexts, no conflict")
+    return " · ".join(parts)
+
+
+def group(binds: list[Keybind], result: ScanResult, by: str,
+          column: str = "key", descending: bool = False) -> list[Group]:
+    """Rows grouped for the tree, each group's rows sorted by ``column``.
+
+    Group by Key: one group per key (combos join their key's group),
+    conflicts first, then by key code; Unpaired and Unbound last.
+    Group by Mod: conflicts first, then by name. None: one untitled group.
+    """
+    rows = sorted(binds, key=lambda b: sort_key(b, column), reverse=descending)
+    if by == "None":
+        return [Group("", "", None, rows)]
+    buckets: dict[object, list[Keybind]] = {}
+    for b in rows:
+        if by == "Key":
+            k = (b.chord.code if b.chord else
+                 UNPAIRED_GROUP if b.unpaired_modifier is not None else UNBOUND_GROUP)
+        else:
+            k = b.mod
+        buckets.setdefault(k, []).append(b)
+    groups = []
+    for k, members in buckets.items():
+        if by == "Key":
+            title = k if isinstance(k, str) else f"{label(k)} ({members[0].chord.device})"
+            sub = _key_group_sub(members, result, title)
+        else:
+            title = k
+            n = sum(row_severity(b, result) is Severity.CONFLICT for b in members)
+            sub = _plural(len(members), "bind") + (f" · {n} in conflict" if n else "")
+        groups.append((k, Group(title, sub, _worst(members, result), members)))
+
+    def order(item):
+        k, g = item
+        conflict = g.severity is Severity.CONFLICT
+        if by == "Key":
+            last = 0 if not isinstance(k, str) else 1 if k == UNPAIRED_GROUP else 2
+            return (last, not conflict, k if not isinstance(k, str) else 0)
+        return (not conflict, k.casefold())
+
+    return [g for _, g in sorted(groups, key=order)]
+
+
+@dataclass(frozen=True)
+class Detail:
+    """Everything the Selected bind pane shows."""
+
+    modifiers: list[str]
+    key: str
+    action: str
+    mod: str
+    conflicts: list[str]        # "Mod · Action" of the other binds on the same chord
+    overlaps: list[str]         # "Combo · Mod · Action" of binds this one overlaps
+    notes: list[tuple[Severity, str]]   # the row's other marks: modifier warning, unpaired, same mod
+    grid: list[tuple[str, str]]
+    layers: list[str]
+    path: str
+    line: int | None
+
+
+def detail(b: Keybind, result: ScanResult) -> Detail:
+    by_id = {x.id: x for x in result.binds}
+    conflicts, overlaps = [], []
+    notes = [(f.severity, f.summary) for f in marks(b, result)
+             if f.severity not in (Severity.CONFLICT, Severity.OVERLAP)]
+    for f in result.by_bind.get(b.id, ()):
+        others = [by_id[i] for i in f.bind_ids if i != b.id and i in by_id]
+        if f.severity is Severity.CONFLICT:
+            conflicts += [f"{o.mod} · {o.action}" for o in others]
+        elif f.severity is Severity.OVERLAP:
+            mine = is_combo(b)
+            overlaps += [f"{key_text(o)} · {o.mod} · {o.action}" for o in others
+                         if is_combo(o) != mine]
+    mods, key = key_parts(b)
+    if b.chord is not None:
+        code = f"{b.chord.code} ({b.chord.device})"
+    else:
+        code = code_text(b)
+    if b.chord is not None and b.chord.modifiers:
+        modifier = " + ".join(f"{label(m)} ({m})" for m in sorted(b.chord.modifiers))
+    elif b.unpaired_modifier is not None:
+        modifier = f"{label(b.unpaired_modifier)} ({b.unpaired_modifier}), no key"
+    elif not b.can_store_modifier:
+        modifier = NO_MODIFIER.get(b.source.kind, "none (this setting can't store one)")
+    else:
+        modifier = "none"
+    src = b.source
+    grid = [
+        ("Key code", code),
+        ("Modifier", modifier),
+        ("Context", context_text(b)),
+        ("Source", f"{src.kind} · {src.vfs_path}"),
+        ("Set in", src.set_in.value if b.status is BindStatus.SET_IN_GAME
+         else f"{src.set_in.value} · {b.status.value}"),
+        ("Setting", src.setting),
+        ("Value", src.raw_value or "—"),
+    ]
+    layers = [f"{r.origin} · {r.set_in.value}"
+              + (f" · {r.raw_value}" if r.raw_value else "")
+              + (f" · line {r.line}" if r.line else "") for r in b.layers]
+    return Detail(mods, key, b.action, b.mod, conflicts, overlaps, notes, grid, layers,
+                  src.real_path, src.line)
+
+
+def footer_text(result: ScanResult) -> str:
+    """The Known limits note, plus what this scan skipped or could not read."""
+    parts = ["Binds stored in save games (plain SkyUI MCM, MCM Helper GlobalValue "
+             "keymaps) can't be read, so this list may be incomplete. Mod hotkeys are "
+             "treated as Gameplay context. Left and right Shift/Ctrl/Alt are separate keys."]
+    if result.cant_read:
+        parts.append("Can't read: " + ", ".join(c.mod for c in result.cant_read) + ".")
+    if result.skipped:
+        n = sum(result.skipped.values())
+        parts.append(f"Skipped {_plural(n, 'bind')} from library mods "
+                     f"({', '.join(sorted(result.skipped, key=str.casefold))}).")
+    return " ".join(parts)
+
