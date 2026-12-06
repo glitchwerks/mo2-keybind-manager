@@ -133,6 +133,31 @@ class TestDialog(unittest.TestCase):
         QTest.keyClick(d.tree, Qt.Key.Key_Return)
         self.assertEqual(len(opened), 1)
 
+    def test_click_then_enter_on_the_open_cell_opens_twice(self):
+        from PyQt6.QtTest import QTest
+        d = self.open()
+        opened = []
+        d._open = opened.append
+        d.show()
+        d.tree.setFocus()
+        cell = d.tree.currentIndex().siblingAtColumn(7)
+        center = d.tree.visualRect(cell).center()
+        QTest.mouseClick(d.tree.viewport(), Qt.MouseButton.LeftButton, pos=center)
+        QTest.keyClick(d.tree, Qt.Key.Key_Return)
+        self.assertEqual(len(opened), 2)
+
+    def test_real_double_click_on_the_open_cell_opens_once(self):
+        from PyQt6.QtTest import QTest
+        d = self.open()
+        opened = []
+        d._open = opened.append
+        d.show()
+        cell = d.tree.currentIndex().siblingAtColumn(7)
+        center = d.tree.visualRect(cell).center()
+        QTest.mouseClick(d.tree.viewport(), Qt.MouseButton.LeftButton, pos=center)
+        QTest.mouseDClick(d.tree.viewport(), Qt.MouseButton.LeftButton, pos=center)
+        self.assertEqual(len(opened), 1)
+
     def test_selection_survives_a_refilter(self):
         d = self.open()
         target = next(b for b in d.result.binds if b.action == "Sprint")

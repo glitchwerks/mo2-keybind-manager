@@ -9,12 +9,11 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import time
 from typing import Callable
 
-from PyQt6.QtCore import QByteArray, QModelIndex, Qt, QThread, QTimer, QUrl, pyqtSignal
+from PyQt6.QtCore import QByteArray, QEvent, QModelIndex, Qt, QThread, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices, QFont, QGuiApplication, QKeySequence, QShortcut
-from PyQt6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDialog, QFrame,
+from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QFrame,
                              QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton,
                              QSizePolicy, QStackedWidget, QTreeView, QVBoxLayout, QWidget)
 
@@ -77,7 +76,7 @@ class KeybindDialog(QDialog):
         self._by_id = {}
         self._worker: ScanWorker | None = None
         self._status = ""           # "Scanning…" or a failure: shown instead of the table
-        self._open_click = (None, 0.0)   # (bind id, time) of the last click on an open icon
+        self._key_activation = False     # set by eventFilter for Enter on the tree
         self._sort_col, self._descending = "key", False
 
         root = QVBoxLayout(self)
@@ -198,6 +197,8 @@ class KeybindDialog(QDialog):
         self.tree.clicked.connect(self._clicked)
         # activated = double-click (or single click, per platform style) and Enter.
         self.tree.activated.connect(self._activated)
+        self.tree.installEventFilter(self)
+        self.tree.viewport().installEventFilter(self)
 
         self.stack = QStackedWidget()
         self.stack.addWidget(self.tree)
@@ -369,20 +370,24 @@ class KeybindDialog(QDialog):
         self.detail.show_detail(view.detail(b, self.result), sev is Severity.CONFLICT,
                                 b.chord is not None)
 
+    def eventFilter(self, obj, event) -> bool:
+        """Note whether the tree's next activation comes from the keyboard."""
+        if event.type() == QEvent.Type.KeyPress:
+            self._key_activation = event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        elif event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick):
+            self._key_activation = False
+        return False
+
     def _clicked(self, index: QModelIndex) -> None:
         if index.column() == COL_OPEN:
-            self._open_click = (index.data(ID_ROLE), time.monotonic())
             self._open(self._bind_at(index))
 
     def _activated(self, index: QModelIndex) -> None:
-        # A double-click on the open icon already opened on its first click;
-        # Enter on that cell, or activation anywhere else, opens here.
-        bind_id, at = self._open_click
-        interval = QApplication.doubleClickInterval() / 1000
-        if (index.column() == COL_OPEN and bind_id == index.data(ID_ROLE)
-                and time.monotonic() - at <= interval):
-            return
-        self._open(self._bind_at(index))
+        # A mouse activation of the open icon already opened on click;
+        # Enter on it, or activation of any other cell, opens here.
+        if index.column() != COL_OPEN or self._key_activation:
+            self._open(self._bind_at(index))
+        self._key_activation = False
 
     # ---- actions ------------------------------------------------------------
 
