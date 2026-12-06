@@ -118,32 +118,17 @@ class TestContexts(unittest.TestCase):
         self.assertIs(view.visible(r, set()), r)
         self.assertIs(view.visible(r, {"Not in this scan"}), r)
 
-    def test_group_by_context(self):
-        groups = view.group(RESULT.binds, RESULT, "Context")
-        self.assertEqual([g.title for g in groups], ["Gameplay", "Menu Mode"])
-        self.assertEqual(groups[0].sub, "18 binds · 9 in conflict · 14 assumed "
-                                        "(mod hotkeys with no known context)")
-        self.assertIs(groups[0].severity, Severity.CONFLICT)
-        self.assertEqual(groups[1].sub, "1 bind")
-
-    def test_nest_keeps_keys_whole_inside_each_context(self):
-        r = self.result([bind(1, 18, mod="A"), bind(2, 18, mod="B"),
-                         bind(3, 18, mod="C", context="Menu Mode"), bind(4, 30)])
-        outer = view.nest(r.binds, r, "Key")
-        self.assertEqual([g.title for g in outer], ["Gameplay", "Menu Mode"])
-        self.assertEqual([(c.title, [b.id for b in c.binds]) for c in outer[0].children],
-                         [("E (Keyboard)", [1, 2]), ("A (Keyboard)", [4])])
-        self.assertIs(outer[0].children[0].severity, Severity.CONFLICT)
-        self.assertEqual([c.title for c in outer[1].children], ["E (Keyboard)"])
-        flat = view.nest(r.binds, r, "None")
-        self.assertEqual([c.title for c in flat[0].children], [""])
-
-    def test_group_by_context_puts_conflicts_then_gameplay_first(self):
-        r = self.result([bind(1, 30, context="Menu Mode"), bind(2, 31),
-                         bind(3, 40, mod="A", context="Map Menu"),
-                         bind(4, 40, mod="B", context="Map Menu")])
-        self.assertEqual([g.title for g in view.group(r.binds, r, "Context")],
-                         ["Map Menu", "Gameplay", "Menu Mode"])
+    def test_a_context_tab_shows_its_binds_and_global_ones(self):
+        enb = bind(1, 88, mod="ENB", context=GLOBAL)
+        menu = bind(2, 88, mod="Menu Mod", context="Menu Mode")
+        play = bind(3, 30, mod="Play Mod")
+        play2 = bind(4, 30, mod="Other Mod")
+        r = self.result([enb, menu, play, play2])
+        self.assertEqual([b.id for b in r.binds if view.in_tab(b, "Menu Mode")], [1, 2])
+        self.assertEqual([b.id for b in r.binds if view.in_tab(b, view.ALL_CONTEXTS)],
+                         [1, 2, 3, 4])
+        self.assertEqual(view.tab_conflicts(r, "Gameplay"), 3)    # 3 + 4, and ENB vs Menu Mode
+        self.assertEqual(view.tab_conflicts(r, "Menu Mode"), 2)
 
 
 class TestFooter(unittest.TestCase):

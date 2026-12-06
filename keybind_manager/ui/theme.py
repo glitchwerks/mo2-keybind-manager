@@ -103,9 +103,12 @@ QCheckBox#contextBox:hover {{ background: {raised}; color: {bone}; }}
 QCheckBox#contextBox::indicator:checked {{ background: {gold}; border-color: {gold}; }}
 QPushButton#contexts::menu-indicator {{ subcontrol-position: right center; right: 8px; }}
 QPushButton#contexts {{ padding-right: 24px; }}
-QPushButton#nestToggle {{ background: {panel}; color: {soft}; border: 1px solid {line_hi};
-    border-radius: 3px; padding: 0 12px; }}
-QPushButton#nestToggle:checked {{ background: {gold}; color: {ink}; border-color: {gold}; }}
+QTabBar#contextTabs {{ background: {ground}; border-top: 1px solid {line}; }}
+QTabBar#contextTabs::tab {{ background: transparent; color: {dim}; padding: 9px 16px 8px 16px;
+    border: 0; border-bottom: 2px solid transparent; }}
+QTabBar#contextTabs::tab:hover {{ color: {bone}; }}
+QTabBar#contextTabs::tab:selected {{ color: {gold_hi}; border-bottom-color: {gold}; }}
+QTabBar#contextTabs QToolButton {{ background: {panel}; border: 1px solid {line_hi}; }}
 QLabel#pill {{ padding: 5px 12px; border-radius: 3px; background: {raised}; color: {soft}; }}
 QLabel#pill[tone="conflict"] {{ background: {ember_bg}; color: {ember}; }}
 QLabel#pill[tone="overlap"] {{ background: {magicka_bg}; color: {magicka_pill}; }}

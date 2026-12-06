@@ -11,10 +11,10 @@ All notable changes to this project are documented here. This project adheres to
   count. Unticked contexts leave the table, the summary pills and the conflict check
   (a Global ENB/ReShade bind is matched only against the contexts still shown). The
   choice is kept between sessions.
-- **Group by Context ›** (a toggle before Key / Mod / None): one section per context,
-  conflicts first, then Gameplay, then by name, with Key, Mod or None groups nested
-  inside each. A key is never split across contexts, so each context shows its own
-  conflicts. The Gameplay header counts the mod hotkeys whose context is assumed.
+- **Context tabs** above the table: All, then one tab per shown context with its bind
+  count. A context tab lists only that context's binds (plus Global ones, active
+  everywhere), so Key groups never mix contexts; a tab with conflicts carries the
+  warning icon. The last tab is kept between sessions.
 - The footer names at most 5 mods it can't read, then "and N more"; hover for the
   full list with reasons. A long list no longer squeezes the table and detail pane.
 - **Context rules** (`rules/contexts.json`): a mod's settings can be given the context

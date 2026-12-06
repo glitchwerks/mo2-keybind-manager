@@ -15,7 +15,8 @@ from PyQt6.QtCore import QByteArray, QEvent, QModelIndex, Qt, QThread, QTimer, Q
 from PyQt6.QtGui import QDesktopServices, QFont, QGuiApplication, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QFrame,
                              QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox,
-                             QPushButton, QSizePolicy, QStackedWidget, QTreeView, QVBoxLayout,
+                             QPushButton, QSizePolicy, QStackedWidget, QTabBar, QTreeView,
+                             QVBoxLayout,
                              QWidget, QWidgetAction)
 
 from .. import opener, view
@@ -82,6 +83,7 @@ class KeybindDialog(QDialog):
         self._by_id = {}
         self._worker: ScanWorker | None = None
         self._status = ""           # "Scanning…" or a failure: shown instead of the table
+        self._tab = view.ALL_CONTEXTS     # the context tab shown
         self._key_activation = False     # set by eventFilter for Enter on the tree
         self._sort_col, self._descending = "key", False
 
@@ -165,13 +167,6 @@ class KeybindDialog(QDialog):
         group_label = QLabel("Group by")
         group_label.setObjectName("muted")
         controls.addWidget(group_label)
-        self.by_context = QPushButton("Context ›")
-        self.by_context.setObjectName("nestToggle")
-        self.by_context.setCheckable(True)
-        self.by_context.setToolTip("Group by context first, then by the choice on the right. "
-                                   "Keys are never split: each context lists its own.")
-        self.by_context.toggled.connect(lambda _: self._refresh())
-        controls.addWidget(self.by_context)
         self.grouping = SegmentedControl(view.GROUPINGS, "Key")
         self.grouping.changed.connect(lambda _: self._refresh())
         controls.addWidget(self.grouping)
@@ -221,14 +216,26 @@ class KeybindDialog(QDialog):
         self.tree.installEventFilter(self)
         self.tree.viewport().installEventFilter(self)
 
+        left = QWidget()
+        left_lay = QVBoxLayout(left)
+        left_lay.setContentsMargins(0, 0, 0, 0)
+        left_lay.setSpacing(0)
+        self.tabs = QTabBar()
+        self.tabs.setObjectName("contextTabs")
+        self.tabs.setExpanding(False)
+        self.tabs.setUsesScrollButtons(True)
+        self.tabs.setDrawBase(False)
+        self.tabs.currentChanged.connect(self._tab_changed)
+        left_lay.addWidget(self.tabs)
         self.stack = QStackedWidget()
+        left_lay.addWidget(self.stack, 1)
         self.stack.addWidget(self.tree)
         self.message = QLabel()
         self.message.setObjectName("empty")
         self.message.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.message.setWordWrap(True)
         self.stack.addWidget(self.message)
-        lay.addWidget(self.stack, 1)
+        lay.addWidget(left, 1)
 
         self.detail = DetailPane()
         self.detail.open_requested.connect(lambda: self._open(self._current()))
@@ -323,6 +330,39 @@ class KeybindDialog(QDialog):
             box.blockSignals(False)
         self._apply_contexts()
 
+    def current_tab(self) -> str:
+        return self._tab
+
+    def _fill_tabs(self) -> None:
+        """All, then one tab per shown context; a tab with conflicts gets the warning icon."""
+        names = [view.ALL_CONTEXTS] + [c for c, _ in view.contexts(self.result)]
+        if self._tab not in names:
+            self._tab = view.ALL_CONTEXTS
+        counts = dict(view.contexts(self.result))
+        icon = make_icon("conflict", theme.color("ember"), 14)
+        self.tabs.blockSignals(True)
+        while self.tabs.count():
+            self.tabs.removeTab(0)
+        for name in names:
+            n = len(self.result.binds) if name == view.ALL_CONTEXTS else counts[name]
+            i = self.tabs.addTab(f"{name}  {n}")
+            self.tabs.setTabData(i, name)
+            hits = view.tab_conflicts(self.result, name)
+            if hits:
+                self.tabs.setTabIcon(i, icon)
+                self.tabs.setTabToolTip(i, f"{hits} binds in conflict")
+        self.tabs.setCurrentIndex(names.index(self._tab))
+        self.tabs.blockSignals(False)
+
+    def _tab_changed(self, index: int) -> None:
+        self._tab = self.tabs.tabData(index) or view.ALL_CONTEXTS
+        self._refresh()
+
+    def select_tab(self, name: str) -> None:
+        for i in range(self.tabs.count()):
+            if self.tabs.tabData(i) == name:
+                self.tabs.setCurrentIndex(i)
+
     def _apply_contexts(self) -> None:
         if self._full is None:
             return
@@ -332,6 +372,7 @@ class KeybindDialog(QDialog):
         result = view.visible(self._full, self._hidden)
         self.result = result
         self._by_id = {b.id: b for b in result.binds}
+        self._fill_tabs()
         s = summary(result)
         self.pills["binds"].setText(f"{s.binds} binds")
         self.pills["conflicts"].setText(f"{s.conflicts} conflicts · {s.conflict_binds} binds")
@@ -372,14 +413,13 @@ class KeybindDialog(QDialog):
         keep = self._current()
         flt = self.current_filter()
         binds = [b for b in self.result.binds if flt.accepts(b, self.result)]
-        arrange = view.nest if self.by_context.isChecked() else view.group
-        groups = arrange(binds, self.result, self.grouping.value(), self._sort_col,
-                         self._descending)
+        tab = self.current_tab()
+        binds = [b for b in binds if view.in_tab(b, tab)]
+        groups = view.group(binds, self.result, self.grouping.value(), self._sort_col,
+                            self._descending)
         self.model.rebuild(groups, self.result)
-        for head in self.model.heads:
-            parent = head.parent()
-            self.tree.setFirstColumnSpanned(head.row(), parent.index() if parent else QModelIndex(),
-                                            True)
+        for row in self.model.groups:
+            self.tree.setFirstColumnSpanned(row, QModelIndex(), True)
         self.tree.expandAll()
         if self._status:
             pass                         # a scan is running or failed: keep saying so
@@ -510,10 +550,8 @@ class KeybindDialog(QDialog):
         geometry = self._store.get("geometry", "")
         if geometry:
             self.restoreGeometry(QByteArray.fromHex(geometry.encode("ascii")))
-        group_by = self._store.get("group_by", "Key")
-        self.grouping.set_value("Key" if group_by == "Context" else group_by)
-        self.by_context.setChecked(group_by == "Context"
-                                   or str(self._store.get("by_context", "")) in ("1", "true", "True"))
+        self.grouping.set_value(self._store.get("group_by", "Key"))
+        self._tab = str(self._store.get("context_tab", view.ALL_CONTEXTS) or view.ALL_CONTEXTS)
         self.device.set_value(self._store.get("device", "All"))
         self._hidden = {c for c in str(self._store.get("hidden_contexts", "") or "").split("\n")
                         if c}
@@ -521,7 +559,7 @@ class KeybindDialog(QDialog):
     def _save(self) -> None:
         self._store.set("geometry", bytes(self.saveGeometry().toHex()).decode("ascii"))
         self._store.set("group_by", self.grouping.value())
-        self._store.set("by_context", "1" if self.by_context.isChecked() else "0")
+        self._store.set("context_tab", self.current_tab())
         self._store.set("device", self.device.value())
         self._store.set("hidden_contexts", "\n".join(sorted(self._hidden)))
 

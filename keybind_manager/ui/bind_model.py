@@ -18,8 +18,6 @@ from .paint import paint_chord, paint_icon
 
 KIND_ROLE = Qt.ItemDataRole.UserRole + 1     # "group" or "bind"
 ID_ROLE = Qt.ItemDataRole.UserRole + 2       # bind id on every cell of a bind row
-GROUP_ROLE = Qt.ItemDataRole.UserRole + 3    # the view.Group on a header's first cell
-DEPTH_ROLE = Qt.ItemDataRole.UserRole + 4    # 0 = top-level header, 1 = nested
 
 COL_SEVERITY, COL_KEY, COL_MOD, COL_ACTION, COL_CONTEXT, COL_SOURCE, COL_SET_IN, COL_OPEN = \
     range(8)
@@ -49,7 +47,7 @@ class BindModel(QStandardItemModel):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.rows: dict[int, RowView] = {}
-        self.heads: list[QStandardItem] = []        # every header's first cell
+        self.groups: dict[int, view.Group] = {}     # top-level row -> group
         self.setHorizontalHeaderLabels(list(view.COLUMNS))
 
     def set_sort(self, column: int, descending: bool) -> None:
@@ -62,29 +60,23 @@ class BindModel(QStandardItemModel):
         self.beginResetModel()
         self.blockSignals(True)
         self.removeRows(0, self.rowCount())
-        self.rows, self.heads = {}, []
+        self.rows, self.groups = {}, {}
+        root = self.invisibleRootItem()
         for g in groups:
-            self._add(self.invisibleRootItem(), g, 0, result)
-        self.blockSignals(False)
-        self.endResetModel()
-
-    def _add(self, parent: QStandardItem, g: view.Group, depth: int, result: ScanResult):
-        if g.title:
-            head = QStandardItem(g.title)
-            head.setData("group", KIND_ROLE)
-            head.setData(g, GROUP_ROLE)
-            head.setData(depth, DEPTH_ROLE)
-            head.setEditable(False)
-            head.setToolTip(g.sub)
-            self.heads.append(head)
-            parent.appendRow([head] + [self._blank() for _ in view.COLUMNS[1:]])
-            parent, depth = head, depth + 1
-        for child in g.children:
-            self._add(parent, child, depth, result)
-        if not g.children:
+            parent = root
+            if g.title:
+                head = QStandardItem(g.title)
+                head.setData("group", KIND_ROLE)
+                head.setEditable(False)
+                head.setToolTip(g.sub)
+                self.groups[root.rowCount()] = g
+                root.appendRow([head] + [self._blank() for _ in view.COLUMNS[1:]])
+                parent = head
             for b in g.binds:
                 self.rows[b.id] = row_view(b, result)
                 parent.appendRow(self._bind_row(b, self.rows[b.id]))
+        self.blockSignals(False)
+        self.endResetModel()
 
     @staticmethod
     def _blank() -> QStandardItem:
@@ -133,9 +125,8 @@ class BindDelegate(QStyledItemDelegate):
     def paint(self, p, option: QStyleOptionViewItem, index: QModelIndex):
         model = index.model()
         if index.data(KIND_ROLE) == "group":
-            if index.column() == 0:
-                self._paint_group(p, option, index.data(GROUP_ROLE),
-                                  index.data(DEPTH_ROLE) or 0)
+            if index.column() == 0 and not index.parent().isValid():
+                self._paint_group(p, option, model.groups.get(index.row()))
             return
         rv = model.rows.get(index.data(ID_ROLE))
         if rv is None:
@@ -203,27 +194,21 @@ class BindDelegate(QStyledItemDelegate):
             p.drawText(text_rect, Qt.AlignmentFlag.AlignVCenter, text)
         p.restore()
 
-    def _paint_group(self, p, option, g: view.Group | None, depth: int = 0):
-        """A header band; a context header over nested groups gets a gold rule
-        on its left, a nested header is indented."""
+    def _paint_group(self, p, option, g: view.Group | None):
         if g is None:
             return
         _, bg, fg, _ = theme.SEVERITY.get(g.severity, (None, "head", "soft", None))
         r = QRectF(option.rect)
-        outer = bool(g.children)
         p.save()
         p.fillRect(r, theme.color(bg))
         p.setPen(theme.color("line"))
         p.drawLine(r.bottomLeft(), r.bottomRight())
-        if outer:
-            p.fillRect(QRectF(r.left(), r.top(), 4, r.height()), theme.color("gold"))
-        x = r.left() + 16 + 22 * depth
+        x = r.left() + 16
         if g.severity is Severity.CONFLICT:
             paint_icon(p, QRectF(x, r.top() + (r.height() - 15) / 2, 15, 15), "conflict",
                        theme.color("ember"))
             x += 25
-        title_font = theme.font(theme.HEADING, 16 if outer else 14 - depth, QFont.Weight.Bold,
-                                spacing=6)
+        title_font = theme.font(theme.HEADING, 14, QFont.Weight.Bold, spacing=6)
         p.setFont(title_font)
         p.setPen(theme.color(fg))
         tw = QFontMetrics(title_font).horizontalAdvance(g.title)

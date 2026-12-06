@@ -127,30 +127,23 @@ class TestDialog(unittest.TestCase):
         self.assertTrue(again.context_boxes["Gameplay"].isChecked())
         self.assertEqual(again.pills["binds"].text(), "19 binds")
 
-    def test_context_nests_key_groups(self):
+    def test_context_tabs_filter_to_one_context(self):
         store = MemoryStore()
         d = self.open(store)
-        d.by_context.setChecked(True)
-        rows = self.rows(d, depth=True)
-        heads = [(lvl, t) for lvl, k, t in rows if k == "group"]
-        self.assertEqual(heads[0], (0, "Gameplay"))
-        self.assertEqual(heads[1], (1, "F (Keyboard)"))
-        self.assertIn((0, "Menu Mode"), heads)
-        self.assertIn((1, "E (Keyboard)"), heads)      # E is in both contexts, listed in each
-        self.assertEqual(sum(k == "bind" for _, k, _ in rows), 19)
-        gameplay = d.model.index(0, 0)
-        self.assertTrue(d.tree.isFirstColumnSpanned(0, gameplay))   # nested header spans too
-        d.grouping.buttons["None"].click()
-        heads = [(lvl, t) for lvl, k, t in self.rows(d, depth=True) if k == "group"]
-        self.assertEqual(heads, [(0, "Gameplay"), (0, "Menu Mode")])
+        tabs = [d.tabs.tabText(i) for i in range(d.tabs.count())]
+        self.assertEqual(tabs, ["All  19", "Gameplay  18", "Menu Mode  1"])
+        self.assertFalse(d.tabs.tabIcon(0).isNull())        # All has conflicts
+        self.assertTrue(d.tabs.tabIcon(2).isNull())         # Menu Mode has none
+        d.select_tab("Menu Mode")
+        self.assertEqual([t for k, t in self.rows(d) if k == "bind"], ["Better Control Map"])
+        self.assertEqual(d.pills["binds"].text(), "19 binds")   # pills count every context
         d.accept()
-        self.assertEqual((store.data["by_context"], store.data["group_by"]), ("1", "None"))
-        self.assertTrue(self.open(store).by_context.isChecked())
-
-    def test_old_context_grouping_choice_becomes_the_toggle(self):
-        d = self.open(MemoryStore({"group_by": "Context"}))
-        self.assertTrue(d.by_context.isChecked())
-        self.assertEqual(d.grouping.value(), "Key")
+        self.assertEqual(store.data["context_tab"], "Menu Mode")
+        again = self.open(store)
+        self.assertEqual(again.current_tab(), "Menu Mode")
+        again.context_boxes["Menu Mode"].setChecked(False)     # hiding it drops its tab
+        self.assertEqual(again.current_tab(), "All")
+        self.assertEqual(again.tabs.count(), 2)
 
     def test_selection_fills_the_detail_pane(self):
         d = self.open()

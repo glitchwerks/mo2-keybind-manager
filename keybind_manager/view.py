@@ -29,11 +29,25 @@ NO_MODIFIER = {
 }
 
 
+ALL_CONTEXTS = "All"
+
+
 def contexts(result: ScanResult) -> list[tuple[str, int]]:
-    """(context, bind count) for the context filter: Gameplay, Global, then by name."""
+    """(context, bind count) for the menu and tabs: Gameplay, Global, then by name."""
     counts = Counter(b.context for b in result.binds)
     return sorted(counts.items(), key=lambda kv: (kv[0] != GAMEPLAY, kv[0] != GLOBAL,
                                                   kv[0].casefold()))
+
+
+def in_tab(b: Keybind, tab: str) -> bool:
+    """A context tab shows its own binds and the Global ones, active everywhere."""
+    return tab == ALL_CONTEXTS or b.context in (tab, GLOBAL)
+
+
+def tab_conflicts(result: ScanResult, tab: str) -> int:
+    """Binds in Conflict on this tab, for the tab's warning icon."""
+    return sum(in_tab(b, tab) and row_severity(b, result) is Severity.CONFLICT
+               for b in result.binds)
 
 
 def visible(result: ScanResult, hidden) -> ScanResult:
@@ -171,7 +185,6 @@ class Group:
     sub: str
     severity: Severity | None
     binds: list[Keybind] = field(default_factory=list)
-    children: list["Group"] = field(default_factory=list)   # set only by nest()
 
 
 def _worst(binds, result) -> Severity | None:
@@ -205,7 +218,6 @@ def group(binds: list[Keybind], result: ScanResult, by: str,
 
     Group by Key: one group per key (combos join their key's group),
     conflicts first, then by key code; Unpaired and Unbound last.
-    Group by Context: conflicts first, then Gameplay, then by name.
     Group by Mod: conflicts first, then by name. None: one untitled group.
     """
     rows = sorted(binds, key=lambda b: sort_key(b, column), reverse=descending)
@@ -216,8 +228,6 @@ def group(binds: list[Keybind], result: ScanResult, by: str,
         if by == "Key":
             k = (b.chord.code if b.chord else
                  UNPAIRED_GROUP if b.unpaired_modifier is not None else UNBOUND_GROUP)
-        elif by == "Context":
-            k = b.context
         else:
             k = b.mod
         buckets.setdefault(k, []).append(b)
@@ -230,9 +240,6 @@ def group(binds: list[Keybind], result: ScanResult, by: str,
             title = k
             n = sum(row_severity(b, result) is Severity.CONFLICT for b in members)
             sub = _plural(len(members), "bind") + (f" · {n} in conflict" if n else "")
-            assumed = sum(not b.context_known for b in members)
-            if by == "Context" and assumed:
-                sub += f" · {assumed} assumed (mod hotkeys with no known context)"
         groups.append((k, Group(title, sub, _worst(members, result), members)))
 
     def order(item):
@@ -241,24 +248,9 @@ def group(binds: list[Keybind], result: ScanResult, by: str,
         if by == "Key":
             last = 0 if not isinstance(k, str) else 1 if k == UNPAIRED_GROUP else 2
             return (last, not conflict, k if not isinstance(k, str) else 0)
-        if by == "Context":
-            return (not conflict, k != GAMEPLAY, k.casefold())
         return (not conflict, k.casefold())
 
     return [g for _, g in sorted(groups, key=order)]
-
-
-def nest(binds: list[Keybind], result: ScanResult, by: str, column: str = "key",
-         descending: bool = False) -> list[Group]:
-    """One group per context, each holding ``group(by)`` of its binds.
-
-    Conflicts exist only inside one context, so keys never split across
-    contexts: each context lists its own key groups.
-    """
-    outer = group(binds, result, "Context", column, descending)
-    for g in outer:
-        g.children = group(g.binds, result, by, column, descending)
-    return outer
 
 
 @dataclass(frozen=True)
