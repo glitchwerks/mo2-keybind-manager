@@ -222,7 +222,8 @@ class Detail:
     key: str
     action: str
     mod: str
-    conflicts: list[str]        # "Mod · Action" of the other binds on the same chord
+    conflicts: list[str]        # "Mod · Action" of the other binds on the same chord,
+                                # "Mod ×3 · A, B, C" when one mod has several
     overlaps: list[str]         # "Combo · Mod · Action" of binds this one overlaps
     notes: list[tuple[Severity, str]]   # the row's other marks: modifier warning, unpaired, same mod
     grid: list[tuple[str, str]]
@@ -231,15 +232,27 @@ class Detail:
     line: int | None
 
 
+def fold_by_mod(binds: list[Keybind]) -> list[str]:
+    """One line per mod, in first-seen order: "Mod · Action" or "Mod ×n · A, B"."""
+    by_mod: dict[str, list[str]] = {}
+    seen = set()
+    for o in binds:
+        if o.id not in seen:
+            seen.add(o.id)
+            by_mod.setdefault(o.mod, []).append(o.action)
+    return [f"{mod} · {acts[0]}" if len(acts) == 1 else f"{mod} ×{len(acts)} · {', '.join(acts)}"
+            for mod, acts in by_mod.items()]
+
+
 def detail(b: Keybind, result: ScanResult) -> Detail:
     by_id = {x.id: x for x in result.binds}
-    conflicts, overlaps = [], []
+    conflicting, overlaps = [], []
     notes = [(f.severity, f.summary) for f in marks(b, result)
              if f.severity not in (Severity.CONFLICT, Severity.OVERLAP)]
     for f in result.by_bind.get(b.id, ()):
         others = [by_id[i] for i in f.bind_ids if i != b.id and i in by_id]
         if f.severity is Severity.CONFLICT:
-            conflicts += [f"{o.mod} · {o.action}" for o in others]
+            conflicting += others
         elif f.severity is Severity.OVERLAP:
             mine = is_combo(b)
             overlaps += [f"{key_text(o)} · {o.mod} · {o.action}" for o in others
@@ -271,7 +284,7 @@ def detail(b: Keybind, result: ScanResult) -> Detail:
     layers = [f"{r.origin} · {r.set_in.value}"
               + (f" · {r.raw_value}" if r.raw_value else "")
               + (f" · line {r.line}" if r.line else "") for r in b.layers]
-    return Detail(mods, key, b.action, b.mod, conflicts, overlaps, notes, grid, layers,
+    return Detail(mods, key, b.action, b.mod, fold_by_mod(conflicting), overlaps, notes, grid, layers,
                   src.real_path, src.line)
 
 

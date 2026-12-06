@@ -1,8 +1,9 @@
 """Package the Keybind Manager MO2 plugin.
 
 Builds dist/keybind-manager-<version>.zip containing the keybind_manager/
-folder, ready to unzip into MO2's plugins/. Tests and fixtures live outside
-the package, so only caches need excluding.
+folder, ready to unzip into MO2's plugins/, with the GPL text as
+keybind_manager/LICENSE. Tests and fixtures live outside the package, so only
+caches need excluding.
 """
 import os
 import re
@@ -36,6 +37,7 @@ def build_zip(dist_dir=DEFAULT_DIST_DIR):
                 full = os.path.join(root, fn)
                 rel = os.path.relpath(full, REPO_ROOT)
                 zf.write(full, rel.replace(os.sep, "/"))
+        zf.write(os.path.join(REPO_ROOT, "LICENSE"), "keybind_manager/LICENSE")
     return zip_path
 
 

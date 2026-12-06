@@ -1,5 +1,5 @@
 {
-  "_comment": "SKSE plugin config files and the keys in them. One entry per plugin. 'files' are VFS paths; a later file overrides an earlier one per setting. A setting is 'Section:Key' for INI/TOML (':Key' when the key has no section) or a dotted path for JSON. 'codes': dik (default; DirectX scan codes, mouse 256-265 and gamepad 266-281 as Papyrus uses them), vk (Windows virtual keys), name (F10, LB, Insert) or vk_or_name. 'combo': the value holds a whole chord such as 0x2A+0x2F or [56, 50]. A modifier is a second setting ('modifier', same codes, or 'modifier_values' to map its values), or on/off settings ('modifier_flags': setting -> key code). Values at or above 'unbound_at_or_above' mean no key. 'enabled_by' names an on/off setting without which the plugin registers no key; 'default_key' is the key the plugin uses when the value is no key or not a valid key; 'modifier_default' is the modifier value the plugin assumes when the modifier setting is absent. 'same_as' maps a value to the game control whose key the plugin then reuses (listed, never a conflict). 'device': gamepad reads names such as A or Start as gamepad buttons. 'context' marks where the key works when known (default: Gameplay, assumed). Every rule was written from a real config file and has a fixture test.",
+  "_comment": "SKSE plugin config files and the keys in them. One entry per plugin. 'files' are VFS paths; a later file overrides an earlier one per setting. A setting is 'Section:Key' for INI/TOML (':Key' when the key has no section) or a dotted path for JSON. 'codes': dik (default; DirectX scan codes, mouse 256-265 and gamepad 266-281 as Papyrus uses them), vk (Windows virtual keys), name (F10, LB, Insert) or vk_or_name. 'combo': the value holds a whole chord such as 0x2A+0x2F or [56, 50]. A modifier is a second setting ('modifier', same codes, or 'modifier_values' to map its values), or on/off settings ('modifier_flags': setting -> key code). Values at or above 'unbound_at_or_above' mean no key. 'enabled_by' names an on/off setting without which the plugin registers no key, 'disabled_by' one that turns the key off; 'default_key' is the key the plugin uses when the value is no key or not a valid key; 'modifier_default' is the modifier value the plugin assumes when the modifier setting is absent. 'same_as' maps a value to the game control whose key the plugin then reuses (listed, never a conflict). 'device': gamepad reads names such as A or Start as gamepad buttons. 'context' marks where the key works when known (default: Gameplay, assumed). Every rule was written from a real config file and has a fixture test.",
   "plugins": [
     {
       "name": "SSE Display Tweaks",
@@ -115,6 +115,23 @@
       "files": ["SKSE/Plugins/SleepInBedSKSE.ini"],
       "binds": [
         {"action": "Open sleep menu in bed", "key": "Input:iSleepKey", "same_as": {"-1": "Wait"}}
+      ]
+    },
+    {
+      "name": "Extended Hotkey System",
+      "files": ["SKSE/Plugins/ExtendedHotkeySystem.ini"],
+      "binds": [
+        {"action": "Hold to assign a hotkey", "key": "GENERAL:iModifierKey",
+         "context": "Favorites menu"}
+      ]
+    },
+    {
+      "name": "Sky Parkour",
+      "files": ["SKSE/Plugins/SkyParkourNG.ini"],
+      "binds": [
+        {"action": "Parkour", "key": "MCM:iPresetKeyIndex", "enabled_by": "MCM:bUsePresetKey",
+         "same_as": {"0": "Jump", "1": "Sprint", "2": "Activate"}},
+        {"action": "Parkour", "key": "MCM:iCustomKeybind", "disabled_by": "MCM:bUsePresetKey"}
       ]
     },
     {

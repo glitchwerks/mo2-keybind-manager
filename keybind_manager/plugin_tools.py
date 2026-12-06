@@ -4,7 +4,7 @@ from typing import List, Optional
 import mobase
 from PyQt6.QtGui import QIcon
 
-VERSION = mobase.VersionInfo(0, 1, 0)
+VERSION = mobase.VersionInfo(1, 0, 0)
 
 
 class KeybindManagerTool(mobase.IPluginTool):
@@ -30,7 +30,11 @@ class KeybindManagerTool(mobase.IPluginTool):
         return VERSION
 
     def settings(self) -> List[mobase.PluginSetting]:
-        return []
+        return [mobase.PluginSetting(
+            "editor_command",
+            "Command that opens a bind's file at its line, e.g. "
+            'notepad++.exe -n{line} "{path}". Empty: VS Code, else the default app.',
+            "")]
 
     def displayName(self) -> str:
         return "Keybind Manager"
@@ -52,7 +56,9 @@ class KeybindManagerTool(mobase.IPluginTool):
 
         organizer = self._organizer
         dialog = KeybindDialog(lambda: OrganizerVfs(organizer), organizer.profileName(),
-                               _PersistentStore(organizer, self.name()), self._parent_widget)
+                               _PersistentStore(organizer, self.name()), self._parent_widget,
+                               editor_command=str(organizer.pluginSetting(
+                                   self.name(), "editor_command") or ""))
         dialog.exec()
 
 

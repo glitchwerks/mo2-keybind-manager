@@ -64,6 +64,14 @@ CASES = [
     ("Sleep in Bed", "SleepInBedSKSE.ini",
      "[Input]\n; -1 = the game's Wait binding.\niSleepKey=-1\n",
      {"Open sleep menu in bed (uses Wait)": BindStatus.SAME_AS_GAME}),
+    ("Extended Hotkey System", "ExtendedHotkeySystem.ini",
+     "\ufeff[GENERAL]\n\n# Default value is 29, which is the left control key.\niModifierKey = 29\n\n\n"
+     "[WHITELIST]\nbEnableWhitelist = false\nsWhitelist = 2,3,4,5,6,7,8,9,10,11\n",
+     {"Hold to assign a hotkey": "LCtrl"}),
+    ("Sky Parkour", "SkyParkourNG.ini",
+     "\ufeff[ESP]\nsEspName = SkyParkour.esp\n\n\n[MCM]\nbEnableMod = true\nbUsePresetKey = true\n"
+     "iPresetKeyIndex = 0\niCustomKeybind = 0\nfInputDelay = 0.0\n",
+     {"Parkour (uses Jump)": BindStatus.SAME_AS_GAME}),
     ("SmoothCam", "SmoothCam.json",
      json.dumps({"applyZOffsetKey": -1, "modToggleKey": 184,
                  "nextPresetKey": -1, "shoulderSwapKey": 47,
@@ -129,6 +137,15 @@ class TestBehaviour(unittest.TestCase):
         r, _ = self.parse({f"mods/C/{P}/po3_ConsolePlusPlus.ini":
                            "[CopyPaste]\niPrimaryKey = 29\niSecondaryKey = 47\n"})
         self.assertEqual((r.binds[0].context, r.binds[0].context_known), ("Console", True))
+
+    def test_disabled_by_switches_to_the_custom_key(self):
+        r, _ = self.parse({f"mods/SP/{P}/SkyParkourNG.ini":
+                           "[MCM]\nbUsePresetKey = false\niPresetKeyIndex = 1\niCustomKeybind = 46\n"})
+        self.assertEqual([(b.action, outcome(b)) for b in r.binds], [("Parkour", "C")])
+        r, _ = self.parse({f"mods/SP/{P}/SkyParkourNG.ini":
+                           "[MCM]\nbUsePresetKey = true\niPresetKeyIndex = 2\niCustomKeybind = 46\n"})
+        self.assertEqual([(b.action, outcome(b)) for b in r.binds],
+                         [("Parkour (uses Activate)", BindStatus.SAME_AS_GAME)])
 
     def test_modifier_without_key_is_unpaired(self):
         r, _ = self.parse({f"mods/DWP/{P}/DualWieldParryingSKSE.ini":
