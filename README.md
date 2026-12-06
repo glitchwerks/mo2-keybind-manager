@@ -71,8 +71,9 @@ Unzip the release into MO2's `plugins/` folder, restart MO2, then:
 1. Tools > Keybind Manager opens the dialog and the scan finishes within a second or two.
 2. The pills and rows match what the profile's mods bind; a key set in an MCM shows
    Set in = Overwrite.
-3. A mod overridden by a patch is still listed under the original mod, with the
-   patch under Overridden copies.
+3. A file overridden by a patch is still listed under the original mod; the path
+   is the patch's copy (the value the game uses) and the original copy is under
+   Overridden copies.
 4. Open source file, Show in folder and Copy path act on the real file, not a VFS path.
 5. Closing and reopening keeps the window size and Group by choice.
 6. MO2's own windows keep their theme after the dialog closes.

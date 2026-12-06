@@ -2,6 +2,7 @@
 import os
 import time
 import unittest
+import unittest.mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
@@ -15,6 +16,7 @@ except ImportError:          # no PyQt6, or no Qt platform libraries
         raise
     QApplication = None
 
+from keybind_manager.scanner import scan
 from keybind_manager.vfs import DirVfs
 
 from .helpers import FIXTURES
@@ -42,7 +44,7 @@ class TestDialog(unittest.TestCase):
     def open(self, store=None):
         dialog = KeybindDialog(lambda: DirVfs(GOLDEN), "Test profile", store or MemoryStore())
         self.addCleanup(dialog.deleteLater)
-        self.addCleanup(dialog.reject)           # waits for a running worker
+        self.addCleanup(dialog.reject)
         deadline = time.monotonic() + 10
         while dialog.result is None and time.monotonic() < deadline:
             self.app.processEvents()             # the first scan starts from the event loop
@@ -57,7 +59,8 @@ class TestDialog(unittest.TestCase):
         model = dialog.model
         for r in range(model.rowCount()):
             idx = model.index(r, 0)
-            out.append((idx.data(KIND_ROLE), idx.data()))
+            kind = idx.data(KIND_ROLE)
+            out.append((kind, idx.data() if kind == "group" else model.index(r, 2).data()))
             for c in range(model.rowCount(idx)):
                 child = model.index(c, 2, idx)
                 out.append((child.data(KIND_ROLE), child.data()))
@@ -131,6 +134,7 @@ class TestDialog(unittest.TestCase):
         d.grouping.buttons["None"].click()
         d._sort_clicked(2)
         mods = [t for _, t in self.rows(d)]
+        self.assertGreater(len(set(mods)), 1)
         self.assertEqual(mods, sorted(mods, key=str.casefold))
         d._sort_clicked(2)
         mods = [t for _, t in self.rows(d)]
@@ -147,6 +151,44 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(self.app.styleSheet(), "")
         again = self.open(store)
         self.assertEqual(again.grouping.value(), "Mod")
+
+    def test_closing_mid_scan_does_not_block(self):
+        from threading import Event
+
+        from keybind_manager.ui import dialog as dialog_module
+        release = Event()
+
+        class SlowParser:
+            name = "Slow"
+
+            def parse(self, vfs):
+                from keybind_manager.model import ParseResult
+                release.wait(5)
+                return ParseResult()
+
+        d = self.open()
+        def slow_scan(snap):
+            return scan(snap, parsers=[SlowParser()])
+
+        with unittest.mock.patch.object(dialog_module, "scan", slow_scan):
+            d.rescan()
+            worker = d._worker
+            self.assertTrue(worker.isRunning())
+            started = time.monotonic()
+            d.reject()
+            self.assertLess(time.monotonic() - started, 1)
+            self.assertIn(worker, dialog_module._ORPHANS)
+            release.set()
+            worker.wait()
+            self.app.processEvents()
+        self.assertNotIn(worker, dialog_module._ORPHANS)
+
+    def test_refilter_keeps_the_scan_status(self):
+        d = self.open()
+        d._show_message("The scan failed: boom")
+        d.conflicts_only.setChecked(True)
+        self.assertIs(d.stack.currentWidget(), d.message)
+        self.assertEqual(d.message.text(), "The scan failed: boom")
 
     def test_scan_failure_is_shown_not_raised(self):
         def broken():

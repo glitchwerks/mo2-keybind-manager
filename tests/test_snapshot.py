@@ -40,9 +40,14 @@ class TestSnapshot(unittest.TestCase):
     def test_scan_never_calls_the_organizer_after_capture(self):
         vfs = CountingVfs(DirVfs(os.path.join(FIXTURES, "golden")))
         snap = capture(vfs)
-        vfs.closed = True
-        self.assertGreater(vfs.calls, 0)
-        self.assertEqual(len(scan(snap).binds), 19)
+        vfs.closed = True                # any later call raises, and scan() turns that
+        calls = vfs.calls                # into a "failed" warning
+        result = scan(snap)
+        self.assertGreater(calls, 0)
+        self.assertEqual(vfs.calls, calls)
+        self.assertEqual(result.warnings, [])
+        self.assertEqual(len(result.binds), 19)
+        self.assertFalse(any(isinstance(v, CountingVfs) for v in vars(snap).values()))
 
     def test_every_copy_kept_winner_first(self):
         files = {"mods/A/SKSE/Plugins/x.ini": "a", "overwrite/SKSE/Plugins/x.ini": "b",

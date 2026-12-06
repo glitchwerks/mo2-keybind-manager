@@ -28,6 +28,11 @@ from .paint import make_icon
 from .widgets import DetailPane, DiamondDivider, SegmentedControl
 
 
+# Workers still running when their dialog closed: kept alive until they finish,
+# so closing never blocks MO2 and a running QThread is never destroyed.
+_ORPHANS: set["ScanWorker"] = set()
+
+
 class ScanWorker(QThread):
     """Runs the Qt-free scan over a snapshot; never touches MO2."""
 
@@ -70,6 +75,7 @@ class KeybindDialog(QDialog):
         self.result: ScanResult | None = None
         self._by_id = {}
         self._worker: ScanWorker | None = None
+        self._status = ""           # "Scanning…" or a failure: shown instead of the table
         self._sort_col, self._descending = "key", False
 
         root = QVBoxLayout(self)
@@ -244,13 +250,14 @@ class KeybindDialog(QDialog):
         except Exception as exc:  # noqa: BLE001 - an organizer failure must not close MO2
             self._failed(f"{type(exc).__name__}: {exc}")
             return
-        self._worker = ScanWorker(snap, self)
+        self._worker = ScanWorker(snap)
         self._worker.done.connect(self._scanned)
         self._worker.failed.connect(self._failed)
         self._worker.start()
 
     def _scanned(self, result: ScanResult) -> None:
         self.rescan_btn.setEnabled(True)
+        self._status = ""
         self.result = result
         self._by_id = {b.id: b for b in result.binds}
         s = summary(result)
@@ -271,6 +278,7 @@ class KeybindDialog(QDialog):
         self._show_message(f"The scan failed: {message}")
 
     def _show_message(self, text: str) -> None:
+        self._status = text
         self.message.setText(text)
         self.stack.setCurrentWidget(self.message)
 
@@ -292,9 +300,12 @@ class KeybindDialog(QDialog):
         for row in self.model.groups:
             self.tree.setFirstColumnSpanned(row, QModelIndex(), True)
         self.tree.expandAll()
-        if not binds:
-            self._show_message("No binds match this filter." if self.result.binds
-                               else "No keybinds found in this profile.")
+        if self._status:
+            pass                         # a scan is running or failed: keep saying so
+        elif not binds:
+            self.message.setText("No binds match this filter." if self.result.binds
+                                 else "No keybinds found in this profile.")
+            self.stack.setCurrentWidget(self.message)
         else:
             self.stack.setCurrentWidget(self.tree)
         target = self._find_row(keep.id if keep else None) or self._first_bind()
@@ -408,8 +419,12 @@ class KeybindDialog(QDialog):
 
     def done(self, code: int) -> None:
         self._save()
-        if self._worker is not None:
-            self._worker.wait()          # a scan takes well under a second
+        worker = self._worker
+        if worker is not None and worker.isRunning():
+            worker.done.disconnect()
+            worker.failed.disconnect()
+            _ORPHANS.add(worker)
+            worker.finished.connect(lambda: _ORPHANS.discard(worker))
         super().done(code)
 
 

@@ -144,6 +144,7 @@ class BindDelegate(QStyledItemDelegate):
             p.fillRect(r, theme.color(tint))
         p.setPen(theme.color("row_line"))
         p.drawLine(r.bottomLeft(), r.bottomRight())
+        p.setClipRect(option.rect)          # a narrowed column must not paint into the next
         col = index.column()
         conflict = rv.severity is Severity.CONFLICT
         if col == COL_SEVERITY and rv.severity:
