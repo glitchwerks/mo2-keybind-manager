@@ -132,13 +132,17 @@ class TestContexts(unittest.TestCase):
 
 
 class TestFooter(unittest.TestCase):
-    def test_long_cant_read_list_is_cut_to_five(self):
+    def test_one_line_with_the_lists_in_details(self):
         from keybind_manager.model import CantRead
-        r = ScanResult([], [], {}, cant_read=[CantRead(f"Mod {i}", "save") for i in range(8)])
-        text = view.footer_text(r)
-        self.assertIn("Can't read: Mod 0, Mod 1, Mod 2, Mod 3, Mod 4 and 3 more", text)
-        self.assertNotIn("Mod 5", text)
-        self.assertEqual(view.cant_read_tip(r).splitlines()[-1], "Mod 7: save")
+        r = ScanResult([], [], {}, cant_read=[CantRead(f"Mod {i}", "save") for i in range(8)],
+                       skipped={"MCM Helper": 20})
+        self.assertEqual(view.footer_text(r), "This list may be incomplete: binds stored in "
+                         "save games can't be read. 8 mods can't be read. 20 library binds "
+                         "skipped.")
+        details = view.footer_details(r)
+        self.assertIn("Can't read (8), save:\n• Mod 0\n", details)
+        self.assertIn("• MCM Helper: 20 binds", details)
+        self.assertTrue(details.startswith(view.LIMITS))
 
 
 class TestDetail(unittest.TestCase):

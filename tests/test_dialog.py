@@ -7,7 +7,7 @@ import unittest.mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     from PyQt6.QtCore import QModelIndex, Qt
-    from PyQt6.QtWidgets import QApplication
+    from PyQt6.QtWidgets import QApplication, QPlainTextEdit
 
     from keybind_manager.ui.bind_model import ID_ROLE, KIND_ROLE
     from keybind_manager.ui.dialog import KeybindDialog
@@ -144,6 +144,14 @@ class TestDialog(unittest.TestCase):
         again.context_boxes["Menu Mode"].setChecked(False)     # hiding it drops its tab
         self.assertEqual(again.current_tab(), "All")
         self.assertEqual(again.tabs.count(), 2)
+
+    def test_footer_is_one_line_with_details_in_a_window(self):
+        d = self.open()
+        self.assertFalse(d.footer_text.wordWrap())
+        d.details_btn.click()
+        self.assertTrue(d.details_box.isVisible())
+        self.assertIn("save games", d.details_box.findChild(QPlainTextEdit).toPlainText())
+        d.details_box.accept()
 
     def test_selection_fills_the_detail_pane(self):
         d = self.open()

@@ -76,7 +76,7 @@ def load_fonts() -> None:
 
 
 QSS = """
-QDialog#KeybindDialog {{ background: {ground}; }}
+QDialog#KeybindDialog, QDialog#detailsBox {{ background: {ground}; }}
 QWidget {{ color: {bone}; }}
 QLabel {{ background: transparent; }}
 QLabel#title {{ font-family: "{heading}", serif; font-size: 24px; font-weight: 700; color: {gold_hi}; }}
@@ -109,6 +109,7 @@ QTabBar#contextTabs::tab {{ background: transparent; color: {dim}; padding: 9px 
 QTabBar#contextTabs::tab:hover {{ color: {bone}; }}
 QTabBar#contextTabs::tab:selected {{ color: {gold_hi}; border-bottom-color: {gold}; }}
 QTabBar#contextTabs QToolButton {{ background: {panel}; border: 1px solid {line_hi}; }}
+QPlainTextEdit {{ background: {well}; border: 1px solid {line_hi}; color: {soft}; padding: 8px; }}
 QLabel#pill {{ padding: 5px 12px; border-radius: 3px; background: {raised}; color: {soft}; }}
 QLabel#pill[tone="conflict"] {{ background: {ember_bg}; color: {ember}; }}
 QLabel#pill[tone="overlap"] {{ background: {magicka_bg}; color: {magicka_pill}; }}

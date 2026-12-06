@@ -327,27 +327,33 @@ def detail(b: Keybind, result: ScanResult) -> Detail:
                   src.real_path, src.line)
 
 
-CANT_READ_SHOWN = 5   # more names would push the footer over the table
-
-
-def cant_read_tip(result: ScanResult) -> str:
-    """Every mod the scan could not read, one per line, with the reason."""
-    return "\n".join(f"{c.mod}: {c.reason}" for c in result.cant_read)
+LIMITS = ("Binds stored in save games (plain SkyUI MCM, MCM Helper GlobalValue keymaps) "
+          "can't be read, so this list may be incomplete. Mod hotkeys are treated as "
+          "Gameplay context. Left and right Shift/Ctrl/Alt are separate keys.")
 
 
 def footer_text(result: ScanResult) -> str:
-    """The Known limits note, plus what this scan skipped or could not read."""
-    parts = ["Binds stored in save games (plain SkyUI MCM, MCM Helper GlobalValue "
-             "keymaps) can't be read, so this list may be incomplete. Mod hotkeys are "
-             "treated as Gameplay context. Left and right Shift/Ctrl/Alt are separate keys."]
+    """The footer's one line; footer_details has the rest."""
+    parts = ["This list may be incomplete: binds stored in save games can't be read"]
     if result.cant_read:
-        names = [c.mod for c in result.cant_read]
-        more = len(names) - CANT_READ_SHOWN
-        parts.append("Can't read: " + ", ".join(names[:CANT_READ_SHOWN])
-                     + (f" and {more} more (hover for the list)." if more > 0 else "."))
+        parts.append(f"{_plural(len(result.cant_read), 'mod')} can't be read")
     if result.skipped:
-        n = sum(result.skipped.values())
-        parts.append(f"Skipped {_plural(n, 'bind')} from library mods "
-                     f"({', '.join(sorted(result.skipped, key=str.casefold))}).")
-    return " ".join(parts)
+        parts.append(f"{_plural(sum(result.skipped.values()), 'library bind')} skipped")
+    return ". ".join(parts) + "."
 
+
+def footer_details(result: ScanResult) -> str:
+    """The Known limits note, then every mod this scan skipped or could not read."""
+    parts = [LIMITS]
+    if result.cant_read:
+        by_reason: dict[str, list[str]] = {}
+        for c in result.cant_read:
+            by_reason.setdefault(c.reason, []).append(c.mod)
+        for reason, mods in by_reason.items():
+            parts.append(f"Can't read ({len(mods)}), {reason}:\n"
+                         + "\n".join(f"• {m}" for m in mods))
+    if result.skipped:
+        parts.append("Skipped from library mods:\n" + "\n".join(
+            f"• {m}: {_plural(n, 'bind')}"
+            for m, n in sorted(result.skipped.items(), key=lambda kv: kv[0].casefold())))
+    return "\n\n".join(parts)

@@ -15,8 +15,9 @@ All notable changes to this project are documented here. This project adheres to
   count. A context tab lists only that context's binds (plus Global ones, active
   everywhere), so Key groups never mix contexts; a tab with conflicts carries the
   warning icon. The last tab is kept between sessions.
-- The footer names at most 5 mods it can't read, then "and N more"; hover for the
-  full list with reasons. A long list no longer squeezes the table and detail pane.
+- The footer is one line ("54 mods can't be read. 20 library binds skipped.");
+  **Details** opens the known limits and the full lists, unreadable mods grouped by
+  reason. A long list no longer squeezes the table and detail pane.
 - **Context rules** (`rules/contexts.json`): a mod's settings can be given the context
   they work in. Photo Mode's in-mode controls (tabs, take photo, freeze, reset, pan)
   are now Photo Mode, not Gameplay, which removes its false conflicts with the

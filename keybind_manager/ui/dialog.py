@@ -15,6 +15,7 @@ from PyQt6.QtCore import QByteArray, QEvent, QModelIndex, Qt, QThread, QTimer, Q
 from PyQt6.QtGui import QDesktopServices, QFont, QGuiApplication, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QFrame,
                              QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox,
+                             QPlainTextEdit,
                              QPushButton, QSizePolicy, QStackedWidget, QTabBar, QTreeView,
                              QVBoxLayout,
                              QWidget, QWidgetAction)
@@ -255,10 +256,12 @@ class KeybindDialog(QDialog):
         lay.addWidget(info, 0, Qt.AlignmentFlag.AlignTop)
         self.footer_text = QLabel(view.footer_text(ScanResult([], [], {})))
         self.footer_text.setObjectName("footerText")
-        self.footer_text.setWordWrap(True)
         self.footer_text.setSizePolicy(QSizePolicy.Policy.Expanding,
                                        QSizePolicy.Policy.Preferred)
         lay.addWidget(self.footer_text, 1)
+        self.details_btn = QPushButton("Details")
+        self.details_btn.clicked.connect(self._show_details)
+        lay.addWidget(self.details_btn)
         self.warnings_btn = QPushButton()
         self.warnings_btn.clicked.connect(self._show_warnings)
         self.warnings_btn.hide()
@@ -293,7 +296,6 @@ class KeybindDialog(QDialog):
         self._full = result
         self._fill_context_menu()
         self.footer_text.setText(view.footer_text(result))
-        self.footer_text.setToolTip(view.cant_read_tip(result))
         n = len(result.warnings)
         self.warnings_btn.setText(f"{n} warning{'s' * (n != 1)}")
         self.warnings_btn.setVisible(bool(n))
@@ -532,6 +534,22 @@ class KeybindDialog(QDialog):
         if b is not None and b.source.real_path:
             QGuiApplication.clipboard().setText(b.source.real_path)
             self.detail.show_notice("Path copied.")
+
+    def _show_details(self) -> None:
+        """Known limits and every mod skipped or not read, in a scrollable window."""
+        box = QDialog(self)
+        box.setObjectName("detailsBox")
+        box.setWindowTitle("Known limits")
+        box.resize(640, 480)
+        lay = QVBoxLayout(box)
+        text = QPlainTextEdit(view.footer_details(self._full or ScanResult([], [], {})))
+        text.setReadOnly(True)
+        lay.addWidget(text, 1)
+        close = QPushButton("Close")
+        close.clicked.connect(box.accept)
+        lay.addWidget(close, 0, Qt.AlignmentFlag.AlignRight)
+        self.details_box = box
+        box.open()
 
     def _show_warnings(self) -> None:
         if not self._full or not self._full.warnings:
