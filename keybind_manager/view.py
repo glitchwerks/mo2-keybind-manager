@@ -15,7 +15,7 @@ from .keycodes import label
 from .model import GAMEPLAY, GLOBAL, BindStatus, Finding, Keybind, ScanResult, Severity
 
 DEVICES = ("All", "Keyboard", "Mouse", "Gamepad")
-GROUPINGS = ("Key", "Context", "Mod", "None")
+GROUPINGS = ("Key", "Mod", "None")
 COLUMNS = ("", "Key", "Mod", "Action", "Context", "Source", "Set in", "")
 SORTABLE = {1: "key", 2: "mod", 3: "action", 4: "context", 5: "source", 6: "set_in"}
 
@@ -171,6 +171,7 @@ class Group:
     sub: str
     severity: Severity | None
     binds: list[Keybind] = field(default_factory=list)
+    children: list["Group"] = field(default_factory=list)   # set only by nest()
 
 
 def _worst(binds, result) -> Severity | None:
@@ -247,6 +248,19 @@ def group(binds: list[Keybind], result: ScanResult, by: str,
     return [g for _, g in sorted(groups, key=order)]
 
 
+def nest(binds: list[Keybind], result: ScanResult, by: str, column: str = "key",
+         descending: bool = False) -> list[Group]:
+    """One group per context, each holding ``group(by)`` of its binds.
+
+    Conflicts exist only inside one context, so keys never split across
+    contexts: each context lists its own key groups.
+    """
+    outer = group(binds, result, "Context", column, descending)
+    for g in outer:
+        g.children = group(g.binds, result, by, column, descending)
+    return outer
+
+
 @dataclass(frozen=True)
 class Detail:
     """Everything the Selected bind pane shows."""
@@ -321,13 +335,24 @@ def detail(b: Keybind, result: ScanResult) -> Detail:
                   src.real_path, src.line)
 
 
+CANT_READ_SHOWN = 5   # more names would push the footer over the table
+
+
+def cant_read_tip(result: ScanResult) -> str:
+    """Every mod the scan could not read, one per line, with the reason."""
+    return "\n".join(f"{c.mod}: {c.reason}" for c in result.cant_read)
+
+
 def footer_text(result: ScanResult) -> str:
     """The Known limits note, plus what this scan skipped or could not read."""
     parts = ["Binds stored in save games (plain SkyUI MCM, MCM Helper GlobalValue "
              "keymaps) can't be read, so this list may be incomplete. Mod hotkeys are "
              "treated as Gameplay context. Left and right Shift/Ctrl/Alt are separate keys."]
     if result.cant_read:
-        parts.append("Can't read: " + ", ".join(c.mod for c in result.cant_read) + ".")
+        names = [c.mod for c in result.cant_read]
+        more = len(names) - CANT_READ_SHOWN
+        parts.append("Can't read: " + ", ".join(names[:CANT_READ_SHOWN])
+                     + (f" and {more} more (hover for the list)." if more > 0 else "."))
     if result.skipped:
         n = sum(result.skipped.values())
         parts.append(f"Skipped {_plural(n, 'bind')} from library mods "

@@ -165,6 +165,13 @@ class KeybindDialog(QDialog):
         group_label = QLabel("Group by")
         group_label.setObjectName("muted")
         controls.addWidget(group_label)
+        self.by_context = QPushButton("Context ›")
+        self.by_context.setObjectName("nestToggle")
+        self.by_context.setCheckable(True)
+        self.by_context.setToolTip("Group by context first, then by the choice on the right. "
+                                   "Keys are never split: each context lists its own.")
+        self.by_context.toggled.connect(lambda _: self._refresh())
+        controls.addWidget(self.by_context)
         self.grouping = SegmentedControl(view.GROUPINGS, "Key")
         self.grouping.changed.connect(lambda _: self._refresh())
         controls.addWidget(self.grouping)
@@ -279,6 +286,7 @@ class KeybindDialog(QDialog):
         self._full = result
         self._fill_context_menu()
         self.footer_text.setText(view.footer_text(result))
+        self.footer_text.setToolTip(view.cant_read_tip(result))
         n = len(result.warnings)
         self.warnings_btn.setText(f"{n} warning{'s' * (n != 1)}")
         self.warnings_btn.setVisible(bool(n))
@@ -364,11 +372,14 @@ class KeybindDialog(QDialog):
         keep = self._current()
         flt = self.current_filter()
         binds = [b for b in self.result.binds if flt.accepts(b, self.result)]
-        groups = view.group(binds, self.result, self.grouping.value(), self._sort_col,
-                            self._descending)
+        arrange = view.nest if self.by_context.isChecked() else view.group
+        groups = arrange(binds, self.result, self.grouping.value(), self._sort_col,
+                         self._descending)
         self.model.rebuild(groups, self.result)
-        for row in self.model.groups:
-            self.tree.setFirstColumnSpanned(row, QModelIndex(), True)
+        for head in self.model.heads:
+            parent = head.parent()
+            self.tree.setFirstColumnSpanned(head.row(), parent.index() if parent else QModelIndex(),
+                                            True)
         self.tree.expandAll()
         if self._status:
             pass                         # a scan is running or failed: keep saying so
@@ -499,7 +510,10 @@ class KeybindDialog(QDialog):
         geometry = self._store.get("geometry", "")
         if geometry:
             self.restoreGeometry(QByteArray.fromHex(geometry.encode("ascii")))
-        self.grouping.set_value(self._store.get("group_by", "Key"))
+        group_by = self._store.get("group_by", "Key")
+        self.grouping.set_value("Key" if group_by == "Context" else group_by)
+        self.by_context.setChecked(group_by == "Context"
+                                   or str(self._store.get("by_context", "")) in ("1", "true", "True"))
         self.device.set_value(self._store.get("device", "All"))
         self._hidden = {c for c in str(self._store.get("hidden_contexts", "") or "").split("\n")
                         if c}
@@ -507,6 +521,7 @@ class KeybindDialog(QDialog):
     def _save(self) -> None:
         self._store.set("geometry", bytes(self.saveGeometry().toHex()).decode("ascii"))
         self._store.set("group_by", self.grouping.value())
+        self._store.set("by_context", "1" if self.by_context.isChecked() else "0")
         self._store.set("device", self.device.value())
         self._store.set("hidden_contexts", "\n".join(sorted(self._hidden)))
 

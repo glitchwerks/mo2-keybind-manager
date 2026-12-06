@@ -11,8 +11,12 @@ All notable changes to this project are documented here. This project adheres to
   count. Unticked contexts leave the table, the summary pills and the conflict check
   (a Global ENB/ReShade bind is matched only against the contexts still shown). The
   choice is kept between sessions.
-- **Group by Context:** one group per context, conflicts first, then Gameplay, then
-  by name. The Gameplay header counts the mod hotkeys whose context is assumed.
+- **Group by Context ›** (a toggle before Key / Mod / None): one section per context,
+  conflicts first, then Gameplay, then by name, with Key, Mod or None groups nested
+  inside each. A key is never split across contexts, so each context shows its own
+  conflicts. The Gameplay header counts the mod hotkeys whose context is assumed.
+- The footer names at most 5 mods it can't read, then "and N more"; hover for the
+  full list with reasons. A long list no longer squeezes the table and detail pane.
 - **Context rules** (`rules/contexts.json`): a mod's settings can be given the context
   they work in. Photo Mode's in-mode controls (tabs, take photo, freeze, reset, pan)
   are now Photo Mode, not Gameplay, which removes its false conflicts with the

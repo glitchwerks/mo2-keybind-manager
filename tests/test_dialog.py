@@ -6,7 +6,7 @@ import unittest.mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
-    from PyQt6.QtCore import Qt
+    from PyQt6.QtCore import QModelIndex, Qt
     from PyQt6.QtWidgets import QApplication
 
     from keybind_manager.ui.bind_model import ID_ROLE, KIND_ROLE
@@ -54,17 +54,23 @@ class TestDialog(unittest.TestCase):
         self.assertIsNotNone(dialog.result)
         return dialog
 
-    def rows(self, dialog):
-        """[(kind, text)] top to bottom, children under their header."""
+    def rows(self, dialog, depth=False):
+        """[(kind, text)] top to bottom, children under their header.
+
+        With depth, [(depth, kind, text)].
+        """
         out = []
         model = dialog.model
-        for r in range(model.rowCount()):
-            idx = model.index(r, 0)
-            kind = idx.data(KIND_ROLE)
-            out.append((kind, idx.data() if kind == "group" else model.index(r, 2).data()))
-            for c in range(model.rowCount(idx)):
-                child = model.index(c, 2, idx)
-                out.append((child.data(KIND_ROLE), child.data()))
+
+        def walk(parent, level):
+            for r in range(model.rowCount(parent)):
+                idx = model.index(r, 0, parent)
+                kind = idx.data(KIND_ROLE)
+                text = idx.data() if kind == "group" else model.index(r, 2, parent).data()
+                out.append((level, kind, text) if depth else (kind, text))
+                walk(idx, level + 1)
+
+        walk(QModelIndex(), 0)
         return out
 
     def test_pills_match_the_mockup(self):
@@ -121,11 +127,30 @@ class TestDialog(unittest.TestCase):
         self.assertTrue(again.context_boxes["Gameplay"].isChecked())
         self.assertEqual(again.pills["binds"].text(), "19 binds")
 
-    def test_group_by_context(self):
-        d = self.open()
-        d.grouping.buttons["Context"].click()
-        headers = [t for k, t in self.rows(d) if k == "group"]
-        self.assertEqual(headers, ["Gameplay", "Menu Mode"])
+    def test_context_nests_key_groups(self):
+        store = MemoryStore()
+        d = self.open(store)
+        d.by_context.setChecked(True)
+        rows = self.rows(d, depth=True)
+        heads = [(lvl, t) for lvl, k, t in rows if k == "group"]
+        self.assertEqual(heads[0], (0, "Gameplay"))
+        self.assertEqual(heads[1], (1, "F (Keyboard)"))
+        self.assertIn((0, "Menu Mode"), heads)
+        self.assertIn((1, "E (Keyboard)"), heads)      # E is in both contexts, listed in each
+        self.assertEqual(sum(k == "bind" for _, k, _ in rows), 19)
+        gameplay = d.model.index(0, 0)
+        self.assertTrue(d.tree.isFirstColumnSpanned(0, gameplay))   # nested header spans too
+        d.grouping.buttons["None"].click()
+        heads = [(lvl, t) for lvl, k, t in self.rows(d, depth=True) if k == "group"]
+        self.assertEqual(heads, [(0, "Gameplay"), (0, "Menu Mode")])
+        d.accept()
+        self.assertEqual((store.data["by_context"], store.data["group_by"]), ("1", "None"))
+        self.assertTrue(self.open(store).by_context.isChecked())
+
+    def test_old_context_grouping_choice_becomes_the_toggle(self):
+        d = self.open(MemoryStore({"group_by": "Context"}))
+        self.assertTrue(d.by_context.isChecked())
+        self.assertEqual(d.grouping.value(), "Key")
 
     def test_selection_fills_the_detail_pane(self):
         d = self.open()

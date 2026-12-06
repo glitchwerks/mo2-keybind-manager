@@ -126,12 +126,34 @@ class TestContexts(unittest.TestCase):
         self.assertIs(groups[0].severity, Severity.CONFLICT)
         self.assertEqual(groups[1].sub, "1 bind")
 
+    def test_nest_keeps_keys_whole_inside_each_context(self):
+        r = self.result([bind(1, 18, mod="A"), bind(2, 18, mod="B"),
+                         bind(3, 18, mod="C", context="Menu Mode"), bind(4, 30)])
+        outer = view.nest(r.binds, r, "Key")
+        self.assertEqual([g.title for g in outer], ["Gameplay", "Menu Mode"])
+        self.assertEqual([(c.title, [b.id for b in c.binds]) for c in outer[0].children],
+                         [("E (Keyboard)", [1, 2]), ("A (Keyboard)", [4])])
+        self.assertIs(outer[0].children[0].severity, Severity.CONFLICT)
+        self.assertEqual([c.title for c in outer[1].children], ["E (Keyboard)"])
+        flat = view.nest(r.binds, r, "None")
+        self.assertEqual([c.title for c in flat[0].children], [""])
+
     def test_group_by_context_puts_conflicts_then_gameplay_first(self):
         r = self.result([bind(1, 30, context="Menu Mode"), bind(2, 31),
                          bind(3, 40, mod="A", context="Map Menu"),
                          bind(4, 40, mod="B", context="Map Menu")])
         self.assertEqual([g.title for g in view.group(r.binds, r, "Context")],
                          ["Map Menu", "Gameplay", "Menu Mode"])
+
+
+class TestFooter(unittest.TestCase):
+    def test_long_cant_read_list_is_cut_to_five(self):
+        from keybind_manager.model import CantRead
+        r = ScanResult([], [], {}, cant_read=[CantRead(f"Mod {i}", "save") for i in range(8)])
+        text = view.footer_text(r)
+        self.assertIn("Can't read: Mod 0, Mod 1, Mod 2, Mod 3, Mod 4 and 3 more", text)
+        self.assertNotIn("Mod 5", text)
+        self.assertEqual(view.cant_read_tip(r).splitlines()[-1], "Mod 7: save")
 
 
 class TestDetail(unittest.TestCase):
