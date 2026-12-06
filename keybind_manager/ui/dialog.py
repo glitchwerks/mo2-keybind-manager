@@ -242,6 +242,7 @@ class KeybindDialog(QDialog):
         self.detail.open_requested.connect(lambda: self._open(self._current()))
         self.detail.folder_requested.connect(self._show_in_folder)
         self.detail.copy_requested.connect(self._copy_path)
+        self.detail.jump_requested.connect(self.jump_to)
         lay.addWidget(self.detail)
         return body
 
@@ -455,6 +456,20 @@ class KeybindDialog(QDialog):
         hits = self.model.match(self.model.index(0, 0), ID_ROLE, bind_id, 1,
                                 Qt.MatchFlag.MatchExactly | Qt.MatchFlag.MatchRecursive)
         return hits[0] if hits else None
+
+    def jump_to(self, bind_id: int) -> None:
+        """Select a bind; if the filters hide it, clear them and show All first."""
+        target = self._find_row(bind_id)
+        if target is None:
+            self.filter_box.clear()
+            self.device.set_value("All")
+            self.conflicts_only.setChecked(False)
+            self.select_tab(view.ALL_CONTEXTS)
+            self._refresh()
+            target = self._find_row(bind_id)
+        if target is not None:
+            self.tree.setCurrentIndex(target)
+            self.tree.scrollTo(target)
 
     def _sort_clicked(self, col: int) -> None:
         name = view.SORTABLE.get(col)

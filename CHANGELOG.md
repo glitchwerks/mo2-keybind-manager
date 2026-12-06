@@ -7,6 +7,11 @@ All notable changes to this project are documented here. This project adheres to
 
 ### Added
 
+- **Modifier warning details:** hovering a bare key's "Modifier warning" line lists
+  every combo that holds that key as a modifier (key, mod, action, context). The
+  detail pane shows them under "Used as modifier in (N)"; clicking one selects that
+  bind, clearing filters or switching to the All tab if they hide it.
+
 - The dialog is modeless: MO2 stays usable while it is open. Tools > Keybind Manager
   again brings the open window to the front (Rescan picks up changes); for another
   profile it closes and opens a new one.

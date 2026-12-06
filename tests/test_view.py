@@ -33,6 +33,22 @@ class TestMarks(unittest.TestCase):
         self.assertIs(view.row_severity(combo, RESULT), Severity.CONFLICT)
         self.assertEqual(view.modifier_note(combo, RESULT), "")
 
+    def test_modifier_warning_lists_the_combos(self):
+        sprint = find("Better Control Map", "Sprint")
+        users = view.modifier_users(sprint, RESULT)
+        self.assertEqual({(o.mod, o.action) for o in users},
+                         {("SSE Display Tweaks", "Toggle on-screen display"),
+                          ("Immersive Equipment Displays", "Open UI")})
+        tip = view.modifier_tip(sprint, RESULT)
+        self.assertTrue(tip.startswith("Also the modifier in:\n"))
+        self.assertIn("LAlt + M · SSE Display Tweaks · Toggle on-screen display · "
+                      "Gameplay (assumed)", tip)
+        d = view.detail(sprint, RESULT)
+        self.assertEqual(sorted(i for i, _ in d.modifier_of), sorted(o.id for o in users))
+        self.assertNotIn(Severity.MODIFIER_WARNING, [sev for sev, _ in d.notes])
+        combo = find("SSE Display Tweaks", "Toggle on-screen display")
+        self.assertEqual(view.modifier_tip(combo, RESULT), "")   # only the bare key gets it
+
     def test_conflict_outranks_overlap(self):
         self.assertIs(view.row_severity(find("Immersive HUD", "Toggle HUD"), RESULT),
                       Severity.CONFLICT)

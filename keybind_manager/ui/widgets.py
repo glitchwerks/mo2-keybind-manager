@@ -107,12 +107,31 @@ TONES = {Severity.CONFLICT: "conflict", Severity.OVERLAP: "overlap",
          Severity.MODIFIER_WARNING: "modifier"}
 
 
+class JumpRow(QLabel):
+    """A wrapped line in the detail pane that selects the bind it names."""
+
+    clicked = pyqtSignal()
+
+    def __init__(self, text: str, parent=None):
+        super().__init__(text, parent)
+        self.setObjectName("jumpRow")
+        self.setWordWrap(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("Select this bind")
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
+
+
 class DetailPane(QFrame):
     """Selected bind: caps, callouts, key/value grid, layers, path and actions."""
 
     open_requested = pyqtSignal()
     folder_requested = pyqtSignal()
     copy_requested = pyqtSignal()
+    jump_requested = pyqtSignal(int)      # bind id of a "Used as modifier in" row
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -225,6 +244,22 @@ class DetailPane(QFrame):
         lbl.setProperty("tone", tone)
         self.callouts.addWidget(lbl)
 
+    def _jump_list(self, title: str, rows: list[tuple[int, str]]):
+        """A Modifier warning callout whose rows select the combo they name."""
+        box = QFrame()
+        box.setObjectName("callout")
+        box.setProperty("tone", "modifier")
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(12, 10, 12, 10)
+        lay.setSpacing(6)
+        head = _label(title, "jumpHead")
+        lay.addWidget(head)
+        for bind_id, text in rows:
+            row = JumpRow(text)
+            row.clicked.connect(lambda i=bind_id: self.jump_requested.emit(i))
+            lay.addWidget(row)
+        self.callouts.addWidget(box)
+
     def show_detail(self, d: view.Detail | None, conflict: bool = False, bound: bool = True):
         self._clear(self.callouts)
         self._clear(self.grid)
@@ -248,6 +283,8 @@ class DetailPane(QFrame):
         if d.overlaps:
             self._callout("overlap", "Overlap warning", d.overlaps,
                           "Mods that don't check modifiers fire on the bare key too.")
+        if d.modifier_of:
+            self._jump_list(f"Used as modifier in ({len(d.modifier_of)})", d.modifier_of)
         for severity, text in d.notes:
             self._callout(TONES.get(severity, "muted"),
                           severity.name.replace("_", " ").capitalize(), [text])

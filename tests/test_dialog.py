@@ -11,6 +11,7 @@ try:
 
     from keybind_manager.ui.bind_model import ID_ROLE, KIND_ROLE
     from keybind_manager.ui.dialog import KeybindDialog, show_once
+    from keybind_manager.ui.widgets import JumpRow
 except ImportError:          # no PyQt6, or no Qt platform libraries
     if os.environ.get("REQUIRE_QT"):
         raise
@@ -171,6 +172,22 @@ class TestDialog(unittest.TestCase):
         self.assertIsNot(show_once("Q", make), other)          # closed: made again
         self.assertEqual(len(made), 3)
         made[-1].reject()
+
+    def test_modifier_warning_tooltip_and_jump(self):
+        d = self.open()
+        sprint = next(b for b in d.result.binds if b.action == "Sprint")
+        row = d._find_row(sprint.id)
+        tip = row.siblingAtColumn(1).data(Qt.ItemDataRole.ToolTipRole)
+        self.assertIn("Also the modifier in:", tip)
+        d.tree.setCurrentIndex(row)
+        rows = d.detail.findChildren(JumpRow)
+        self.assertEqual(len(rows), 2)
+        d.filter_box.setText("sprint")                 # the combo is filtered out...
+        d._refresh()
+        rows = d.detail.findChildren(JumpRow)
+        rows[0].clicked.emit()                                # ...so the jump clears the filter
+        self.assertEqual(d.filter_box.text(), "")
+        self.assertIn(d._current().action, ("Toggle on-screen display", "Open UI"))
 
     def test_selection_fills_the_detail_pane(self):
         d = self.open()

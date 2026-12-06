@@ -110,6 +110,10 @@ QTabBar#contextTabs::tab:hover {{ color: {bone}; }}
 QTabBar#contextTabs::tab:selected {{ color: {gold_hi}; border-bottom-color: {gold}; }}
 QTabBar#contextTabs QToolButton {{ background: {panel}; border: 1px solid {line_hi}; }}
 QPlainTextEdit {{ background: {well}; border: 1px solid {line_hi}; color: {soft}; padding: 8px; }}
+QFrame#callout[tone="modifier"] {{ background: {stamina_bg}; border-radius: 3px; }}
+QLabel#jumpHead {{ color: {stamina_text}; font-weight: 700; }}
+QLabel#jumpRow {{ color: {bone}; }}
+QLabel#jumpRow:hover {{ color: {gold_hi}; text-decoration: underline; }}
 QLabel#pill {{ padding: 5px 12px; border-radius: 3px; background: {raised}; color: {soft}; }}
 QLabel#pill[tone="conflict"] {{ background: {ember_bg}; color: {ember}; }}
 QLabel#pill[tone="overlap"] {{ background: {magicka_bg}; color: {magicka_pill}; }}

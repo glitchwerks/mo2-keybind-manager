@@ -144,6 +144,32 @@ def modifier_note(b: Keybind, result: ScanResult) -> str:
     return ""
 
 
+def modifier_users(b: Keybind, result: ScanResult) -> list[Keybind]:
+    """The combos that hold this bare bind's key as a modifier (its Modifier warning)."""
+    by_id = {x.id: x for x in result.binds}
+    out, seen = [], {b.id}
+    for f in marks(b, result):
+        if f.severity is Severity.MODIFIER_WARNING:
+            for i in f.bind_ids:
+                if i not in seen and i in by_id:
+                    seen.add(i)
+                    out.append(by_id[i])
+    return out
+
+
+def user_line(o: Keybind) -> str:
+    """"LShift + RB · One Click Power Attack NG · Key (DualAttack) · Gameplay"."""
+    return f"{key_text(o)} · {o.mod} · {o.action} · {context_text(o)}"
+
+
+def modifier_tip(b: Keybind, result: ScanResult) -> str:
+    """Tooltip for the Modifier warning line: every combo that uses this key."""
+    users = modifier_users(b, result)
+    if not users:
+        return ""
+    return "Also the modifier in:\n" + "\n".join(user_line(o) for o in users)
+
+
 def search_text(b: Keybind) -> str:
     return " ".join((key_text(b), b.mod, b.action)).casefold()
 
@@ -264,7 +290,8 @@ class Detail:
     conflicts: list[str]        # "Mod · Action" of the other binds on the same chord,
                                 # "Mod ×3 · A, B, C" when one mod has several
     overlaps: list[str]         # "Combo · Mod · Action" of binds this one overlaps
-    notes: list[tuple[Severity, str]]   # the row's other marks: modifier warning, unpaired, same mod
+    notes: list[tuple[Severity, str]]   # the row's other marks: unpaired, same mod
+    modifier_of: list[tuple[int, str]]  # (bind id, user_line) of combos using this key as modifier
     grid: list[tuple[str, str]]
     layers: list[str]
     path: str
@@ -287,7 +314,9 @@ def detail(b: Keybind, result: ScanResult) -> Detail:
     by_id = {x.id: x for x in result.binds}
     conflicting, overlaps = [], []
     notes = [(f.severity, f.summary) for f in marks(b, result)
-             if f.severity not in (Severity.CONFLICT, Severity.OVERLAP)]
+             if f.severity not in (Severity.CONFLICT, Severity.OVERLAP,
+                                   Severity.MODIFIER_WARNING)]
+    modifier_of = [(o.id, user_line(o)) for o in modifier_users(b, result)]
     for f in result.by_bind.get(b.id, ()):
         others = [by_id[i] for i in f.bind_ids if i != b.id and i in by_id]
         if f.severity is Severity.CONFLICT:
@@ -323,8 +352,8 @@ def detail(b: Keybind, result: ScanResult) -> Detail:
     layers = [f"{r.origin} · {r.set_in.value}"
               + (f" · {r.raw_value}" if r.raw_value else "")
               + (f" · line {r.line}" if r.line else "") for r in b.layers]
-    return Detail(mods, key, b.action, b.mod, fold_by_mod(conflicting), overlaps, notes, grid, layers,
-                  src.real_path, src.line)
+    return Detail(mods, key, b.action, b.mod, fold_by_mod(conflicting), overlaps, notes,
+                  modifier_of, grid, layers, src.real_path, src.line)
 
 
 LIMITS = ("Binds stored in save games (plain SkyUI MCM, MCM Helper GlobalValue keymaps) "
