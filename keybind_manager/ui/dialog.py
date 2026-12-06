@@ -436,6 +436,7 @@ class KeybindDialog(QDialog):
         menu = self.column_filter_menu(col)
         x = header.sectionViewportPosition(col)
         menu.exec(header.mapToGlobal(QPoint(x, header.height())))
+        menu.deleteLater()               # a new list is built on every open
 
     def set_column_filter(self, name: str, excluded) -> None:
         if excluded:
