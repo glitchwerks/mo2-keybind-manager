@@ -114,6 +114,9 @@ Rebuild the bundled vanilla table with `python tools/build_vanilla_table.py
 
 Build the release zip with `python tools/package_plugin.py`.
 
+Contributing: issue types, labels, branching and the release process are in
+[docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
+
 ### Checking in MO2
 
 Unzip the release into MO2's `plugins/` folder, restart MO2, then:
