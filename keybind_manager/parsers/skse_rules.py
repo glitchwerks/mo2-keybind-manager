@@ -181,6 +181,8 @@ class SkseRulesParser:
             if switch is None or _unquote(switch.text).casefold() not in ("1", "true"):
                 return
         value, layers = self._lookup(files, rule["key"])
+        if value is None and "default_key" in rule and "enabled_by" in rule:
+            value = Value("", switch.ref)   # the plugin is on and uses its default key
         if value is None:
             return      # setting absent: an older or newer plugin version
         context = rule.get("context", GAMEPLAY)

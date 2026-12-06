@@ -222,6 +222,8 @@ class TestBehaviour(unittest.TestCase):
         self.assertEqual(r.binds, [])
         r, _ = self.parse({base: "[OSD]\nEnable = true\nToggleKey = 0\nComboKey = 0\n"})
         self.assertEqual(outcome(r.binds[0]), "Insert")
+        r, _ = self.parse({base: "[OSD]\nEnable = true\nComboKey = 0\n"})    # ToggleKey absent
+        self.assertEqual(outcome(r.binds[0]), "Insert")
         r, _ = self.parse({base: "[OSD]\nEnable = true\nToggleKey = 300\n"})    # ComboKey absent
         self.assertEqual((outcome(r.binds[0]), r.warnings), ("LShift + Insert", []))
         r, _ = self.parse({base: "[OSD]\nEnable = true\nComboKey = 0\nToggleKey = 0xD2\n",
