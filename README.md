@@ -3,9 +3,11 @@
 A Mod Organizer 2 tool plugin for Skyrim SE/AE that lists every keybind in the
 active profile, flags conflicts, and opens the file each bind came from.
 
-**Status:** milestone 2 of 4. The Qt-free core (file lookup, every v1 reader,
-conflict engine, golden scan) is done and tested; the dialog arrives in
-milestone 3. Until then the Tools menu entry shows a scan summary.
+**Status:** milestone 3 of 4. Tools > Keybind Manager opens the main dialog:
+every bind grouped by key with conflicts first, a filter box, device and
+group-by switches, a Conflicts only box, and a details pane with the file each
+bind came from. Open source file uses the OS default app for now; milestone 4
+opens VS Code at the bind's line.
 
 ## What it reads
 
@@ -42,11 +44,16 @@ file.
 
 ## Development
 
-Standard library only. Run the tests from the repo root:
+The core is standard library only; the dialog uses PyQt6 (MO2 2.5+). Run the
+tests from the repo root:
 
 ```bash
 python -m unittest discover -s tests -t . -v
 ```
+
+`tests/test_dialog.py` runs the dialog offscreen when PyQt6 is installed
+(`pip install PyQt6`) and is skipped otherwise; CI installs it and sets
+`REQUIRE_QT=1` so a missing Qt fails instead of skipping.
 
 The golden scan (`tests/test_golden.py`) reproduces the mockup's 19 binds and
 summary counts; after an intended change, regenerate `golden_scan.json` with
@@ -56,6 +63,19 @@ Rebuild the bundled vanilla table with `python tools/build_vanilla_table.py
 <controlmap.txt>...` (one vanilla file, or several mod copies for a consensus).
 
 Build the release zip with `python tools/package_plugin.py`.
+
+### Checking in MO2
+
+Unzip the release into MO2's `plugins/` folder, restart MO2, then:
+
+1. Tools > Keybind Manager opens the dialog and the scan finishes within a second or two.
+2. The pills and rows match what the profile's mods bind; a key set in an MCM shows
+   Set in = Overwrite.
+3. A mod overridden by a patch is still listed under the original mod, with the
+   patch under Overridden copies.
+4. Open source file, Show in folder and Copy path act on the real file, not a VFS path.
+5. Closing and reopening keeps the window size and Group by choice.
+6. MO2's own windows keep their theme after the dialog closes.
 
 ## License
 

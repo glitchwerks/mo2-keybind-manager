@@ -7,6 +7,31 @@ All notable changes to this project are documented here. This project adheres to
 
 ### Added
 
+- **Main dialog (milestone 3):** Tools > Keybind Manager opens the dialog from the
+  approved mockup, in the Skyrim style (gold on black, bundled Cinzel and Barlow
+  Semi Condensed under the OFL, a stylesheet scoped to the dialog so MO2's theme is
+  untouched).
+  - Summary pills counted over the whole scan; filter box (space-separated terms,
+    all must match key, mod or action); Device and Group by switches; Conflicts only.
+  - Bind table grouped by key with conflict groups first, then by key code, Unpaired
+    and Unbound last; by mod; or flat. Group headers carry the findings
+    ("G ×2 in Gameplay: … · LShift + G overlaps bare G"). Rows show the highest
+    finding's icon and tint, key caps with modifier chips, the "also the modifier in
+    N combos" line, and a Set in badge. Column headers sort inside each group.
+  - Selected bind pane: key caps, Conflicts with and Overlap warning callouts, key
+    code, modifier, context, source, Set in, setting and raw value, overridden
+    copies, the real path and line, Open source file (OS default app until M4),
+    Show in folder and Copy path. Change key… is reserved, disabled.
+  - Footer: the known limits note, the Can't read mods, binds skipped from library
+    mods, and a warnings button listing every read warning.
+  - Window geometry, Group by and Device persist in MO2's plugin store.
+- **Background scan:** MO2 is asked for every copy of each file the readers use on
+  the UI thread (`snapshot.capture`), then the readers and conflict engine run on a
+  worker thread over that snapshot, so no MO2 call ever leaves the UI thread. A
+  reader that asks for a folder the snapshot lacks gets a scan warning; tests
+  require none.
+- Offscreen dialog tests (`tests/test_dialog.py`), run in CI with PyQt6.
+
 - **Readers and golden scan (milestone 2):**
   - SKSE plugin keys from `rules/skse_keybinds.json`: 16 plugins written from real
     config files (SSE Display Tweaks, Immersive Equipment Displays, SmoothCam, Open
@@ -58,7 +83,6 @@ All notable changes to this project are documented here. This project adheres to
   - Conflict engine: Conflict, Overlap, Modifier warning, Unpaired, and Same mod
     notes; Global context matched against every context.
   - Scanner with a library-mod skip list (`rules/frameworks.json`).
-  - Tools menu entry that shows a scan summary until the dialog lands (M3).
   - `tools/package_plugin.py`, `tools/build_vanilla_table.py`, GitHub Actions tests.
 
 ### Changed

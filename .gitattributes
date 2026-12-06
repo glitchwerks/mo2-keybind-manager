@@ -1,3 +1,4 @@
 * text=auto eol=lf
 *.pex binary
 *_english.txt binary
+*.ttf binary

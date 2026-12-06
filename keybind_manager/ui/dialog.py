@@ -1,0 +1,413 @@
+"""KeybindDialog: the main window, laid out as the approved mockup.
+
+The VFS is captured on the UI thread (``snapshot.capture``), then the
+parsers and the conflict engine run on a ``ScanWorker`` thread; the dialog
+only ever reads the one ScanResult the worker hands back.
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from typing import Callable
+
+from PyQt6.QtCore import QByteArray, QModelIndex, Qt, QThread, QTimer, QUrl, pyqtSignal
+from PyQt6.QtGui import QDesktopServices, QFont, QGuiApplication, QKeySequence, QShortcut
+from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QFrame, QHBoxLayout,
+                             QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton,
+                             QSizePolicy, QStackedWidget, QTreeView, QVBoxLayout, QWidget)
+
+from .. import view
+from ..model import ScanResult, Severity
+from ..scanner import scan, summary
+from ..snapshot import capture
+from ..vfs import Vfs
+from . import theme
+from .bind_model import COL_KEY, COL_OPEN, ID_ROLE, KIND_ROLE, BindDelegate, BindModel
+from .paint import make_icon
+from .widgets import DetailPane, DiamondDivider, SegmentedControl
+
+
+class ScanWorker(QThread):
+    """Runs the Qt-free scan over a snapshot; never touches MO2."""
+
+    done = pyqtSignal(object)
+    failed = pyqtSignal(str)
+
+    def __init__(self, snap, parent=None):
+        super().__init__(parent)
+        self._snap = snap
+
+    def run(self):
+        try:
+            self.done.emit(scan(self._snap))
+        except Exception as exc:  # noqa: BLE001 - shown in the dialog, not raised into Qt
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+
+
+class Store:
+    """Where the dialog keeps geometry and choices; MO2 passes organizer.persistent."""
+
+    def get(self, key: str, default=None):
+        return default
+
+    def set(self, key: str, value) -> None:
+        pass
+
+
+class KeybindDialog(QDialog):
+    def __init__(self, vfs_source: Callable[[], Vfs], profile: str, store: Store | None = None,
+                 parent=None):
+        super().__init__(parent)
+        theme.load_fonts()
+        self.setObjectName("KeybindDialog")
+        self.setWindowTitle("Keybind Manager")
+        self.setStyleSheet(theme.stylesheet())
+        self.setFont(theme.font(theme.BODY, 13))
+        self.resize(1280, 860)
+        self._vfs_source = vfs_source
+        self._store = store or Store()
+        self.result: ScanResult | None = None
+        self._by_id = {}
+        self._worker: ScanWorker | None = None
+        self._sort_col, self._descending = "key", False
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        root.addWidget(self._build_header(profile))
+        root.addWidget(self._build_body(), 1)
+        root.addWidget(self._build_footer())
+
+        self._filter_timer = QTimer(self)
+        self._filter_timer.setSingleShot(True)
+        self._filter_timer.setInterval(150)
+        self._filter_timer.timeout.connect(self._refresh)
+        QShortcut(QKeySequence.StandardKey.Find, self, self.filter_box.setFocus)
+        self._restore()
+        QTimer.singleShot(0, self.rescan)
+
+    # ---- layout -------------------------------------------------------------
+
+    def _build_header(self, profile: str) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(24, 18, 24, 12)
+        lay.setSpacing(10)
+
+        top = QHBoxLayout()
+        titles = QVBoxLayout()
+        titles.setSpacing(2)
+        title = QLabel("Keybind Manager")
+        title.setObjectName("title")
+        title.setFont(theme.font(theme.HEADING, 24, QFont.Weight.Bold, spacing=6))
+        self.profile_label = QLabel(f"Profile: <b style='color:{theme.PALETTE['bone']}'>"
+                                    f"{_esc(profile)}</b>")
+        self.profile_label.setObjectName("profile")
+        titles.addWidget(title)
+        titles.addWidget(self.profile_label)
+        top.addLayout(titles, 1)
+        self.rescan_btn = QPushButton("Rescan")
+        self.rescan_btn.setIcon(make_icon("rescan", theme.color("bone"), 14))
+        self.rescan_btn.clicked.connect(self.rescan)
+        top.addWidget(self.rescan_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        lay.addLayout(top)
+        lay.addWidget(DiamondDivider())
+
+        pills = QHBoxLayout()
+        pills.setSpacing(10)
+        self.pills: dict[str, QLabel] = {}
+        for key, tone in (("binds", ""), ("conflicts", "conflict"), ("overlaps", "overlap"),
+                          ("sources", ""), ("modifier", "modifier"), ("unbound", "muted")):
+            pill = QLabel()
+            pill.setObjectName("pill")
+            if tone:
+                pill.setProperty("tone", tone)
+            self.pills[key] = pill
+            pills.addWidget(pill)
+        pills.addStretch(1)
+        lay.addLayout(pills)
+
+        controls = QHBoxLayout()
+        controls.setSpacing(12)
+        self.filter_box = QLineEdit()
+        self.filter_box.setPlaceholderText(
+            "Filter by key, modifier, mod or action… e.g. shift g (space = AND)")
+        self.filter_box.addAction(make_icon("search", theme.color("mute"), 14),
+                                  QLineEdit.ActionPosition.LeadingPosition)
+        self.filter_box.setClearButtonEnabled(True)
+        self.filter_box.textChanged.connect(lambda _: self._filter_timer.start())
+        controls.addWidget(self.filter_box, 1)
+        self.device = SegmentedControl(view.DEVICES, "All")
+        self.device.changed.connect(lambda _: self._refresh())
+        controls.addWidget(self.device)
+        group_label = QLabel("Group by")
+        group_label.setObjectName("muted")
+        controls.addWidget(group_label)
+        self.grouping = SegmentedControl(view.GROUPINGS, "Key")
+        self.grouping.changed.connect(lambda _: self._refresh())
+        controls.addWidget(self.grouping)
+        self.conflicts_only = QCheckBox("Conflicts only")
+        self.conflicts_only.toggled.connect(lambda _: self._refresh())
+        controls.addWidget(self.conflicts_only)
+        lay.addLayout(controls)
+        return w
+
+    def _build_body(self) -> QWidget:
+        body = QWidget()
+        lay = QHBoxLayout(body)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+
+        self.model = BindModel(self)
+        self.tree = QTreeView()
+        self.tree.setModel(self.model)
+        self.tree.setItemDelegate(BindDelegate(self.tree))
+        self.tree.setRootIsDecorated(False)
+        self.tree.setIndentation(0)
+        self.tree.setItemsExpandable(False)
+        self.tree.setUniformRowHeights(False)
+        self.tree.setMouseTracking(True)
+        self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.tree.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.tree.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.tree.setAllColumnsShowFocus(True)
+        header = self.tree.header()
+        header.setStretchLastSection(False)
+        header.setSectionsClickable(True)
+        self.model.set_sort(COL_KEY, False)
+        header.sectionClicked.connect(self._sort_clicked)
+        for col, (mode, width) in enumerate((
+                (QHeaderView.ResizeMode.Fixed, 38), (QHeaderView.ResizeMode.Interactive, 210),
+                (QHeaderView.ResizeMode.Stretch, 0), (QHeaderView.ResizeMode.Stretch, 0),
+                (QHeaderView.ResizeMode.Interactive, 130),
+                (QHeaderView.ResizeMode.Interactive, 120),
+                (QHeaderView.ResizeMode.Interactive, 120), (QHeaderView.ResizeMode.Fixed, 40))):
+            header.setSectionResizeMode(col, mode)
+            if width:
+                header.resizeSection(col, width)
+        self.tree.selectionModel().currentRowChanged.connect(self._selected)
+        self.tree.clicked.connect(self._clicked)
+        self.tree.doubleClicked.connect(lambda i: self._open(self._bind_at(i)))
+        self.tree.activated.connect(lambda i: self._open(self._bind_at(i)))
+
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self.tree)
+        self.message = QLabel()
+        self.message.setObjectName("empty")
+        self.message.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.message.setWordWrap(True)
+        self.stack.addWidget(self.message)
+        lay.addWidget(self.stack, 1)
+
+        self.detail = DetailPane()
+        self.detail.open_requested.connect(lambda: self._open(self._current()))
+        self.detail.folder_requested.connect(self._show_in_folder)
+        self.detail.copy_requested.connect(self._copy_path)
+        lay.addWidget(self.detail)
+        return body
+
+    def _build_footer(self) -> QWidget:
+        foot = QFrame()
+        foot.setObjectName("footer")
+        lay = QHBoxLayout(foot)
+        lay.setContentsMargins(24, 10, 24, 10)
+        lay.setSpacing(12)
+        info = QLabel()
+        info.setPixmap(make_icon("info", theme.color("gold"), 15).pixmap(15, 15))
+        lay.addWidget(info, 0, Qt.AlignmentFlag.AlignTop)
+        self.footer_text = QLabel(view.footer_text(ScanResult([], [], {})))
+        self.footer_text.setObjectName("footerText")
+        self.footer_text.setWordWrap(True)
+        self.footer_text.setSizePolicy(QSizePolicy.Policy.Expanding,
+                                       QSizePolicy.Policy.Preferred)
+        lay.addWidget(self.footer_text, 1)
+        self.warnings_btn = QPushButton()
+        self.warnings_btn.clicked.connect(self._show_warnings)
+        self.warnings_btn.hide()
+        lay.addWidget(self.warnings_btn)
+        close = QPushButton("Close")
+        close.clicked.connect(self.accept)
+        lay.addWidget(close)
+        return foot
+
+    # ---- scanning -----------------------------------------------------------
+
+    def rescan(self) -> None:
+        if self._worker is not None and self._worker.isRunning():
+            return
+        self.rescan_btn.setEnabled(False)
+        self._show_message("Scanning…")
+        QGuiApplication.processEvents()
+        try:
+            snap = capture(self._vfs_source())
+        except Exception as exc:  # noqa: BLE001 - an organizer failure must not close MO2
+            self._failed(f"{type(exc).__name__}: {exc}")
+            return
+        self._worker = ScanWorker(snap, self)
+        self._worker.done.connect(self._scanned)
+        self._worker.failed.connect(self._failed)
+        self._worker.start()
+
+    def _scanned(self, result: ScanResult) -> None:
+        self.rescan_btn.setEnabled(True)
+        self.result = result
+        self._by_id = {b.id: b for b in result.binds}
+        s = summary(result)
+        self.pills["binds"].setText(f"{s.binds} binds")
+        self.pills["conflicts"].setText(f"{s.conflicts} conflicts · {s.conflict_binds} binds")
+        self.pills["overlaps"].setText(f"{s.overlaps} overlap warnings")
+        self.pills["sources"].setText(f"{s.sources} sources")
+        self.pills["modifier"].setText(f"{s.modifier_warnings} modifier warnings")
+        self.pills["unbound"].setText(f"{s.unbound} unbound · {s.unpaired} unpaired")
+        self.footer_text.setText(view.footer_text(result))
+        n = len(result.warnings)
+        self.warnings_btn.setText(f"{n} warning{'s' * (n != 1)}")
+        self.warnings_btn.setVisible(bool(n))
+        self._refresh()
+
+    def _failed(self, message: str) -> None:
+        self.rescan_btn.setEnabled(True)
+        self._show_message(f"The scan failed: {message}")
+
+    def _show_message(self, text: str) -> None:
+        self.message.setText(text)
+        self.stack.setCurrentWidget(self.message)
+
+    # ---- table --------------------------------------------------------------
+
+    def current_filter(self) -> view.Filter:
+        return view.Filter(self.filter_box.text(), self.device.value(),
+                           self.conflicts_only.isChecked())
+
+    def _refresh(self) -> None:
+        if self.result is None:
+            return
+        keep = self._current()
+        flt = self.current_filter()
+        binds = [b for b in self.result.binds if flt.accepts(b, self.result)]
+        groups = view.group(binds, self.result, self.grouping.value(), self._sort_col,
+                            self._descending)
+        self.model.rebuild(groups, self.result)
+        for row in self.model.groups:
+            self.tree.setFirstColumnSpanned(row, QModelIndex(), True)
+        self.tree.expandAll()
+        if not binds:
+            self._show_message("No binds match this filter." if self.result.binds
+                               else "No keybinds found in this profile.")
+        else:
+            self.stack.setCurrentWidget(self.tree)
+        target = self._find_row(keep.id if keep else None) or self._first_bind()
+        if target is not None and target.isValid():
+            self.tree.setCurrentIndex(target)
+            self.tree.scrollTo(target)
+        else:
+            self.detail.show_detail(None)
+
+    def _first_bind(self) -> QModelIndex | None:
+        for row in range(self.model.rowCount()):
+            idx = self.model.index(row, 0)
+            if idx.data(KIND_ROLE) == "bind":
+                return idx
+            if self.model.rowCount(idx):
+                return self.model.index(0, 0, idx)
+        return None
+
+    def _find_row(self, bind_id) -> QModelIndex | None:
+        if bind_id is None:
+            return None
+        hits = self.model.match(self.model.index(0, 0), ID_ROLE, bind_id, 1,
+                                Qt.MatchFlag.MatchExactly | Qt.MatchFlag.MatchRecursive)
+        return hits[0] if hits else None
+
+    def _sort_clicked(self, col: int) -> None:
+        name = view.SORTABLE.get(col)
+        if name is not None:
+            self._descending = (not self._descending) if name == self._sort_col else False
+            self._sort_col = name
+            self.model.set_sort(col, self._descending)
+            self._refresh()
+
+    def _bind_at(self, index: QModelIndex):
+        return self._by_id.get(index.data(ID_ROLE)) if index.isValid() else None
+
+    def _current(self):
+        return self._bind_at(self.tree.currentIndex())
+
+    def _selected(self, current: QModelIndex, _previous=None) -> None:
+        b = self._bind_at(current)
+        if b is None:
+            self.detail.show_detail(None)
+            return
+        sev = view.row_severity(b, self.result)
+        self.detail.show_detail(view.detail(b, self.result), sev is Severity.CONFLICT,
+                                b.chord is not None)
+
+    def _clicked(self, index: QModelIndex) -> None:
+        if index.column() == COL_OPEN:
+            self._open(self._bind_at(index))
+
+    # ---- actions ------------------------------------------------------------
+
+    def _open(self, b) -> None:
+        """Open the bind's real file in the OS default app (VS Code at the line is M4)."""
+        if b is None or not b.source.real_path:
+            return
+        path = b.source.real_path
+        if not os.path.isfile(path):
+            self.detail.show_notice("This file is gone since the scan. Rescan to refresh.")
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+        if b.source.line:
+            self.detail.show_notice(f"Look for {b.source.setting} on line {b.source.line}.")
+
+    def _show_in_folder(self) -> None:
+        b = self._current()
+        if b is None or not b.source.real_path:
+            return
+        path = os.path.normpath(b.source.real_path)
+        if sys.platform == "win32" and os.path.exists(path):
+            subprocess.Popen(["explorer", "/select,", path])  # noqa: S603,S607
+        else:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
+
+    def _copy_path(self) -> None:
+        b = self._current()
+        if b is not None and b.source.real_path:
+            QGuiApplication.clipboard().setText(b.source.real_path)
+            self.detail.show_notice("Path copied.")
+
+    def _show_warnings(self) -> None:
+        if not self.result or not self.result.warnings:
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle("Scan warnings")
+        n = len(self.result.warnings)
+        box.setText(f"{n} file{'s' * (n != 1)} or setting{'s' * (n != 1)} could not be read "
+                    "as expected. Their other binds are still listed.")
+        box.setDetailedText("\n".join(self.result.warnings))
+        box.exec()
+
+    # ---- persistence --------------------------------------------------------
+
+    def _restore(self) -> None:
+        geometry = self._store.get("geometry", "")
+        if geometry:
+            self.restoreGeometry(QByteArray.fromHex(geometry.encode("ascii")))
+        self.grouping.set_value(self._store.get("group_by", "Key"))
+        self.device.set_value(self._store.get("device", "All"))
+
+    def _save(self) -> None:
+        self._store.set("geometry", bytes(self.saveGeometry().toHex()).decode("ascii"))
+        self._store.set("group_by", self.grouping.value())
+        self._store.set("device", self.device.value())
+
+    def done(self, code: int) -> None:
+        self._save()
+        if self._worker is not None:
+            self._worker.wait()          # a scan takes well under a second
+        super().done(code)
+
+
+def _esc(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")

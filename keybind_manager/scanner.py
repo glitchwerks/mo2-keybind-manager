@@ -57,6 +57,9 @@ def scan(vfs, parsers=None, frameworks=None) -> ScanResult:
             else:
                 binds.append(b)
         cant_read.extend(c for c in result.cant_read if not framework_of(c.mod, frameworks))
+    misses = sorted(getattr(vfs, "misses", ()))     # a SnapshotVfs gap: a bug, not a mod's fault
+    if misses:
+        warnings.append(f"Scanner: not in the VFS snapshot: {', '.join(misses)}")
     binds = [dataclasses.replace(b, id=i) for i, b in enumerate(binds, start=1)]
     findings = conflicts.find(binds)
     return ScanResult(binds, findings, conflicts.by_bind(findings), warnings, cant_read,
