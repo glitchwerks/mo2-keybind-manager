@@ -90,6 +90,14 @@ class TestOpenAt(unittest.TestCase):
         self.assertEqual(done.editor, "")
         self.assertEqual(run.calls, [])
 
+    def test_a_malformed_template_falls_back_with_the_reason(self):
+        run = Recorder()
+        done = open_at(PATH, 7, 'ed "{path}', which=no_which, isfile=lambda p: True,
+                       popen=run, env={})
+        self.assertEqual((done.ok, done.editor, done.error),
+                         (False, "editor_command", "No closing quotation"))
+        self.assertEqual(run.calls, [])
+
     def test_a_template_that_cannot_start_reports_why(self):
         run = Recorder(FileNotFoundError(2, "No such file"))
         done = open_at(PATH, 7, "nope.exe {path}", which=no_which, isfile=lambda p: False,

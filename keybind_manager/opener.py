@@ -80,7 +80,10 @@ def open_at(path: str, line: int | None, template: str = "", *,
             which=shutil.which, isfile=os.path.isfile, popen=subprocess.Popen,
             env=None) -> Opened:
     vscode = None if template.strip() else find_vscode(which, isfile, env)
-    argv = command(path, line, template, vscode)
+    try:
+        argv = command(path, line, template, vscode)
+    except ValueError as exc:   # an unmatched quote in the user's template
+        return Opened(False, "editor_command", str(exc))
     if argv is None:
         return Opened(False, "")
     editor = VSCODE if vscode else os.path.basename(argv[0])
