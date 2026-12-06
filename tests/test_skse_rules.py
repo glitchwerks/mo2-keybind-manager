@@ -15,7 +15,7 @@ P = "SKSE/Plugins"
 # (mod folder, file, content, {action: expected key label or status})
 CASES = [
     ("SSE Display Tweaks", "SSEDisplayTweaks.ini",
-     "[Miscellaneous]\nX = 1\n\n[OSD]\n#  ComboKey=1 and ToggleKey=0xD2 is Left Shift + Insert\n"
+     "[Miscellaneous]\nX = 1\n\n[OSD]\nEnable = true\n#  ComboKey=1 and ToggleKey=0xD2 is Left Shift + Insert\n"
      "ComboKey = 1\nToggleKey = 0xD2\n",
      {"Toggle on-screen display": "LShift + Insert"}),
     ("Immersive Equipment Displays", "ImmersiveEquipmentDisplays.ini",
@@ -176,15 +176,56 @@ class TestBehaviour(unittest.TestCase):
         self.assertEqual((b.action, b.status), ("Open sleep menu in bed (uses Wait)",
                                                 BindStatus.SAME_AS_GAME))
         self.assertFalse(b.counts)
+        from keybind_manager.model import ScanResult
+        from keybind_manager.scanner import summary
+        self.assertEqual(summary(ScanResult([b], [], {})).unbound, 0)
         r, _ = self.parse({f"mods/S/{P}/SleepInBedSKSE.ini": "[Input]\niSleepKey=-2\n"})
         self.assertEqual(r.binds[0].status, BindStatus.UNBOUND)
+
+    def test_unreadable_winner_still_shadows_lower_copies(self):
+        from unittest import mock
+        from keybind_manager.parsers import skse_rules
+        real = skse_rules.read_text
+
+        def read(path):
+            if "High" in path:
+                raise PermissionError(13, "Permission denied", path)
+            return real(path)
+        with mock.patch.object(skse_rules, "read_text", read):
+            r, root = self.parse({f"mods/Low/{P}/TK Dodge RE.ini": "[Main]\nDodgeHotkey = 16\n",
+                                  f"mods/High/{P}/TK Dodge RE.ini": "[Main]\nDodgeHotkey = 42\n"},
+                                 ["Low", "High"])
+        self.assertEqual(r.binds, [])
+        self.assertEqual(r.warnings, ["High: SKSE/Plugins/TK Dodge RE.ini: Permission denied"])
+
+    def test_duplicate_json_key_does_not_crash(self):
+        r, _ = self.parse({f"mods/S/{P}/SmoothCam.json":
+                           '{"other": {"nested": 1}, "other": 0, "modToggleKey": 47}'})
+        self.assertEqual([outcome(b) for b in r.binds], ["V"])
+
+    def test_out_of_range_code_warns(self):
+        r, _ = self.parse({f"mods/T/{P}/TK Dodge RE.ini": "[Main]\nDodgeHotkey = 255\n"})
+        self.assertEqual(r.binds, [])
+        self.assertIn("DodgeHotkey", r.warnings[0])
+
+    def test_display_tweaks_enable_default_and_custom(self):
+        base = f"mods/SDT/{P}/SSEDisplayTweaks.ini"
+        r, _ = self.parse({base: "[OSD]\nEnable = false\nToggleKey = 0x44\n"})
+        self.assertEqual(r.binds, [])
+        r, _ = self.parse({base: "[OSD]\nToggleKey = 0x44\n"})     # Enable defaults to off
+        self.assertEqual(r.binds, [])
+        r, _ = self.parse({base: "[OSD]\nEnable = true\nToggleKey = 0\n"})
+        self.assertEqual(outcome(r.binds[0]), "Insert")
+        r, _ = self.parse({base: "[OSD]\nEnable = true\nToggleKey = 0xD2\n",
+                           f"mods/SDT/{P}/SSEDisplayTweaks_custom.ini": "[OSD]\nToggleKey = 0x44\n"})
+        self.assertEqual(outcome(r.binds[0]), "F10")
 
     def test_toml_and_list_combo(self):
         rules = {"plugins": [{"name": "T", "files": [f"{P}/T.toml"], "binds": [
             {"action": "Debug overlay", "key": "Hotkeys:DebugHotkey", "combo": True},
             {"action": "Menu", "key": "Hotkeys:MenuKey", "codes": "name"}]}]}
         files = {"rules.json": json.dumps(rules),
-                 f"mods/T/{P}/T.toml": '[Hotkeys]\nDebugHotkey = [56, 50]  # LAlt + M\nMenuKey = "F10"\n'}
+                 f"mods/T/{P}/T.toml": '[Hotkeys]\nDebugHotkey = [56, 50]  # LAlt + M\nMenuKey = \'F10\'\n'}
         with TempTree(files) as root:
             r = SkseRulesParser(os.path.join(root, "rules.json")).parse(DirVfs(root))
         self.assertEqual(r.warnings, [])

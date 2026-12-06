@@ -304,7 +304,7 @@
     "file": "SKSE/Plugins/SSEDisplayTweaks.ini",
     "origin": "SSE Display Tweaks",
     "set_in": "Mod file",
-    "line": 5,
+    "line": 6,
     "setting": "OSD:ToggleKey",
     "raw": "0x32"
    },

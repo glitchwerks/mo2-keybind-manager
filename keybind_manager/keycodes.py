@@ -121,6 +121,11 @@ def device_of(code: int) -> str:
     return "Keyboard"
 
 
+def is_valid_code(code: int) -> bool:
+    """A Papyrus code: keyboard 1-237, mouse 256-265, gamepad 266-281."""
+    return 1 <= code <= 237 or MOUSE_BASE <= code <= GAMEPAD_LAST
+
+
 def is_unbound(code: int | None) -> bool:
     """MCM unbound values are -1 and 0; anything negative counts too."""
     return code is None or code <= 0

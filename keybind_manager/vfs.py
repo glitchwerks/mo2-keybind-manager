@@ -69,6 +69,13 @@ def resolve(vfs: Vfs, vfs_path: str) -> str:
     return copies[0].real_path if copies else ""
 
 
+def read_error(exc: Exception) -> str:
+    """Why a read failed, without the physical path (exports stay path-free)."""
+    if isinstance(exc, OSError):
+        return exc.strerror or type(exc).__name__
+    return str(exc)
+
+
 def read_text(real_path: str) -> str:
     """Read a mod file as text; tolerant of BOMs and stray non-UTF-8 bytes."""
     with open(real_path, "rb") as f:

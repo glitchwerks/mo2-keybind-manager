@@ -10,8 +10,9 @@ Columns: event, keyboard, mouse, gamepad, three remap flags, event flags.
 chord (last code is the key). ``!0,Activate`` copies that column of event
 ``Activate`` in block 0 (the vanilla Menu Mode block does this).
 
-Blank lines separate context blocks; the game counts them and ignores
-comments. A block is named by a known header among the ``//`` comments
+Blank lines separate context blocks and comments are ignored. A run of
+blank lines ends one block (every shipped controlmap.txt checked reads
+right this way); whether the game counts each blank line is unverified. A block is named by a known header among the ``//`` comments
 before its first event ("// Main Gameplay", "// Lockpicking"), else by the
 vanilla block order. Contexts are known, unlike mod hotkeys.
 
@@ -30,7 +31,7 @@ from dataclasses import dataclass
 
 from ..keycodes import controlmap_to_code, parse_int
 from ..model import GAMEPLAY, BindStatus, KeyChord, Keybind, ParseResult, SetIn, SourceRef
-from ..vfs import Vfs, read_text, set_in_for
+from ..vfs import Vfs, read_error, read_text, set_in_for
 from .mcm_common import owner_of
 
 KIND = "controlmap.txt"
@@ -257,7 +258,7 @@ class ControlMapParser:
             with open(path, "rb") as fp:
                 data = fp.read()
         except OSError as exc:
-            result.warnings.append(f"ControlMap_Custom.txt: {exc}")
+            result.warnings.append(f"ControlMap_Custom.txt: {read_error(exc)}")
             return pairs
         if b"\x00" in data:
             result.warnings.append(
@@ -285,7 +286,7 @@ class ControlMapParser:
         try:
             fields, warns = scan_controlmap(read_text(real_path))
         except OSError as exc:
-            result.warnings.append(f"{owner}: {vfs_path}: {exc}")
+            result.warnings.append(f"{owner}: {vfs_path}: {read_error(exc)}")
             return None
         result.warnings.extend(f"{owner}: {vfs_path} {w}" for w in warns)
         return fields

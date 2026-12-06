@@ -32,7 +32,7 @@ class ReShadeParser:
                     f"{entry.value!r} is not a key")
                 continue
             mods = {code for flag, code in zip(parts[1:4], FLAG_CODES) if flag}
-            add_bind(result, KIND, action_name(entry.key), ref, layers,
+            add_bind(result, action_name(entry.key), ref, layers,
                      vk_to_dik(vk) if vk else None, mods)
         return result
 

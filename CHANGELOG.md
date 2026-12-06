@@ -16,8 +16,15 @@ All notable changes to this project are documented here. This project adheres to
     a later file (`TheosRenderPipeline.User.ini`) overriding per setting; a modifier
     with no key is Unpaired; a setting that reuses a game control's key (Sleep in
     Bed `-1` = Wait) is listed as "Uses a game control's key" and never conflicts.
+    SSE Display Tweaks reads `SSEDisplayTweaks_custom.ini` over the base file, lists
+    the OSD key only when `[OSD] Enable` is on, and uses Insert for no key, as the
+    plugin does. Codes outside the Papyrus ranges warn instead of entering the
+    conflict engine.
   - ENB (`enblocal.ini`) and ReShade (`ReShade.ini`) hotkeys, as Global binds, from
-    the game folder or a Root Builder `Root/` folder (highest priority wins).
+    the game folder or a Root Builder `Root/` folder (highest priority wins). The
+    owner is the mod whose `Root/` copy declares the key. ENB's `KeyCombination`
+    defaults to Shift when absent; an unreadable one warns and drops the keys held
+    with it.
   - Bundled vanilla control map (`assets/controlmap_vanilla.json`, 168 events, AE
     Creations Menu included), so mod keys are checked against vanilla controls when
     no mod ships a loose `controlmap.txt`.
@@ -62,3 +69,15 @@ All notable changes to this project are documented here. This project adheres to
   referenced event instead of warning.
 - `ControlMap_Custom.txt` is looked for in `Documents\My Games\Skyrim Special
   Edition` first, then the game folder. Its format is still unverified.
+- A file that can't be read keeps its place: lower-priority copies it shadows are
+  never reported as the live value. Warnings carry the reason, not the file's
+  physical path.
+
+### Known gaps
+
+- Immersive Equipment Displays: an in-game change to the UI key is saved to
+  `SKSE/Plugins/IED/Settings.json`, which is not read yet (only the INI is).
+- ReShade modifiers match either side (Shift is LShift or RShift); they are stored
+  as the left key, so a conflict with an RShift chord is missed.
+- Whether the game counts every blank line in `controlmap.txt` as a block break is
+  unverified; a run of blank lines is read as one break.

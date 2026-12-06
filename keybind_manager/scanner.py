@@ -11,7 +11,7 @@ import re
 
 from . import conflicts
 from .keycodes import chord_label
-from .model import ScanResult, Severity
+from .model import BindStatus, ScanResult, Severity
 from .parsers import PARSERS
 
 FRAMEWORKS = os.path.join(os.path.dirname(__file__), "rules", "frameworks.json")
@@ -92,7 +92,8 @@ def summary(result: ScanResult) -> Summary:
         sources=len({b.mod for b in result.binds}),
         modifier_warnings=sum(1 for i in ids(Severity.MODIFIER_WARNING)
                               if not by_id[i].chord.modifiers),
-        unbound=sum(b.chord is None and b.unpaired_modifier is None for b in result.binds),
+        unbound=sum(b.chord is None and b.unpaired_modifier is None
+                    and b.status is not BindStatus.SAME_AS_GAME for b in result.binds),
         unpaired=sum(b.unpaired_modifier is not None for b in result.binds),
     )
 

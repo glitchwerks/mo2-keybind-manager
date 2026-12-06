@@ -47,6 +47,24 @@ class TestEnb(unittest.TestCase):
         self.assertEqual((show.source.origin, show.source.set_in), ("My ENB", SetIn.MOD_FILE))
         self.assertEqual([l.origin for l in show.layers], ["Game root"])
 
+    def test_combination_default_zero_and_bad(self):
+        def parse(text):
+            with TempTree({"gameroot/enblocal.ini": "[INPUT]\n" + text}) as root:
+                return EnbParser().parse(DirVfs(root))
+        self.assertEqual(keys(parse("KeyEditor=13\n")), {"Editor": "LShift + Enter"})
+        self.assertEqual(keys(parse("KeyCombination=0\nKeyEditor=13\n")), {"Editor": "Enter"})
+        r = parse("KeyCombination=banana\nKeyEditor=13\nKeyShowFPS=106\n")
+        self.assertEqual(keys(r), {"Show FPS": "Num *"})
+        self.assertIn("KeyCombination", r.warnings[0])
+
+    def test_owner_is_the_mod_that_ships_the_file(self):
+        files = {"mods/Low/Root/enblocal.ini": ENB,
+                 "mods/Patch/Root/enblocal.ini": ENB.replace("KeyShowFPS=106", "KeyShowFPS=0")}
+        with TempTree(files) as root:
+            r = EnbParser().parse(DirVfs(root, ["Low", "Patch"]))
+        show = next(b for b in r.binds if b.action == "Show FPS")
+        self.assertEqual((show.mod, show.source.origin), ("Low", "Patch"))
+
     def test_absent_file_is_silent(self):
         with TempTree({"mods/A/x.txt": ""}) as root:
             r = EnbParser().parse(DirVfs(root))

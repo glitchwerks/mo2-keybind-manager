@@ -14,10 +14,11 @@ import json
 import os
 from dataclasses import dataclass
 
-from ..keycodes import is_unbound, name_to_code, parse_chord, parse_int, vk_to_dik
+from ..keycodes import (is_unbound, is_valid_code, name_to_code, parse_chord, parse_int,
+                        vk_to_dik)
 from ..model import GAMEPLAY, BindStatus, KeyChord, Keybind, ParseResult, SourceRef
 from ..textlines import JsonError, ini_lookup, load_json, scan_ini
-from ..vfs import Vfs, read_text, set_in_for
+from ..vfs import Vfs, read_error, read_text, set_in_for
 from .mcm_common import owner_of
 
 KIND = "SKSE plugin"
@@ -40,7 +41,8 @@ class _File:
             try:
                 text = read_text(copy.real_path)
             except OSError as exc:
-                result.warnings.append(f"{copy.origin}: {vfs_path}: {exc}")
+                result.warnings.append(f"{copy.origin}: {vfs_path}: {read_error(exc)}")
+                self.copies.append({})      # keep its place: it still shadows lower copies
                 continue
             set_in = set_in_for(vfs, vfs_path, copy.real_path)
 
@@ -79,8 +81,11 @@ def _json_values(text: str, ref) -> dict[str, Value] | None:
         if not path or not all(isinstance(p, str) for p in path):
             continue
         node = doc.data
-        for p in path:
-            node = node[p]
+        try:
+            for p in path:
+                node = node[p]
+        except (KeyError, TypeError):   # a duplicate key replaced this branch
+            continue
         if isinstance(node, dict):
             continue
         raw = json.dumps(node)
@@ -89,9 +94,17 @@ def _json_values(text: str, ref) -> dict[str, Value] | None:
     return out
 
 
+def _unquote(text: str) -> str:
+    """Drop one pair of matching quotes: TOML allows "F10" and 'F10'."""
+    text = text.strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+        return text[1:-1].strip()
+    return text
+
+
 def _code(text: str, codes: str, device: str = "") -> int | None:
     """One key in the rule's code scheme; 0 = no key; None = not readable."""
-    text = text.strip().strip('"')
+    text = _unquote(text)
     if codes in ("vk", "vk_or_name"):
         value = parse_int(text)
         if value is not None:
@@ -108,7 +121,7 @@ def _chord(text: str, rule: dict) -> tuple[int, frozenset[int]] | None | str:
     limit = rule.get("unbound_at_or_above")
     codes = rule.get("codes", "dik")
     if rule.get("combo"):
-        stripped = text.strip().strip('"')
+        stripped = _unquote(text)
         if stripped in ("", "[]"):
             return None
         chord = parse_chord(stripped)
@@ -122,13 +135,13 @@ def _chord(text: str, rule: dict) -> tuple[int, frozenset[int]] | None | str:
                 return "bad"
         if limit is not None and key >= limit:
             return None
-        return key, mods
+        return (key, mods) if all(map(is_valid_code, {key, *mods})) else "bad"
     code = _code(text, codes, rule.get("device", ""))
     if code is None:
         return "bad"
     if is_unbound(code) or (limit is not None and code >= limit):
         return None
-    return code, frozenset()
+    return (code, frozenset()) if is_valid_code(code) else "bad"
 
 
 class SkseRulesParser:
@@ -163,6 +176,10 @@ class SkseRulesParser:
         return winner, [v.ref for v in layers]
 
     def _bind(self, files, owner: str, rule: dict, result: ParseResult):
+        if "enabled_by" in rule:    # the plugin registers the key only when this is on
+            switch, _ = self._lookup(files, rule["enabled_by"])
+            if switch is None or _unquote(switch.text).casefold() not in ("1", "true"):
+                return
         value, layers = self._lookup(files, rule["key"])
         if value is None:
             return      # setting absent: an older or newer plugin version
@@ -172,12 +189,14 @@ class SkseRulesParser:
                       layers=tuple(layers),
                       can_store_modifier=bool(rule.get("combo") or "modifier" in rule
                                               or "modifier_flags" in rule))
-        same_as = rule.get("same_as", {}).get(value.text.strip().strip('"'))
+        same_as = rule.get("same_as", {}).get(_unquote(value.text))
         if same_as:     # the plugin reuses a game control's key: not a key of its own
             common["action"] = f"{rule['action']} (uses {same_as})"
             result.binds.append(Keybind(chord=None, status=BindStatus.SAME_AS_GAME, **common))
             return
         chord = _chord(value.text, rule)
+        if chord is None and "default_key" in rule:     # the plugin resets no key to this
+            chord = rule["default_key"], frozenset()
         if chord == "bad":
             result.warnings.append(
                 f"{owner}: {value.ref.vfs_path} line {value.ref.line}: "
@@ -189,7 +208,7 @@ class SkseRulesParser:
         if "modifier" in rule:
             mod_value, _ = self._lookup(files, rule["modifier"])
             if mod_value is not None:
-                text = mod_value.text.strip().strip('"')
+                text = _unquote(mod_value.text)
                 if "modifier_values" in rule:
                     code = rule["modifier_values"].get(text)
                     mod = (code, frozenset()) if code else None
@@ -204,7 +223,7 @@ class SkseRulesParser:
                     modifier_ref = mod_value.ref
         for setting, code in rule.get("modifier_flags", {}).items():
             flag, _ = self._lookup(files, setting)
-            if flag is not None and flag.text.strip().casefold() in ("1", "true"):
+            if flag is not None and _unquote(flag.text).casefold() in ("1", "true"):
                 modifiers.add(code)
         if chord is None:
             if modifiers:   # a modifier with no key to pair with
