@@ -51,15 +51,15 @@ class KeybindManagerTool(mobase.IPluginTool):
     def display(self):
         if not self._organizer:
             return
-        from .ui.dialog import KeybindDialog
+        from .ui.dialog import KeybindDialog, show_once
         from .vfs import OrganizerVfs
 
         organizer = self._organizer
-        dialog = KeybindDialog(lambda: OrganizerVfs(organizer), organizer.profileName(),
-                               _PersistentStore(organizer, self.name()), self._parent_widget,
-                               editor_command=str(organizer.pluginSetting(
-                                   self.name(), "editor_command") or ""))
-        dialog.exec()
+        profile = organizer.profileName()
+        show_once(profile, lambda: KeybindDialog(
+            lambda: OrganizerVfs(organizer), profile,
+            _PersistentStore(organizer, self.name()), self._parent_widget,
+            editor_command=str(organizer.pluginSetting(self.name(), "editor_command") or "")))
 
 
 class _PersistentStore:

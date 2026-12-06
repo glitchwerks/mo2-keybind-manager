@@ -595,5 +595,36 @@ class KeybindDialog(QDialog):
         super().done(code)
 
 
+_SHOWN: dict[str, object] = {}     # "dialog": the open KeybindDialog, "key": its profile
+
+
+def show_once(key: str, make: Callable[[], "KeybindDialog"]) -> "KeybindDialog":
+    """Show the dialog modeless, so MO2 stays usable while it is open.
+
+    Opening it again brings the open one to the front; for another profile
+    the old one closes and a new one scans that profile.
+    """
+    dialog = _SHOWN.get("dialog")
+    if dialog is not None and _SHOWN.get("key") == key:
+        dialog.showNormal() if dialog.isMinimized() else dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+        return dialog
+    if dialog is not None:
+        dialog.reject()
+    dialog = make()
+    dialog.setModal(False)
+    _SHOWN.update(dialog=dialog, key=key)
+
+    def closed(_code, d=dialog):
+        if _SHOWN.get("dialog") is d:
+            _SHOWN.clear()
+        d.deleteLater()
+
+    dialog.finished.connect(closed)
+    dialog.show()
+    return dialog
+
+
 def _esc(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")

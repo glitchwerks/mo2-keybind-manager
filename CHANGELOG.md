@@ -7,6 +7,10 @@ All notable changes to this project are documented here. This project adheres to
 
 ### Added
 
+- The dialog is modeless: MO2 stays usable while it is open. Tools > Keybind Manager
+  again brings the open window to the front (Rescan picks up changes); for another
+  profile it closes and opens a new one.
+
 - **Contexts filter:** a Contexts menu lists every context in the scan with its bind
   count. Unticked contexts leave the table, the summary pills and the conflict check
   (a Global ENB/ReShade bind is matched only against the contexts still shown). The
