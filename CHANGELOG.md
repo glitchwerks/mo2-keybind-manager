@@ -5,6 +5,10 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-06
+
+First release.
+
 ### Added
 
 - **Column filters:** a funnel on each column header (Key, Mod, Action, Context, Source,
@@ -38,12 +42,6 @@ All notable changes to this project are documented here. This project adheres to
   they work in. Photo Mode's in-mode controls (tabs, take photo, freeze, reset, pan)
   are now Photo Mode, not Gameplay, which removes its false conflicts with the
   control map; its open key stays Gameplay.
-
-## [1.0.0] - 2026-12-06
-
-First release.
-
-### Added
 
 - **Release readiness (milestone 4):**
   - Open source file (button, double-click, Enter, the row's open icon) opens the
