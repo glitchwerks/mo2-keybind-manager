@@ -1,0 +1,40 @@
+name: Parser / rule request
+description: A mod or SKSE plugin keybind source is missing or read wrong.
+labels: ["enhancement", "parser"]
+body:
+  - type: markdown
+    attributes:
+      value: Do not attach Bethesda or other copyrighted files. Paste the few relevant lines instead.
+  - type: input
+    id: mod
+    attributes:
+      label: Mod or SKSE plugin name
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Link to the mod page
+    validations:
+      required: true
+  - type: input
+    id: path
+    attributes:
+      label: Config file path
+      description: Relative to the mod folder or game root.
+      placeholder: "SKSE/Plugins/Example.ini"
+    validations:
+      required: true
+  - type: textarea
+    id: lines
+    attributes:
+      label: Example bind lines
+      description: The lines that set a key, with their section header if INI.
+      render: ini
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: How keys are written (DXScanCodes, names, modifiers) and what currently shows in the dialog.
