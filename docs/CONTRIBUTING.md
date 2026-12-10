@@ -68,21 +68,3 @@ Versions follow [SemVer](https://semver.org/spec/v2.0.0.html).
 Patch releases are another release from `main`; no release branches unless a need appears.
 
 No tag exists yet. `VERSION` is 1.0.0 and the changelog already has a `[1.0.0]` heading, so the first release skips step 1: tag `v1.0.0` on `main` and continue from step 2. Before tagging, confirm `[Unreleased]` holds nothing that belongs in 1.0.0.
-
-## Setting up labels (one-time)
-
-Run from the repo root with `gh` authenticated. Re-running fails on existing labels; use `gh label edit` to change one.
-
-```powershell
-gh label create bug --color d73a4a --description "Something is broken or wrong"
-gh label create enhancement --color a2eeef --description "New feature or improvement"
-gh label create docs --color 0075ca --description "Documentation only"
-gh label create chore --color cfd3d7 --description "CI, release, refactor, tooling"
-gh label create parser --color 5319e7 --description "Parser, rules JSON or SKSE keybind source"
-gh label create needs-info --color fbca04 --description "Waiting on the reporter"
-gh label create needs-review --color 0e8a16 --description "Request a CodeRabbit review (PRs only)"
-gh label create blocked --color b60205 --description "Waiting on something outside this repo"
-gh label create "good first issue" --color 7057ff --description "Small and well scoped"
-gh label create duplicate --color cccccc --description "Already tracked elsewhere"
-gh label create wontfix --color ffffff --description "Out of scope"
-```
