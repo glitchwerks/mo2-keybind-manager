@@ -5,6 +5,10 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- **Deploy script:** `python tools/deploy.py [--dry-run]` copies the plugin into the MO2 install named by `MO2_DIR` in `.env` (see `.env.example`).
+
 ## [1.0.0] - 2026-12-06
 
 First release.

@@ -117,6 +117,18 @@ Build the release zip with `python tools/package_plugin.py`.
 Contributing: issue types, labels, branching and the release process are in
 [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
+### Deploying to MO2
+
+To test a working copy in MO2 without building a zip, copy `.env.example` to `.env`
+and set `MO2_DIR` to the MO2 install folder (the one that contains `plugins/`), then run:
+
+```bash
+python tools/deploy.py            # replace plugins/keybind_manager
+python tools/deploy.py --dry-run  # preview only
+```
+
+Restart MO2 afterwards. Only `plugins/keybind_manager/` is touched; `.env` is gitignored.
+
 ### Checking in MO2
 
 Unzip the release into MO2's `plugins/` folder, restart MO2, then:
