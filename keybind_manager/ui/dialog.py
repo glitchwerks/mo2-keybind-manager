@@ -75,7 +75,7 @@ class KeybindDialog(QDialog):
         self.setObjectName("KeybindDialog")
         self.setWindowTitle("Keybind Manager")
         self.setStyleSheet(theme.stylesheet())
-        self.setFont(theme.font(theme.BODY, 13))
+        self.setFont(theme.font(theme.BODY, theme.FS_SM))
         self.resize(1280, 860)
         self._vfs_source = vfs_source
         self._store = store or Store()
@@ -111,15 +111,15 @@ class KeybindDialog(QDialog):
     def _build_header(self, profile: str) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
-        lay.setContentsMargins(24, 18, 24, 12)
-        lay.setSpacing(10)
+        lay.setContentsMargins(theme.GUTTER, theme.SP_L, theme.GUTTER, theme.SP_M)
+        lay.setSpacing(theme.SP_M)
 
         top = QHBoxLayout()
         titles = QVBoxLayout()
-        titles.setSpacing(2)
+        titles.setSpacing(theme.SP_XS)
         title = QLabel("Keybind Manager")
         title.setObjectName("title")
-        title.setFont(theme.font(theme.HEADING, 24, QFont.Weight.Bold, spacing=6))
+        title.setFont(theme.font(theme.HEADING, theme.FS_TITLE, QFont.Weight.Bold, spacing=6))
         self.profile_label = QLabel(f"Profile: <b style='color:{theme.PALETTE['bone']}'>"
                                     f"{_esc(profile)}</b>")
         self.profile_label.setObjectName("profile")
@@ -134,7 +134,7 @@ class KeybindDialog(QDialog):
         lay.addWidget(DiamondDivider())
 
         pills = QHBoxLayout()
-        pills.setSpacing(10)
+        pills.setSpacing(theme.SP_S)
         self.pills: dict[str, QLabel] = {}
         for key, tone in (("binds", ""), ("conflicts", "conflict"), ("overlaps", "overlap"),
                           ("sources", ""), ("modifier", "modifier"), ("unbound", "muted")):
@@ -148,7 +148,7 @@ class KeybindDialog(QDialog):
         lay.addLayout(pills)
 
         controls = QHBoxLayout()
-        controls.setSpacing(12)
+        controls.setSpacing(theme.SP_M)
         self.filter_box = QLineEdit()
         self.filter_box.setPlaceholderText(
             "Filter by key, modifier, mod or action… e.g. shift g (space = AND)")
@@ -177,6 +177,8 @@ class KeybindDialog(QDialog):
         self.conflicts_only = QCheckBox("Conflicts only")
         self.conflicts_only.toggled.connect(lambda _: self._refresh())
         controls.addWidget(self.conflicts_only)
+        for plain in (group_label, self.conflicts_only):
+            plain.setMinimumHeight(theme.CONTROL_H)    # same row height as the boxed controls
         lay.addLayout(controls)
         return w
 
@@ -203,11 +205,12 @@ class KeybindDialog(QDialog):
         self.tree.setHeader(header)
         header.filter_clicked.connect(self.open_column_filter)
         header.setStretchLastSection(False)
+        header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         header.setSectionsClickable(True)
         self.model.set_sort(COL_KEY, False)
         header.sectionClicked.connect(self._sort_clicked)
         for col, (mode, width) in enumerate((
-                (QHeaderView.ResizeMode.Fixed, 38), (QHeaderView.ResizeMode.Interactive, 210),
+                (QHeaderView.ResizeMode.Fixed, 2 * theme.GUTTER), (QHeaderView.ResizeMode.Interactive, 210),
                 (QHeaderView.ResizeMode.Stretch, 0), (QHeaderView.ResizeMode.Stretch, 0),
                 (QHeaderView.ResizeMode.Interactive, 130),
                 (QHeaderView.ResizeMode.Interactive, 120),
@@ -255,10 +258,10 @@ class KeybindDialog(QDialog):
         foot = QFrame()
         foot.setObjectName("footer")
         lay = QHBoxLayout(foot)
-        lay.setContentsMargins(24, 10, 24, 10)
-        lay.setSpacing(12)
+        lay.setContentsMargins(theme.GUTTER, theme.SP_M, theme.GUTTER, theme.SP_M)
+        lay.setSpacing(theme.SP_M)
         info = QLabel()
-        info.setPixmap(make_icon("info", theme.color("gold"), 15).pixmap(15, 15))
+        info.setPixmap(make_icon("info", theme.color("gold"), 16).pixmap(16, 16))
         lay.addWidget(info, 0, Qt.AlignmentFlag.AlignTop)
         self.footer_text = QLabel(view.footer_text(ScanResult([], [], {})))
         self.footer_text.setObjectName("footerText")

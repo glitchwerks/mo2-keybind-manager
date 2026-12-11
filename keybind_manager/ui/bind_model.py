@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PyQt6.QtCore import QModelIndex, QRectF, QSize, Qt
+from PyQt6.QtCore import QModelIndex, QPointF, QRectF, QSize, Qt
 from PyQt6.QtGui import QFont, QFontMetrics, QStandardItem, QStandardItemModel
 from PyQt6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem
 
@@ -116,9 +116,10 @@ class BindModel(QStandardItemModel):
 class BindDelegate(QStyledItemDelegate):
     """Paints every cell: header bands, severity icons, key caps, badges."""
 
-    ROW_H = 34
-    NOTE_H = 50
+    ROW_H = 36
+    NOTE_H = 52
     HEAD_H = 36
+    CHIP_H = 20
 
     def sizeHint(self, option, index):
         if index.data(KIND_ROLE) == "group":
@@ -148,55 +149,76 @@ class BindDelegate(QStyledItemDelegate):
             p.fillRect(r, theme.color(tint))
         p.setPen(theme.color("row_line"))
         p.drawLine(r.bottomLeft(), r.bottomRight())
-        p.setClipRect(option.rect)          # a narrowed column must not paint into the next
         col = index.column()
+        if selected:
+            self._paint_selection(p, option, r, col)
+        p.setClipRect(option.rect)          # a narrowed column must not paint into the next
         conflict = rv.severity is Severity.CONFLICT
+        mid = (self.ROW_H - 14) / 2
         if col == COL_SEVERITY and rv.severity:
             name = theme.ICONS[rv.severity]
-            paint_icon(p, QRectF(r.left() + 12, r.top() + (self.ROW_H - 14) / 2, 14, 14), name,
+            paint_icon(p, QRectF(r.left() + theme.GUTTER, r.top() + mid, 14, 14), name,
                        theme.color(theme.SEVERITY[rv.severity][0]))
         elif col == COL_KEY:
             key_fg = theme.color("ember" if conflict else "bone" if rv.bound else "mute")
             border = theme.color("ember_border" if conflict else "line_hi")
-            end = paint_chord(p, r.left() + 8, r.top() + 7, rv.modifiers, rv.key, big=False,
+            top = r.top() + (self.ROW_H - self.CHIP_H) / 2
+            end = paint_chord(p, r.left() + theme.SP_S, top, rv.modifiers, rv.key, big=False,
                               key_fg=key_fg, key_border=border)
             p.setPen(theme.color("mute"))
-            p.setFont(theme.font(theme.BODY, 11))
-            p.drawText(QRectF(end + 5, r.top() + 7, max(0.0, r.right() - end - 5), 20),
+            p.setFont(theme.font(theme.BODY, theme.FS_XS))
+            p.drawText(QRectF(end + 6, top, max(0.0, r.right() - end - 6), self.CHIP_H),
                        Qt.AlignmentFlag.AlignVCenter, rv.code)
             if rv.note:
                 p.setPen(theme.color("stamina_note"))
-                p.drawText(QRectF(r.left() + 8, r.top() + 30, r.width() - 10, 16),
+                p.drawText(QRectF(r.left() + theme.SP_S, r.top() + self.ROW_H - 4,
+                                  r.width() - theme.SP_L, 16),
                            Qt.AlignmentFlag.AlignVCenter, rv.note)
         elif col == COL_SET_IN:
-            f = theme.font(theme.BODY, 11)
-            w = QFontMetrics(f).horizontalAdvance(rv.set_in) + 12
-            badge = QRectF(r.left() + 8, r.top() + (self.ROW_H - 18) / 2, w, 18)
+            f = theme.font(theme.BODY, theme.FS_XS)
+            w = QFontMetrics(f).horizontalAdvance(rv.set_in) + 2 * theme.SP_S
+            badge = QRectF(r.left() + theme.SP_S, r.top() + (self.ROW_H - self.CHIP_H) / 2, w,
+                           self.CHIP_H)
             p.setRenderHint(p.RenderHint.Antialiasing)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(theme.color("badge_gold" if rv.set_in_gold else "raised"))
-            p.drawRoundedRect(badge, 4, 4)
+            p.drawRoundedRect(badge, theme.RADIUS, theme.RADIUS)
             p.setPen(theme.color("gold_hi" if rv.set_in_gold else "dim"))
             p.setFont(f)
             p.drawText(badge, Qt.AlignmentFlag.AlignCenter, rv.set_in)
         elif col == COL_OPEN:
-            box = QRectF(r.left() + 6, r.top() + (self.ROW_H - 26) / 2, 26, 26)
+            box = QRectF(r.left() + 6, r.top() + (self.ROW_H - 28) / 2, 28, 28)
             p.setRenderHint(p.RenderHint.Antialiasing)
-            p.setPen(theme.color("line_hi"))
+            p.setPen(theme.color("gold_lo" if selected else "line_hi"))
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4)
+            p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), theme.RADIUS, theme.RADIUS)
             paint_icon(p, box.adjusted(6, 6, -6, -6), "open", theme.color("gold"))
         else:
             fg = "bone" if col == COL_MOD or (col == COL_ACTION and rv.bound) else (
                 "mute" if col == COL_ACTION or (col == COL_CONTEXT and not rv.context_known)
                 else "dim")
             p.setPen(theme.color(fg))
-            p.setFont(theme.font(theme.BODY, 13))
-            text_rect = QRectF(r.left() + 8, r.top(), r.width() - 16, self.ROW_H)
+            p.setFont(theme.font(theme.BODY, theme.FS_SM))
+            text_rect = QRectF(r.left() + theme.SP_S, r.top(), r.width() - 2 * theme.SP_S,
+                               self.ROW_H)
             text = QFontMetrics(p.font()).elidedText(index.data() or "", Qt.TextElideMode.ElideRight,
                                                      int(text_rect.width()))
             p.drawText(text_rect, Qt.AlignmentFlag.AlignVCenter, text)
         p.restore()
+
+    @staticmethod
+    def _paint_selection(p, option, r: QRectF, col: int) -> None:
+        """Selected row: a gold bar on the left edge; a gold outline while the table has focus."""
+        focused = option.widget is not None and option.widget.hasFocus()
+        edge = theme.color("gold_hi" if focused else "gold_lo")
+        if focused:
+            p.setPen(edge)
+            p.drawLine(QPointF(r.left(), r.top() + 0.5), QPointF(r.right(), r.top() + 0.5))
+            p.drawLine(QPointF(r.left(), r.bottom() - 0.5), QPointF(r.right(), r.bottom() - 0.5))
+            if col == COL_OPEN:
+                p.drawLine(QPointF(r.right() - 0.5, r.top()), QPointF(r.right() - 0.5, r.bottom()))
+        if col == COL_SEVERITY:
+            p.fillRect(QRectF(r.left(), r.top(), theme.SP_XS, r.height()), edge)
 
     def _paint_group(self, p, option, g: view.Group | None):
         if g is None:
@@ -207,23 +229,23 @@ class BindDelegate(QStyledItemDelegate):
         p.fillRect(r, theme.color(bg))
         p.setPen(theme.color("line"))
         p.drawLine(r.bottomLeft(), r.bottomRight())
-        x = r.left() + 16
+        x = r.left() + theme.GUTTER
         if g.severity is Severity.CONFLICT:
-            paint_icon(p, QRectF(x, r.top() + (r.height() - 15) / 2, 15, 15), "conflict",
+            paint_icon(p, QRectF(x, r.top() + (r.height() - 16) / 2, 16, 16), "conflict",
                        theme.color("ember"))
-            x += 25
-        title_font = theme.font(theme.HEADING, 14, QFont.Weight.Bold, spacing=6)
+            x += 16 + theme.SP_S
+        title_font = theme.font(theme.HEADING, theme.FS_MD, QFont.Weight.Bold, spacing=6)
         p.setFont(title_font)
         p.setPen(theme.color(fg))
         tw = QFontMetrics(title_font).horizontalAdvance(g.title)
         p.drawText(QRectF(x, r.top(), tw + 2, r.height()), Qt.AlignmentFlag.AlignVCenter, g.title)
-        x += tw + 12
-        sub_font = theme.font(theme.BODY, 13)
+        x += tw + theme.SP_M
+        sub_font = theme.font(theme.BODY, theme.FS_SM)
         p.setFont(sub_font)
         sub_color = theme.color(fg)
-        sub_color.setAlphaF(0.85)
+        sub_color.setAlphaF(theme.SUB_ALPHA)
         p.setPen(sub_color)
         sub = QFontMetrics(sub_font).elidedText(g.sub, Qt.TextElideMode.ElideRight,
-                                                int(max(0.0, r.right() - x - 12)))
+                                                int(max(0.0, r.right() - x - theme.SP_M)))
         p.drawText(QRectF(x, r.top(), r.right() - x, r.height()), Qt.AlignmentFlag.AlignVCenter, sub)
         p.restore()

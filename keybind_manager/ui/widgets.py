@@ -81,6 +81,7 @@ class KeyCaps(QWidget):
         width = paint_chord(None, 0, 0, mods, key, big=True, key_fg=theme.color("bone"),
                             key_border=theme.color("line_hi")) if key else 0
         self.setFixedWidth(int(width) + 2)
+        self.setVisible(bool(key))      # an empty caps box would indent the name
         self.update()
 
     def sizeHint(self):
@@ -148,21 +149,20 @@ class DetailPane(QFrame):
         body = QWidget()
         scroll.setWidget(body)
         lay = QVBoxLayout(body)
-        lay.setContentsMargins(18, 18, 18, 18)
-        lay.setSpacing(10)
+        lay.setContentsMargins(theme.SP_L, theme.SP_L, theme.SP_L, theme.SP_L)
+        lay.setSpacing(theme.SP_M)
 
         head = _label("SELECTED BIND", "detailHead")
-        head.setFont(theme.font(theme.HEADING, 12, QFont.Weight.Bold, spacing=12))
+        head.setFont(theme.font(theme.HEADING, theme.FS_XS, QFont.Weight.Bold, spacing=12))
         lay.addWidget(head)
 
         top = QHBoxLayout()
-        top.setSpacing(10)
+        top.setSpacing(theme.SP_M)
         self.caps = KeyCaps()
         top.addWidget(self.caps, 0, Qt.AlignmentFlag.AlignVCenter)
         names = QVBoxLayout()
-        names.setSpacing(0)
-        self.action = _label(wrap=True)
-        self.action.setStyleSheet("font-size: 15px; font-weight: 600;")
+        names.setSpacing(theme.SP_XS)
+        self.action = _label(name="actionName", wrap=True)
         self.mod = _label(name="muted", wrap=True)
         names.addWidget(self.action)
         names.addWidget(self.mod)
@@ -170,13 +170,13 @@ class DetailPane(QFrame):
         lay.addLayout(top)
 
         self.callouts = QVBoxLayout()
-        self.callouts.setSpacing(8)
+        self.callouts.setSpacing(theme.SP_S)
         lay.addLayout(self.callouts)
 
         self.grid = QGridLayout()
-        self.grid.setHorizontalSpacing(10)
-        self.grid.setVerticalSpacing(6)
-        self.grid.setColumnMinimumWidth(0, 80)
+        self.grid.setHorizontalSpacing(theme.SP_M)
+        self.grid.setVerticalSpacing(theme.SP_S)
+        self.grid.setColumnMinimumWidth(0, 88)
         self.grid.setColumnStretch(1, 1)
         lay.addLayout(self.grid)
 
@@ -195,7 +195,7 @@ class DetailPane(QFrame):
         self.open_btn.clicked.connect(self.open_requested)
         lay.addWidget(self.open_btn)
         row = QHBoxLayout()
-        row.setSpacing(8)
+        row.setSpacing(theme.SP_S)
         self.folder_btn = QPushButton("Show in folder")
         self.folder_btn.setObjectName("small")
         self.folder_btn.clicked.connect(self.folder_requested)
@@ -213,8 +213,8 @@ class DetailPane(QFrame):
         reserved = QFrame()
         reserved.setObjectName("reserved")
         rl = QVBoxLayout(reserved)
-        rl.setContentsMargins(12, 12, 12, 12)
-        rl.setSpacing(6)
+        rl.setContentsMargins(theme.SP_M, theme.SP_M, theme.SP_M, theme.SP_M)
+        rl.setSpacing(theme.SP_S)
         cap = _label("Reserved for editing (stretch)", "caption")
         rl.addWidget(cap)
         change = QPushButton("Change key…")
@@ -240,7 +240,7 @@ class DetailPane(QFrame):
         html = f"<b style='color:{theme.PALETTE[colors[tone]]}'>{_esc(title)}</b>"
         html += "".join(f"<br>{_esc(line)}" for line in lines)
         if footnote:
-            html += f"<br><span style='color:#9fb1d6'>{_esc(footnote)}</span>"
+            html += f"<br><span style='color:{theme.PALETTE["magicka_note"]}'>{_esc(footnote)}</span>"
         lbl = _label(html, "callout", wrap=True)
         lbl.setTextFormat(Qt.TextFormat.RichText)
         lbl.setProperty("tone", tone)
@@ -252,8 +252,8 @@ class DetailPane(QFrame):
         box.setObjectName("callout")
         box.setProperty("tone", "modifier")
         lay = QVBoxLayout(box)
-        lay.setContentsMargins(12, 10, 12, 10)
-        lay.setSpacing(6)
+        lay.setContentsMargins(theme.SP_M, theme.SP_S, theme.SP_M, theme.SP_S)
+        lay.setSpacing(theme.SP_S)
         head = _label(title, "jumpHead")
         lay.addWidget(head)
         for bind_id, text in rows:
@@ -294,7 +294,7 @@ class DetailPane(QFrame):
             self.grid.addWidget(_label(k, "gridKey"), row, 0, Qt.AlignmentFlag.AlignTop)
             val = _label(v, wrap=True)
             if k in ("Setting", "Value"):
-                val.setStyleSheet(f"font-family: '{theme.MONO}', monospace; font-size: 12px;")
+                val.setObjectName("gridMono")
             self.grid.addWidget(val, row, 1)
         self.layers.setVisible(bool(d.layers))
         self.layers.setText("Overridden copies:\n" + "\n".join(d.layers) if d.layers else "")
@@ -375,8 +375,8 @@ class ColumnFilterMenu(QMenu):
         box = QWidget()
         box.setObjectName("filterBox")
         lay = QVBoxLayout(box)
-        lay.setContentsMargins(10, 8, 10, 8)
-        lay.setSpacing(6)
+        lay.setContentsMargins(theme.SP_M, theme.SP_S, theme.SP_M, theme.SP_S)
+        lay.setSpacing(theme.SP_S)
         head = QLabel(f"Filter {title}")
         head.setObjectName("jumpHead")
         lay.addWidget(head)
@@ -401,7 +401,8 @@ class ColumnFilterMenu(QMenu):
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.setTextElideMode(Qt.TextElideMode.ElideMiddle)
         self.list.setMinimumWidth(min(440, max(260, self.list.sizeHintForColumn(0) + 36)))
-        self.list.setFixedHeight(min(320, 26 * max(3, len(values)) + 6))
+        row_h = self.list.sizeHintForRow(0) if values else 0
+        self.list.setFixedHeight(min(320, max(row_h, 26) * max(3, len(values)) + 2 * theme.SP_XS))
         self.list.itemChanged.connect(lambda _: self._emit())
         lay.addWidget(self.list)
         clear = QPushButton("Clear filter")
