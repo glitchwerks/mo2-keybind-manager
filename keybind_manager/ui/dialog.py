@@ -253,6 +253,10 @@ class KeybindDialog(QDialog):
         text.setSpacing(theme.SP_XS)
         self.selection_text = QLabel()          # what the sidebar selection shows
         self.selection_text.setObjectName("selectionText")
+        # Never let a long selection summary widen the dialog; it clips instead.
+        self.selection_text.setSizePolicy(QSizePolicy.Policy.Ignored,
+                                          QSizePolicy.Policy.Preferred)
+        self.selection_text.setMinimumWidth(0)
         text.addWidget(self.selection_text)
         self.footer_text = QLabel(view.footer_text(ScanResult([], [], {})))
         self.footer_text.setObjectName("footerText")

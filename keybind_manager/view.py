@@ -218,7 +218,10 @@ def selection_summary(selection: Selection, shown: int, tree) -> str:
         else:
             picked = [m for m in _mods_of(tree, r.context) if (r.context, m) in selection.mods]
             if picked:
-                items.append(f"{r.context}: {', '.join(picked)}")
+                names = picked[:SUMMARY_ITEMS]
+                if len(picked) > SUMMARY_ITEMS:
+                    names.append(f"+{len(picked) - SUMMARY_ITEMS} more")
+                items.append(f"{r.context}: {', '.join(names)}")
     if len(items) > SUMMARY_ITEMS:
         items = items[:SUMMARY_ITEMS] + [f"+{len(items) - SUMMARY_ITEMS} more"]
     return " · ".join([f"Showing {shown}"] + items)

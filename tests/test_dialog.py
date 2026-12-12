@@ -188,6 +188,13 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(d.sidebar.selection.mods, set(mods))
         self.assertEqual(len(self.binds(d)), 18)
 
+    def test_a_long_selection_summary_cannot_widen_the_dialog(self):
+        d = self.shown(self.open())
+        before = d.minimumSizeHint().width()
+        d.selection_text.setText("Showing 99 · Gameplay: " + ", ".join(f"Mod {i:03d}" for i in range(300)))
+        self.app.processEvents()
+        self.assertEqual(d.minimumSizeHint().width(), before)
+
     def test_hiding_through_the_eye_drops_rows_pills_and_conflicts(self):
         store = MemoryStore()
         d = self.shown(self.open(store))
