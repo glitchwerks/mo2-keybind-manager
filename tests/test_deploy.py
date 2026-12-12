@@ -1,0 +1,559 @@
+"""Tests for tools/deploy.py (copy the plugin into a local MO2 install).
+
+Public API contract the implementation must satisfy (module `deploy`,
+imported the same way test_tools.py imports package_plugin, via
+sys.path.insert of tools/ -- tools/ has no __init__.py):
+
+    deploy.DeployError(RuntimeError)
+        Raised for every user-facing failure; message names the problem.
+    deploy.REPO_ROOT, deploy.PLUGIN_DIR, deploy.DEFAULT_ENV_PATH
+        Module constants like package_plugin.py (DEFAULT_ENV_PATH is
+        REPO_ROOT/.env).
+    deploy.load_env(path) -> dict[str, str]
+        Parse KEY=value lines. Blank lines and '#' comment lines ignored,
+        surrounding whitespace and one pair of single/double quotes
+        stripped, last duplicate wins, no variable expansion. Missing file
+        raises DeployError mentioning ".env".
+    deploy.get_mo2_dir(env_path) -> str
+        load_env + validation. Raises DeployError when MO2_DIR is missing or
+        empty (message contains "MO2_DIR"), is not an existing directory, or
+        has no plugins/ subfolder (message contains "plugins").
+    deploy.deploy(mo2_dir, plugin_dir=PLUGIN_DIR, dry_run=False,
+                  license_path=<REPO_ROOT>/LICENSE) -> result
+        Replace <mo2_dir>/plugins/keybind_manager with a copy of plugin_dir
+        (skipping __pycache__ and *.pyc/*.pyo), plus license_path written as
+        keybind_manager/LICENSE. Validates mo2_dir like get_mo2_dir (raises
+        DeployError). The result has attributes `.destination` (str path of
+        the plugin folder in MO2) and `.file_count` (int, files in the
+        deployed tree including LICENSE; the same number is reported by a
+        dry run). dry_run=True changes nothing on disk.
+    deploy.main(argv=None, env_path=DEFAULT_ENV_PATH) -> int
+        CLI entry; supports --dry-run. Returns 0 on success, nonzero after
+        printing the message to stderr on DeployError.
+"""
+
+import contextlib
+import io
+import os
+import sys
+import tempfile
+import unittest
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO_ROOT, "tools"))
+
+import deploy  # noqa: E402
+
+
+def _write(path, text="x"):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
+def _snapshot(root):
+    """Map every relative file path under root to its content."""
+    out = {}
+    for base, _dirs, files in os.walk(root):
+        for fn in files:
+            full = os.path.join(base, fn)
+            with open(full, "rb") as f:
+                out[os.path.relpath(full, root).replace(os.sep, "/")] = f.read()
+    return out
+
+
+class TestLoadEnv(unittest.TestCase):
+    def _load(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, ".env")
+            _write(path, text)
+            return deploy.load_env(path)
+
+    def test_reads_key_value_pairs(self):
+        self.assertEqual(self._load("MO2_DIR=C:/MO2\nOTHER=1\n"),
+                         {"MO2_DIR": "C:/MO2", "OTHER": "1"})
+
+    def test_ignores_blank_lines_and_comments(self):
+        env = self._load("# comment\n\n   \nMO2_DIR=/mo2\n  # indented\n")
+        self.assertEqual(env, {"MO2_DIR": "/mo2"})
+
+    def test_strips_whitespace_and_quotes(self):
+        self.assertEqual(self._load('A = "C:/My Games/MO2" \n')["A"],
+                         "C:/My Games/MO2")
+        self.assertEqual(self._load("B='/x y'\n")["B"], "/x y")
+        self.assertEqual(self._load("C=  plain  \n")["C"], "plain")
+
+    def test_last_value_wins(self):
+        self.assertEqual(self._load("MO2_DIR=/a\nMO2_DIR=/b\n")["MO2_DIR"],
+                         "/b")
+
+    def test_no_variable_expansion(self):
+        env = self._load("A=/base\nB=$A/sub\nC=${A}/sub\n")
+        self.assertEqual(env["B"], "$A/sub")
+        self.assertEqual(env["C"], "${A}/sub")
+
+    def test_value_may_contain_equals(self):
+        self.assertEqual(self._load("A=b=c\n")["A"], "b=c")
+
+    def test_missing_file_raises_clear_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(deploy.DeployError) as cm:
+                deploy.load_env(os.path.join(tmp, ".env"))
+        self.assertIsInstance(cm.exception, RuntimeError)
+        self.assertIn(".env", str(cm.exception))
+
+
+class _MO2Case(unittest.TestCase):
+    """Builds a fake plugin dir, LICENSE and MO2 install in a temp dir."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+        self.plugin = os.path.join(self.tmp, "src", "keybind_manager")
+        _write(os.path.join(self.plugin, "__init__.py"), "init")
+        _write(os.path.join(self.plugin, "sub", "mod.py"), "mod")
+        _write(os.path.join(self.plugin, "rules", "r.json"), "{}")
+        _write(os.path.join(self.plugin, "__pycache__", "a.pyc"), "c")
+        _write(os.path.join(self.plugin, "sub", "__pycache__", "b.pyc"), "c")
+        _write(os.path.join(self.plugin, "stray.pyc"), "c")
+        _write(os.path.join(self.plugin, "stray.pyo"), "o")
+        self.license = os.path.join(self.tmp, "src", "LICENSE")
+        _write(self.license, "GPL text")
+        self.mo2 = os.path.join(self.tmp, "MO2")
+        os.makedirs(os.path.join(self.mo2, "plugins"))
+        self.dest = os.path.join(self.mo2, "plugins", "keybind_manager")
+
+    def run_deploy(self, **kw):
+        return deploy.deploy(self.mo2, plugin_dir=self.plugin,
+                             license_path=self.license, **kw)
+
+
+class TestDeploy(_MO2Case):
+    def test_copies_plugin_files_to_plugins_folder(self):
+        self.run_deploy()
+        files = _snapshot(self.dest)
+        self.assertEqual(files["__init__.py"], b"init")
+        self.assertEqual(files["sub/mod.py"], b"mod")
+        self.assertEqual(files["rules/r.json"], b"{}")
+
+    def test_skips_caches(self):
+        self.run_deploy()
+        for rel in _snapshot(self.dest):
+            self.assertNotIn("__pycache__", rel)
+            self.assertFalse(rel.endswith((".pyc", ".pyo")), rel)
+        self.assertFalse(
+            os.path.exists(os.path.join(self.dest, "__pycache__")))
+
+    def test_writes_repo_license_into_destination(self):
+        self.run_deploy()
+        self.assertEqual(_snapshot(self.dest)["LICENSE"], b"GPL text")
+
+    def test_replaces_previous_copy_removing_stale_files(self):
+        _write(os.path.join(self.dest, "stale.py"), "old")
+        _write(os.path.join(self.dest, "gone_dir", "old.py"), "old")
+        _write(os.path.join(self.dest, "__init__.py"), "OLD CONTENT")
+        self.run_deploy()
+        files = _snapshot(self.dest)
+        self.assertNotIn("stale.py", files)
+        self.assertNotIn("gone_dir/old.py", files)
+        self.assertEqual(files["__init__.py"], b"init")
+
+    def test_works_when_no_previous_copy_exists(self):
+        self.assertFalse(os.path.exists(self.dest))
+        self.run_deploy()
+        self.assertTrue(os.path.isdir(self.dest))
+
+    def test_reports_destination_and_file_count(self):
+        result = self.run_deploy()
+        self.assertEqual(os.path.normpath(result.destination),
+                         os.path.normpath(self.dest))
+        # __init__.py, sub/mod.py, rules/r.json, LICENSE
+        self.assertEqual(result.file_count, 4)
+        self.assertEqual(result.file_count, len(_snapshot(self.dest)))
+
+    def test_does_not_touch_anything_else_in_mo2_dir(self):
+        _write(os.path.join(self.mo2, "ModOrganizer.exe"), "exe")
+        _write(os.path.join(self.mo2, "plugins", "other", "p.py"), "other")
+        _write(os.path.join(self.mo2, "plugins", "loose.py"), "loose")
+        _write(os.path.join(self.mo2, "mods", "m", "f.esp"), "esp")
+        _write(os.path.join(self.dest, "stale.py"), "old")
+        before = _snapshot(self.mo2)
+        self.run_deploy()
+        after = _snapshot(self.mo2)
+        prefix = "plugins/keybind_manager/"
+        self.assertEqual(
+            {k: v for k, v in before.items() if not k.startswith(prefix)},
+            {k: v for k, v in after.items() if not k.startswith(prefix)})
+
+    def test_does_not_modify_the_source_plugin_dir(self):
+        before = _snapshot(self.plugin)
+        self.run_deploy()
+        self.assertEqual(_snapshot(self.plugin), before)
+
+
+class TestDryRun(_MO2Case):
+    def test_dry_run_creates_nothing(self):
+        before = _snapshot(self.mo2)
+        self.run_deploy(dry_run=True)
+        self.assertEqual(_snapshot(self.mo2), before)
+        self.assertFalse(os.path.exists(self.dest))
+
+    def test_dry_run_leaves_existing_copy_intact(self):
+        _write(os.path.join(self.dest, "stale.py"), "old")
+        before = _snapshot(self.mo2)
+        self.run_deploy(dry_run=True)
+        self.assertEqual(_snapshot(self.mo2), before)
+
+    def test_dry_run_still_reports_what_it_would_do(self):
+        result = self.run_deploy(dry_run=True)
+        self.assertEqual(os.path.normpath(result.destination),
+                         os.path.normpath(self.dest))
+        self.assertEqual(result.file_count, 4)
+
+
+class TestDeployValidation(_MO2Case):
+    def test_mo2_dir_not_a_directory(self):
+        missing = os.path.join(self.tmp, "nope")
+        with self.assertRaises(deploy.DeployError):
+            deploy.deploy(missing, plugin_dir=self.plugin,
+                          license_path=self.license)
+        self.assertFalse(os.path.exists(missing))
+
+    def test_mo2_dir_is_a_file(self):
+        f = os.path.join(self.tmp, "afile")
+        _write(f)
+        with self.assertRaises(deploy.DeployError):
+            deploy.deploy(f, plugin_dir=self.plugin,
+                          license_path=self.license)
+
+    def test_mo2_dir_without_plugins_subfolder(self):
+        bare = os.path.join(self.tmp, "bare")
+        os.makedirs(bare)
+        with self.assertRaises(deploy.DeployError) as cm:
+            deploy.deploy(bare, plugin_dir=self.plugin,
+                          license_path=self.license)
+        self.assertIn("plugins", str(cm.exception))
+        self.assertEqual(os.listdir(bare), [])
+
+
+class TestGetMo2Dir(_MO2Case):
+    def _env(self, text):
+        path = os.path.join(self.tmp, ".env")
+        if text is not None:
+            _write(path, text)
+        return path
+
+    def test_returns_configured_directory(self):
+        path = self._env(f"MO2_DIR={self.mo2}\n")
+        self.assertEqual(os.path.normpath(deploy.get_mo2_dir(path)),
+                         os.path.normpath(self.mo2))
+
+    def test_accepts_quoted_value(self):
+        path = self._env(f'MO2_DIR="{self.mo2}"\n')
+        self.assertEqual(os.path.normpath(deploy.get_mo2_dir(path)),
+                         os.path.normpath(self.mo2))
+
+    def test_missing_env_file(self):
+        with self.assertRaises(deploy.DeployError) as cm:
+            deploy.get_mo2_dir(self._env(None))
+        self.assertIn(".env", str(cm.exception))
+
+    def test_mo2_dir_key_missing(self):
+        with self.assertRaises(deploy.DeployError) as cm:
+            deploy.get_mo2_dir(self._env("OTHER=1\n"))
+        self.assertIn("MO2_DIR", str(cm.exception))
+
+    def test_mo2_dir_empty(self):
+        for text in ("MO2_DIR=\n", 'MO2_DIR=""\n', "MO2_DIR=   \n"):
+            with self.subTest(text=text):
+                with self.assertRaises(deploy.DeployError) as cm:
+                    deploy.get_mo2_dir(self._env(text))
+                self.assertIn("MO2_DIR", str(cm.exception))
+
+    def test_mo2_dir_not_existing_directory(self):
+        path = self._env(f"MO2_DIR={os.path.join(self.tmp, 'nope')}\n")
+        with self.assertRaises(deploy.DeployError):
+            deploy.get_mo2_dir(path)
+
+    def test_mo2_dir_without_plugins_subfolder(self):
+        bare = os.path.join(self.tmp, "bare")
+        os.makedirs(bare)
+        with self.assertRaises(deploy.DeployError) as cm:
+            deploy.get_mo2_dir(self._env(f"MO2_DIR={bare}\n"))
+        self.assertIn("plugins", str(cm.exception))
+
+
+class TestMain(_MO2Case):
+    def _run(self, argv, env_text):
+        env_path = os.path.join(self.tmp, ".env")
+        if env_text is not None:
+            _write(env_path, env_text)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = deploy.main(argv, env_path=env_path)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_dry_run_flag_changes_nothing_and_reports(self):
+        before = _snapshot(self.mo2)
+        code, out, _err = self._run(["--dry-run"], f"MO2_DIR={self.mo2}\n")
+        self.assertEqual(code, 0)
+        self.assertEqual(_snapshot(self.mo2), before)
+        self.assertIn("keybind_manager", out)
+
+    def test_real_run_deploys_into_configured_mo2(self):
+        code, _out, _err = self._run([], f"MO2_DIR={self.mo2}\n")
+        self.assertEqual(code, 0)
+        self.assertTrue(
+            os.path.isfile(os.path.join(self.dest, "__init__.py")))
+
+    def test_configuration_error_returns_nonzero_with_message(self):
+        code, _out, err = self._run([], None)
+        self.assertNotEqual(code, 0)
+        self.assertIn(".env", err)
+
+
+class TestRepoFiles(unittest.TestCase):
+    def _lines(self, name):
+        with open(os.path.join(REPO_ROOT, name), encoding="utf-8") as f:
+            return [ln.strip() for ln in f.read().splitlines()]
+
+    def test_env_is_gitignored(self):
+        self.assertTrue(
+            any(ln in (".env", "/.env") for ln in self._lines(".gitignore")))
+
+    def test_env_example_has_mo2_dir_placeholder(self):
+        path = os.path.join(REPO_ROOT, ".env.example")
+        self.assertTrue(os.path.isfile(path), ".env.example missing")
+        self.assertTrue(
+            any(ln.startswith("MO2_DIR=") for ln in self._lines(".env.example")))
+
+    def test_env_example_is_not_gitignored(self):
+        # A blanket `.env*` pattern would silently drop .env.example.
+        for ln in self._lines(".gitignore"):
+            self.assertNotIn(ln, (".env*", "*.env*", ".env.*"))
+
+
+import builtins  # noqa: E402
+from unittest import mock  # noqa: E402
+
+
+def _raise_for(real, bad, exc):
+    """Wrap a path-taking os function to fail for one directory."""
+    bad = os.path.normcase(os.path.abspath(bad))
+
+    def wrapper(path=".", *a, **kw):
+        try:
+            p = os.path.normcase(os.path.abspath(os.fspath(path)))
+        except TypeError:
+            return real(path, *a, **kw)
+        if p == bad:
+            raise exc
+        return real(path, *a, **kw)
+
+    return wrapper
+
+
+class _SafetyCase(_MO2Case):
+    """Adds an installed copy with a marker file to protect."""
+
+    def setUp(self):
+        super().setUp()
+        self.marker = os.path.join(self.dest, "marker.py")
+        _write(self.marker, "installed")
+
+    def assert_installed_intact(self):
+        self.assertTrue(os.path.isfile(self.marker))
+        with open(self.marker, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "installed")
+
+    def assert_fails_safely(self, **deploy_kw):
+        for dry in (False, True):
+            with self.subTest(dry_run=dry):
+                with self.assertRaises(deploy.DeployError):
+                    deploy.deploy(**dict(deploy_kw, dry_run=dry))
+                self.assert_installed_intact()
+
+    def kwargs(self, **over):
+        kw = dict(mo2_dir=self.mo2, plugin_dir=self.plugin,
+                  license_path=self.license)
+        kw.update(over)
+        return kw
+
+
+class TestSourceValidatedBeforeRemoval(_SafetyCase):
+    def test_missing_plugin_dir_raises_and_keeps_installed_copy(self):
+        missing = os.path.join(self.tmp, "no_such_src")
+        self.assert_fails_safely(**self.kwargs(plugin_dir=missing))
+
+    def test_plugin_dir_that_is_a_file_raises_and_keeps_installed_copy(self):
+        afile = os.path.join(self.tmp, "src", "afile")
+        _write(afile)
+        self.assert_fails_safely(**self.kwargs(plugin_dir=afile))
+
+    def test_missing_license_raises_and_keeps_installed_copy(self):
+        missing = os.path.join(self.tmp, "src", "NO_LICENSE")
+        self.assert_fails_safely(**self.kwargs(license_path=missing))
+
+    def test_traversal_error_in_source_raises_and_keeps_installed_copy(self):
+        bad = os.path.join(self.plugin, "sub")
+        exc = PermissionError(13, "Permission denied", bad)
+        patches = [
+            mock.patch("os.scandir", _raise_for(os.scandir, bad, exc)),
+            mock.patch("os.listdir", _raise_for(os.listdir, bad, exc)),
+        ]
+        with patches[0], patches[1]:
+            self.assert_fails_safely(**self.kwargs())
+
+
+class TestSourceInsideDestination(_SafetyCase):
+    def setUp(self):
+        super().setUp()
+        # A checkout that lives inside the installed plugin folder.
+        self.inner = os.path.join(self.dest, "checkout")
+        _write(os.path.join(self.inner, "__init__.py"), "inner")
+        _write(os.path.join(self.inner, ".git", "HEAD"), "ref")
+        self.inner_lic = os.path.join(self.dest, "LICENSE_SRC")
+        _write(self.inner_lic, "lic")
+
+    def assert_refused(self, **kw):
+        before = _snapshot(self.dest)
+        for dry in (False, True):
+            with self.subTest(dry_run=dry):
+                with self.assertRaises(deploy.DeployError) as cm:
+                    deploy.deploy(**self.kwargs(dry_run=dry, **kw))
+                msg = str(cm.exception).lower()
+                self.assertTrue("refus" in msg or "inside" in msg, msg)
+                self.assertEqual(_snapshot(self.dest), before)
+                self.assertTrue(os.path.isfile(
+                    os.path.join(self.inner, ".git", "HEAD")))
+
+    def test_plugin_dir_inside_destination_is_refused(self):
+        self.assert_refused(plugin_dir=self.inner)
+
+    def test_plugin_dir_equal_to_destination_is_refused(self):
+        self.assert_refused(plugin_dir=self.dest)
+
+    def test_license_inside_destination_is_refused(self):
+        self.assert_refused(license_path=self.inner_lic)
+
+    def test_comparison_uses_resolved_paths(self):
+        dotted = os.path.join(self.dest, "..", "keybind_manager")
+        self.assert_refused(plugin_dir=dotted)
+        self.assert_refused(
+            mo2_dir=os.path.join(self.mo2, "plugins", ".."),
+            plugin_dir=self.inner)
+
+    @unittest.skipUnless(os.name == "nt", "case-insensitive file system")
+    def test_comparison_ignores_case_on_windows(self):
+        self.assert_refused(plugin_dir=self.inner.upper())
+
+
+class TestFilesystemErrors(_MO2Case):
+    def _main(self, env_path):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = deploy.main([], env_path=env_path)
+        return code, err.getvalue()
+
+    def _env(self, text=None):
+        path = os.path.join(self.tmp, ".env")
+        _write(path, text if text is not None else f"MO2_DIR={self.mo2}\n")
+        return path
+
+    def _deploy_main(self, patch_target, installed=False):
+        """Run main() with a patched fs call that raises PermissionError."""
+        env = self._env()
+        if installed:
+            _write(os.path.join(self.dest, "old.py"), "old")
+        exc = PermissionError(13, "Permission denied", self.dest)
+        with mock.patch(patch_target, side_effect=exc):
+            code, err = self._main(env)
+        return code, err
+
+    def _assert_reports(self, code, err, name):
+        self.assertNotEqual(code, 0)
+        self.assertIn(name, err)
+        for word in ("rolled back", "rollback", "restored"):
+            self.assertNotIn(word, err.lower())
+
+    def test_load_env_unreadable_raises_deploy_error(self):
+        env = self._env("MO2_DIR=/x\n")
+        real_open = builtins.open
+        exc = PermissionError(13, "Permission denied", env)
+
+        def fake_open(file, *a, **kw):
+            if os.path.abspath(os.fspath(file)) == os.path.abspath(env):
+                raise exc
+            return real_open(file, *a, **kw)
+
+        with mock.patch("builtins.open", fake_open):
+            with self.assertRaises(deploy.DeployError) as cm:
+                deploy.load_env(env)
+        self.assertIn(".env", str(cm.exception))
+
+    def test_load_env_on_a_directory_raises_deploy_error(self):
+        path = os.path.join(self.tmp, ".env")
+        os.makedirs(path)
+        with self.assertRaises(deploy.DeployError):
+            deploy.load_env(path)
+
+    def test_main_env_unreadable_returns_nonzero_naming_path(self):
+        path = os.path.join(self.tmp, ".env")
+        os.makedirs(path)
+        code, err = self._main(path)
+        self.assertNotEqual(code, 0)
+        self.assertIn(path, err)
+
+    def test_main_env_open_permission_error_is_reported(self):
+        env = self._env()
+        real_open = builtins.open
+        exc = PermissionError(13, "Permission denied", env)
+
+        def fake_open(file, *a, **kw):
+            if os.path.abspath(os.fspath(file)) == os.path.abspath(env):
+                raise exc
+            return real_open(file, *a, **kw)
+
+        with mock.patch("builtins.open", fake_open):
+            code, err = self._main(env)
+        self.assertNotEqual(code, 0)
+        self.assertIn(env, err)
+
+    def test_deploy_copy_failure_raises_deploy_error(self):
+        exc = PermissionError(13, "Permission denied", self.dest)
+        with mock.patch("shutil.copyfile", side_effect=exc):
+            with self.assertRaises(deploy.DeployError) as cm:
+                self.run_deploy()
+        self.assertIn(self.dest, str(cm.exception))
+
+    def test_main_copy_failure_reports_path_without_rollback_claim(self):
+        code, err = self._deploy_main("shutil.copyfile", installed=True)
+        self._assert_reports(code, err, self.dest)
+
+    def test_deploy_makedirs_failure_raises_deploy_error(self):
+        exc = PermissionError(13, "Permission denied", self.dest)
+        with mock.patch("os.makedirs", side_effect=exc):
+            with self.assertRaises(deploy.DeployError) as cm:
+                self.run_deploy()
+        self.assertIn(self.dest, str(cm.exception))
+
+    def test_main_makedirs_failure_reports_path(self):
+        code, err = self._deploy_main("os.makedirs")
+        self._assert_reports(code, err, self.dest)
+
+    def test_deploy_rmtree_failure_raises_deploy_error(self):
+        _write(os.path.join(self.dest, "old.py"), "old")
+        exc = PermissionError(13, "Permission denied", self.dest)
+        with mock.patch("shutil.rmtree", side_effect=exc):
+            with self.assertRaises(deploy.DeployError) as cm:
+                self.run_deploy()
+        self.assertIn(self.dest, str(cm.exception))
+
+    def test_main_rmtree_failure_reports_path(self):
+        code, err = self._deploy_main("shutil.rmtree", installed=True)
+        self._assert_reports(code, err, self.dest)
+
+
+if __name__ == "__main__":
+    unittest.main()

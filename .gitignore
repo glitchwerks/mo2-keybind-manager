@@ -17,6 +17,9 @@ venv/
 Thumbs.db
 desktop.ini
 
+# Local deploy config (see .env.example)
+.env
+
 # --- Agent tooling --------------------------------------------------------
 .claude/settings.local.json
 .claude/worktrees/
