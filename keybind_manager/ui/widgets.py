@@ -240,7 +240,8 @@ class DetailPane(QFrame):
         html = f"<b style='color:{theme.PALETTE[colors[tone]]}'>{_esc(title)}</b>"
         html += "".join(f"<br>{_esc(line)}" for line in lines)
         if footnote:
-            html += f"<br><span style='color:{theme.PALETTE["magicka_note"]}'>{_esc(footnote)}</span>"
+            note_color = theme.PALETTE["magicka_note"]
+            html += f"<br><span style='color:{note_color}'>{_esc(footnote)}</span>"
         lbl = _label(html, "callout", wrap=True)
         lbl.setTextFormat(Qt.TextFormat.RichText)
         lbl.setProperty("tone", tone)
