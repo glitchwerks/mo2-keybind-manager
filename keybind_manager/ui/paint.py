@@ -74,6 +74,20 @@ def paint_icon(p: QPainter, rect: QRectF, name: str, color: QColor) -> None:
     elif name == "search":
         p.drawEllipse(QPointF(11, 11), 7, 7)
         line((20, 20), (16.5, 16.5))
+    elif name in ("eye", "eye_off"):
+        outline = QPainterPath(QPointF(21, 12))
+        outline.cubicTo(QPointF(18.6, 16), QPointF(15.6, 18), QPointF(12, 18))
+        outline.cubicTo(QPointF(8.4, 18), QPointF(5.4, 16), QPointF(3, 12))
+        outline.cubicTo(QPointF(5.4, 8), QPointF(8.4, 6), QPointF(12, 6))
+        outline.cubicTo(QPointF(15.6, 6), QPointF(18.6, 8), QPointF(21, 12))
+        p.drawPath(outline)
+        p.drawEllipse(QPointF(12, 12), 2.5, 2.5)
+        if name == "eye_off":
+            line((4, 4), (20, 20))
+    elif name == "chevron_down":
+        line((6, 9), (12, 15), (18, 9))
+    elif name == "chevron_right":
+        line((9, 6), (15, 12), (9, 18))
     elif name in ("funnel", "funnel_on"):
         path = QPainterPath(QPointF(3, 4))
         for pt in ((21, 4), (14, 12.5), (14, 20), (10, 18), (10, 12.5)):
