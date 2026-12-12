@@ -126,7 +126,8 @@ class TestDialog(unittest.TestCase):
         self.app.processEvents()
         return dialog
 
-    def click_row(self, dialog, key, modifier=Qt.KeyboardModifier.NoModifier):
+    def click_row(self, dialog, key, modifier=None):
+        modifier = Qt.KeyboardModifier.NoModifier if modifier is None else modifier
         rect = dialog.sidebar.visualRect(self.index_of(dialog, key))
         pos = rect.center() - QPoint(rect.width() // 4, 0)       # clear of the eye
         QTest.mouseClick(dialog.sidebar.viewport(), Qt.MouseButton.LeftButton, modifier, pos)
