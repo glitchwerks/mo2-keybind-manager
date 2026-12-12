@@ -10,7 +10,7 @@ The dialog lets the user narrow the table by context (Gameplay, Global, menus, a
 - The `contextTabs` `QTabBar` above the table (`_build_body`, `_fill_tabs`) shows one tab per shown context. It scales poorly: with many contexts it overflows into scroll buttons, and each tab carries a bind count and a conflict icon in a very small space.
 - Neither control says which mod a conflict comes from. A tab shows that a context has conflicts, not where.
 
-The change replaces both with a left-side tree beside the table: an "All" row, then one row per context, each expandable to the mods that bind keys in it. The detail pane on the right stays.
+The change replaces both with a left-side tree beside the table: an "All" row, a pinned "Global" row, then one row per other context, each expandable to the mods that bind keys in it. The detail pane on the right stays.
 
 ## Decisions
 
@@ -18,7 +18,9 @@ These are decided by the user. The builder does not revisit them.
 
 - Remove the "Contexts: all" button and its menu from the filter row, and remove the top context tab strip.
 - Add a sidebar tree to the left of the table. The detail pane on the right stays.
-- Tree shape: an "All" row, then one row per context. Each context row is expandable (collapse arrow) to the mods that bind keys in that context. A mod under a context is the declaring mod of its binds, `Keybind.mod`.
+- Tree shape: an "All" row, then the pinned "Global" row, then one row per other context. Each context row, Global included, is expandable (collapse arrow) to the mods that bind keys in that context. A mod under a context is the declaring mod of its binds, `Keybind.mod`.
+- Global is pinned directly below "All" and above the other contexts. It is a context row like the others: expandable to the mods that declare Global binds (ENB, ReShade and so on), selectable, and it carries its own eye icon. Among the regular contexts below it, Gameplay stays first, then the rest by name.
+- Global binds are shown alongside, matching today's `view.in_tab()` rule. While Global's eye is on, selecting any context, or a set of its mods, shows that selection's own binds plus the Global binds. Selecting the Global row itself, or some of its mods, shows only those Global binds. "All" shows everything. This keeps a Global key that collides with a context's key visible next to the bind it collides with.
 - Selecting a context row selects all of its mods, so the table shows every bind in that context, including mods added by a later scan.
 - Selection:
   - Plain click replaces the selection.
@@ -28,8 +30,10 @@ These are decided by the user. The builder does not revisit them.
 - Partial state: a context with only some mods selected shows a dimmer selection bar and a count such as `1/2`. A fully selected context shows the normal selected style.
 - Eye icon: each context row (not mod rows) has an eye icon that toggles hiding the context and its mods. Hidden shows an eye-off icon, a dimmed row and a strikethrough label.
 - Hidden contexts stay out of the table, the header pill counts, and the conflict check, exactly as today, by going through `view.visible()`. The hidden set is still persisted under the existing `hidden_contexts` setting.
-- Hidden context rows are not selectable. Hiding a context drops its mods from the current selection.
+- Global's eye follows the same rule. With Global's eye off, Global binds disappear everywhere: the table, the header pill counts, and the conflict check (the engine then matches nothing against Global, as `view.visible()` already does for hidden contexts; see the note near line 57 of `view.py`). The hidden state persists in `hidden_contexts` under the name "Global" (`model.GLOBAL`).
+- Hidden context rows, Global included, are not selectable. Hiding a context drops its mods from the current selection. A hidden Global row is dimmed with an eye-off icon.
 - Badges: context and mod rows show an orange conflict badge with the conflict count. A mod with no conflicts shows a plain bind count. Hidden contexts show no badge.
+- Badge counting: a context's badge counts conflicts involving its own binds, including conflicts against Global binds, consistent with `tab_conflicts()` counting Global binds in a tab today. The Global row's badge counts conflicts involving Global binds. A Global-versus-context collision is therefore counted on both rows.
 - Footer: shows the selection summary, for example "Showing 7 · Gameplay (all mods) · RaceMenu: SKSE", and "N contexts hidden".
 - Header pills (binds, conflicts, sources) recount over the visible, non-hidden contexts. "Conflicts only" and the other controls are unchanged.
 - Visual: matches the dark/gold theme in `keybind_manager/ui/theme.py`. The sidebar is about 190px wide with the `panel` background, the selection bar uses `gold`, and the conflict badge uses the ember palette (`ember`, `ember_bg`). The eye icons are Tabler-style, drawn through `make_icon` in `keybind_manager/ui/paint.py`; add `eye` and `eye_off` there.
@@ -51,7 +55,7 @@ These are decided by the user. The builder does not revisit them.
 
 - **A. Flat list of contexts with eye icons.** Replaces the tab strip with a vertical list. It fixes the overflow and the hidden state, but it does not show which mod causes a conflict, so the user still has to scan the table to find the owner. Not chosen.
 - **B. Category-grouped tree.** Contexts grouped under headings such as "In the world" and "Menus". It needs a grouping field in `rules/contexts.json` and an entry for every context, which is new data to write and keep current. Deferred; the tree in C can take a grouping level later without changing selection logic.
-- **C. Context, then mod tree.** Chosen. It shows where a conflict lives (the badge on a mod row), and selecting a context is the same as selecting everything under it, so one selection model covers both levels. It needs no new data: contexts come from `view.contexts()` and mods from `Keybind.mod`.
+- **C. Context, then mod tree.** Chosen. It shows where a conflict lives (the badge on a mod row), and selecting a context is the same as selecting everything under it, so one selection model covers both levels. It needs no new data: contexts come from `view.contexts()` and mods from `Keybind.mod`. Global, which is active in every context, gets its own pinned row rather than sorting among the ordinary contexts.
 
 ## Design
 
@@ -63,11 +67,11 @@ These are decided by the user. The builder does not revisit them.
 
 Built from the full scan (`self._full`), not the visible one, so hidden contexts still appear as dimmed rows that can be un-hidden:
 
-- Context rows, in the order `view.contexts()` returns today: Gameplay, Global, then by name, with a bind count.
+- Row order: "All", then Global pinned directly below it, then the other contexts with Gameplay first and the rest by name, each with a bind count. `view.contexts()` today sorts Gameplay, Global, then by name; the tree build pins Global above the others instead, so Global no longer sorts second in the plain list.
 - Under each context, the distinct `Keybind.mod` values, sorted by name, with a bind count and a conflict count per mod.
-- Per context, a conflict count, computed on the visible result so hidden contexts show no badge.
+- Per context, a conflict count, computed on the visible result so hidden contexts show no badge. A context's count includes conflicts against Global binds; the Global row's count covers conflicts involving Global binds.
 
-The builder adds a function in `view.py` returning this structure (a frozen data class per row is in keeping with `model.py`). `tab_conflicts()` counts a tab's Global binds too; the builder decides whether the new per-context count keeps that rule or counts only the context's own binds, and records the choice in the code comment.
+The builder adds a function in `view.py` returning this structure (a frozen data class per row is in keeping with `model.py`).
 
 ### Selection model
 
@@ -81,7 +85,13 @@ The selection is a set of (context, mod) pairs, kept in `view.py` and independen
 
 ### Table filter
 
-Replace `in_tab(b, tab)` with a selection test applied before `Filter.accepts`. Today `in_tab` returns a context's binds plus the Global ones, because Global binds are active in every context. The recommendation is to keep that rule for selections that name a non-Global context, so the table still shows the Global binds that interact with it, and to label it in the footer summary. The user's decision says the table shows "every bind in that context"; it does not say whether Global binds also appear. If this is unwanted, the change is confined to the one function. Flag it in the PR so the user can confirm.
+Replace `in_tab(b, tab)` with a selection test applied before `Filter.accepts`. The rule:
+
+- Empty selection (All): every visible bind.
+- Otherwise a bind passes when it is an own bind of a selected mod (its context and `Keybind.mod` match a selected pair, or its context is selected whole).
+- Plus, when Global is shown (not hidden) and the selection is not itself only Global mods, every Global bind passes too. When the selection is only Global mods or the Global row, only the selected Global binds pass.
+
+This is today's `in_tab` behaviour (a context's binds plus the Global ones) carried over to the selection model. The footer summary labels the added Global binds so the extra rows are explained.
 
 `column_filter_menu` in `dialog.py` calls `view.in_tab` to build the header filter lists; it must use the same selection test so the lists match the table.
 
@@ -124,11 +134,12 @@ Replace `in_tab(b, tab)` with a selection test applied before `Filter.accepts`. 
 
 New `view.py` logic gets tests in `tests/test_view.py` in the existing stdlib `unittest` style:
 
-- Tree build: contexts ordered Gameplay, Global, then by name; mods under each from `Keybind.mod`; counts per row.
-- Conflict badge counts per context and per mod; none for a hidden context.
+- Tree build: Global pinned directly below "All", then Gameplay, then the other contexts by name; mods under each from `Keybind.mod`; counts per row.
+- Conflict badge counts per context and per mod; none for a hidden context. A Global-versus-context collision counts on both the context row and the Global row.
 - Selection: plain click replaces; ctrl-click adds and removes a mod; ctrl-click on a context removes all its mods when all are selected; shift-click range in tree order skipping collapsed groups; "All" clears; hidden rows reject selection; hiding a context drops its entries.
 - Partial state and the `n/m` count; a mod added later appears under a whole-selected context.
-- Table filter by selection, including the Global rule decided above.
+- Table filter by selection: selecting a context (or some of its mods) includes the Global binds; selecting only the Global row, or only Global mods, shows only those Global binds; "All" shows everything.
+- Global eye off: Global binds are absent from the table, the header pill counts and the conflict check, and "Global" is persisted in `hidden_contexts`. A hidden Global row is not selectable, and hiding it drops its mods from the selection.
 - Footer summary text for All, one context, mixed mods, and the hidden count.
 
 `tests/test_dialog.py` (offscreen PyQt6, skipped without it; CI sets `REQUIRE_QT=1`) has about a dozen references to the tab and menu API (`select_tab`, `current_tab`, `tabs`, `context_boxes`, `set_hidden`). Rewrite those to drive the sidebar: select a row, hide through the eye, and assert the table rows, the pills and the footer. Check that the old Contexts button and `contextTabs` no longer exist.
