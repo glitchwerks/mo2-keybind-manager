@@ -103,7 +103,7 @@ def _cap(p: QPainter | None, x: float, y: float, h: float, text: str, f: QFont, 
     r = QRectF(x, y, w, h)
     p.setPen(QPen(border, 1))
     p.setBrush(fill)
-    p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4)
+    p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), theme.RADIUS, theme.RADIUS)
     p.setPen(fg)
     p.setFont(f)
     p.drawText(r, Qt.AlignmentFlag.AlignCenter, text)
@@ -116,8 +116,8 @@ def paint_chord(p: QPainter | None, x: float, y: float, mods: list[str], key: st
 
     With ``p`` None nothing is drawn: the call only measures.
     """
-    px = 15 if big else 12
-    key_px = 18 if big else 12
+    px = theme.FS_LG if big else theme.FS_XS
+    key_px = theme.FS_XL if big else theme.FS_XS
     h = 30 if big else 20
     f = theme.font(theme.MONO, px)
     kf = theme.font(theme.MONO, key_px)
@@ -127,14 +127,14 @@ def paint_chord(p: QPainter | None, x: float, y: float, mods: list[str], key: st
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
     for m in mods:
         x += _cap(p, x, y, h, m, f, theme.color("chip_border"), theme.color("chip_bg"),
-                  theme.color("chip_fg"), 8 if big else 6) + 4
+                  theme.color("chip_fg"), 8) + 4
         if p is not None:
             p.setPen(theme.color("mute"))
             p.setFont(plus)
             p.drawText(QRectF(x, y, 10, h), Qt.AlignmentFlag.AlignCenter, "+")
         x += 14
     x += _cap(p, x, y, h, key, kf, key_border, theme.color("well"), key_fg,
-              12 if big else 7, 22)
+              12 if big else 8, 22)
     if p is not None:
         p.restore()
     return x

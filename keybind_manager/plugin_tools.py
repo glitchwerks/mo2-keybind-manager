@@ -59,7 +59,9 @@ class KeybindManagerTool(mobase.IPluginTool):
         show_once(profile, lambda: KeybindDialog(
             lambda: OrganizerVfs(organizer), profile,
             _PersistentStore(organizer, self.name()), self._parent_widget,
-            editor_command=str(organizer.pluginSetting(self.name(), "editor_command") or "")))
+            editor_command=str(organizer.pluginSetting(self.name(), "editor_command") or ""),
+            version=VERSION.canonicalString(),
+        ))
 
 
 class _PersistentStore:

@@ -8,6 +8,7 @@ Use --dry-run to preview.
 import argparse
 import os
 import shutil
+import subprocess
 import sys
 from typing import NamedTuple
 
@@ -27,6 +28,27 @@ class DeployResult(NamedTuple):
 
     destination: str
     file_count: int
+    build: str | None = None
+
+
+def get_build_id(repo_root):
+    """Git short SHA of HEAD, plus "-dirty" if tracked files have changes.
+
+    Returns None on any failure (no git, not a repo, ...); never raises.
+    """
+    def git(*args):
+        return subprocess.run(
+            ["git", "-C", repo_root, *args], check=True,
+            capture_output=True, text=True, encoding="utf-8").stdout.strip()
+
+    try:
+        sha = git("rev-parse", "--short", "HEAD")
+        dirty = git("status", "--porcelain", "--untracked-files=no")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if not sha:
+        return None
+    return sha + "-dirty" if dirty else sha
 
 
 def load_env(path):
@@ -99,8 +121,11 @@ def _is_inside(path, folder):
 
 
 def deploy(mo2_dir, plugin_dir=PLUGIN_DIR, dry_run=False,
-           license_path=os.path.join(REPO_ROOT, "LICENSE")):
+           license_path=os.path.join(REPO_ROOT, "LICENSE"), build_id=None):
     """Replace <mo2_dir>/plugins/keybind_manager with a copy of the plugin.
+
+    A truthy build_id is written to a BUILD file in the destination (not
+    counted in file_count).
 
     The source is fully validated before anything is removed. A failure
     during the replace step can leave a partial install; there is no
@@ -118,7 +143,8 @@ def deploy(mo2_dir, plugin_dir=PLUGIN_DIR, dry_run=False,
                 f"Refusing to deploy: {src} is inside the destination "
                 f"{destination}, which would be deleted first.")
     files = _plugin_files(plugin_dir)
-    result = DeployResult(destination, len(files) + 1)  # +1 for LICENSE
+    result = DeployResult(destination, len(files) + 1,  # +1 for LICENSE
+                          build_id or None)
     if dry_run:
         return result
     try:
@@ -129,6 +155,10 @@ def deploy(mo2_dir, plugin_dir=PLUGIN_DIR, dry_run=False,
             os.makedirs(os.path.dirname(target), exist_ok=True)
             shutil.copyfile(os.path.join(plugin_dir, rel), target)
         shutil.copyfile(license_path, os.path.join(destination, "LICENSE"))
+        if build_id:
+            with open(os.path.join(destination, "BUILD"), "w",
+                      encoding="utf-8", newline="\n") as f:
+                f.write(build_id + "\n")
     except OSError as exc:
         raise DeployError(
             f"Deploy to {destination} failed: {exc.strerror or exc}. "
@@ -144,12 +174,14 @@ def main(argv=None, env_path=DEFAULT_ENV_PATH):
                         help="show what would be deployed; change nothing")
     args = parser.parse_args(argv)
     try:
-        result = deploy(get_mo2_dir(env_path), dry_run=args.dry_run)
+        result = deploy(get_mo2_dir(env_path), dry_run=args.dry_run,
+                        build_id=get_build_id(REPO_ROOT))
     except DeployError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     verb = "Would deploy" if args.dry_run else "Deployed"
-    print(f"{verb} {result.file_count} files to {result.destination}")
+    print(f"{verb} {result.file_count} files to {result.destination}"
+          + (f" (build {result.build})" if result.build else ""))
     if not args.dry_run:
         print("Restart MO2 to load the updated plugin.")
     return 0

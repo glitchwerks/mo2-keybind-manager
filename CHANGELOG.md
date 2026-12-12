@@ -8,6 +8,11 @@ All notable changes to this project are documented here. This project adheres to
 ### Added
 
 - **Deploy script:** `python tools/deploy.py [--dry-run]` copies the plugin into the MO2 install named by `MO2_DIR` in `.env` (see `.env.example`).
+- **Build stamp:** deploy writes a `BUILD` file (git short SHA, `-dirty` if uncommitted) and the dialog title shows it after the version. Release zips have no stamp, so the title shows only the version.
+
+### Changed
+
+- **Dialog polish:** one 4px spacing scale, a shared left edge, equal-height toolbar controls, a readable type scale (nothing under 12px), text contrast of at least 4.5:1, consistent hover, pressed, focus (gold ring), selected and disabled states, and a clearer selected row. No behavior change.
 
 ## [1.0.0] - 2026-12-06
 
