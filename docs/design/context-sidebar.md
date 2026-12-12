@@ -29,6 +29,7 @@ These are decided by the user. The builder does not revisit them.
   - Clicking "All" clears the selection. An empty selection means show everything.
 - Partial state: a context with only some mods selected shows a dimmer selection bar and a count such as `1/2`. A fully selected context shows the normal selected style.
 - Eye icon: each context row (not mod rows) has an eye icon that toggles hiding the context and its mods. Hidden shows an eye-off icon, a dimmed row and a strikethrough label.
+- Keyboard: the eye toggle must be operable from the keyboard for both shown and hidden contexts, Global included. A hidden context row is not selectable, but it must still be focusable so it can be un-hidden without the mouse. The specific key is left to the builder.
 - Hidden contexts stay out of the table, the header pill counts, and the conflict check, exactly as today, by going through `view.visible()`. The hidden set is still persisted under the existing `hidden_contexts` setting.
 - Global's eye follows the same rule. With Global's eye off, Global binds disappear everywhere: the table, the header pill counts, and the conflict check (the engine then matches nothing against Global, as `view.visible()` already does for hidden contexts; see the note near line 57 of `view.py`). The hidden state persists in `hidden_contexts` under the name "Global" (`model.GLOBAL`).
 - Hidden context rows, Global included, are not selectable. Hiding a context drops its mods from the current selection. A hidden Global row is dimmed with an eye-off icon.
@@ -103,7 +104,11 @@ This is today's `in_tab` behaviour (a context's binds plus the Global ones) carr
 
 - `hidden_contexts` is kept exactly as written today (newline-joined, sorted).
 - `context_tab` is no longer meaningful. Stop writing it. Reading an old value is harmless and can be ignored.
-- Recommendation: do not persist the selection. After a rescan, reset the selection to All. Persisting the hidden set only keeps the settings schema small, and a restored selection of mods that no longer exist would need pruning rules. The builder may choose differently.
+- Selection is not written to settings; only the hidden set persists across sessions. The selection does survive a rescan within the session, by this rule:
+  - A whole-context selection is kept by context name and expands against the new scan, so a mod the rescan adds to a selected context (say Gameplay) appears in the table without reselecting, and the context stays whole-selected.
+  - An individually selected mod is kept by its (context, mod) key and pruned when that pair no longer exists in the new scan.
+  - A whole-context selection whose context no longer exists is dropped.
+  - If nothing remains selected after pruning, the selection falls back to All.
 
 ### Footer
 
@@ -118,9 +123,8 @@ This is today's `in_tab` behaviour (a context's binds plus the Global ones) carr
 - Widget: `QTreeView` with a model, or `QTreeWidget`. The recommendation is `QTreeView` with a small model and one painting delegate, matching how `bind_model.py` works for the table, because the eye icon, badge and partial bar all need custom paint.
 - Fixed width or a `QSplitter`. About 190px is the target either way.
 - Keyboard navigation: arrow keys, space to toggle, enter to select. Match platform tree conventions.
-- Whether the eye icon is also reachable by keyboard (for example `H` on a focused context row).
+- The key that operates the eye toggle from the keyboard (for example `H` on a focused context row). That it is keyboard-operable is a requirement, not a choice; see Decisions.
 - The exact order of mods under a context (name, or conflict count first).
-- Selection persistence across rescans, per the recommendation above.
 
 ## Constraints
 
@@ -138,6 +142,8 @@ New `view.py` logic gets tests in `tests/test_view.py` in the existing stdlib `u
 - Conflict badge counts per context and per mod; none for a hidden context. A Global-versus-context collision counts on both the context row and the Global row.
 - Selection: plain click replaces; ctrl-click adds and removes a mod; ctrl-click on a context removes all its mods when all are selected; shift-click range in tree order skipping collapsed groups; "All" clears; hidden rows reject selection; hiding a context drops its entries.
 - Partial state and the `n/m` count; a mod added later appears under a whole-selected context.
+- Rescan: with a context (say Gameplay) whole-selected, a rescan that adds a Gameplay mod shows the new mod's binds in the table and Gameplay stays whole-selected. An individually selected mod that no longer exists is pruned; a whole-context selection whose context is gone is dropped; when pruning leaves nothing selected, the selection falls back to All.
+- Keyboard: the eye toggle works from the keyboard on a shown context and on a hidden context, Global included.
 - Table filter by selection: selecting a context (or some of its mods) includes the Global binds; selecting only the Global row, or only Global mods, shows only those Global binds; "All" shows everything.
 - Global eye off: Global binds are absent from the table, the header pill counts and the conflict check, and "Global" is persisted in `hidden_contexts`. A hidden Global row is not selectable, and hiding it drops its mods from the selection.
 - Footer summary text for All, one context, mixed mods, and the hidden count.
