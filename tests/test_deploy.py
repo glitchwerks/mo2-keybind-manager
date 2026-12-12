@@ -334,5 +334,226 @@ class TestRepoFiles(unittest.TestCase):
             self.assertNotIn(ln, (".env*", "*.env*", ".env.*"))
 
 
+import builtins  # noqa: E402
+from unittest import mock  # noqa: E402
+
+
+def _raise_for(real, bad, exc):
+    """Wrap a path-taking os function to fail for one directory."""
+    bad = os.path.normcase(os.path.abspath(bad))
+
+    def wrapper(path=".", *a, **kw):
+        try:
+            p = os.path.normcase(os.path.abspath(os.fspath(path)))
+        except TypeError:
+            return real(path, *a, **kw)
+        if p == bad:
+            raise exc
+        return real(path, *a, **kw)
+
+    return wrapper
+
+
+class _SafetyCase(_MO2Case):
+    """Adds an installed copy with a marker file to protect."""
+
+    def setUp(self):
+        super().setUp()
+        self.marker = os.path.join(self.dest, "marker.py")
+        _write(self.marker, "installed")
+
+    def assert_installed_intact(self):
+        self.assertTrue(os.path.isfile(self.marker))
+        with open(self.marker, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "installed")
+
+    def assert_fails_safely(self, **deploy_kw):
+        for dry in (False, True):
+            with self.subTest(dry_run=dry):
+                with self.assertRaises(deploy.DeployError):
+                    deploy.deploy(**dict(deploy_kw, dry_run=dry))
+                self.assert_installed_intact()
+
+    def kwargs(self, **over):
+        kw = dict(mo2_dir=self.mo2, plugin_dir=self.plugin,
+                  license_path=self.license)
+        kw.update(over)
+        return kw
+
+
+class TestSourceValidatedBeforeRemoval(_SafetyCase):
+    def test_missing_plugin_dir_raises_and_keeps_installed_copy(self):
+        missing = os.path.join(self.tmp, "no_such_src")
+        self.assert_fails_safely(**self.kwargs(plugin_dir=missing))
+
+    def test_plugin_dir_that_is_a_file_raises_and_keeps_installed_copy(self):
+        afile = os.path.join(self.tmp, "src", "afile")
+        _write(afile)
+        self.assert_fails_safely(**self.kwargs(plugin_dir=afile))
+
+    def test_missing_license_raises_and_keeps_installed_copy(self):
+        missing = os.path.join(self.tmp, "src", "NO_LICENSE")
+        self.assert_fails_safely(**self.kwargs(license_path=missing))
+
+    def test_traversal_error_in_source_raises_and_keeps_installed_copy(self):
+        bad = os.path.join(self.plugin, "sub")
+        exc = PermissionError(13, "Permission denied", bad)
+        patches = [
+            mock.patch("os.scandir", _raise_for(os.scandir, bad, exc)),
+            mock.patch("os.listdir", _raise_for(os.listdir, bad, exc)),
+        ]
+        with patches[0], patches[1]:
+            self.assert_fails_safely(**self.kwargs())
+
+
+class TestSourceInsideDestination(_SafetyCase):
+    def setUp(self):
+        super().setUp()
+        # A checkout that lives inside the installed plugin folder.
+        self.inner = os.path.join(self.dest, "checkout")
+        _write(os.path.join(self.inner, "__init__.py"), "inner")
+        _write(os.path.join(self.inner, ".git", "HEAD"), "ref")
+        self.inner_lic = os.path.join(self.dest, "LICENSE_SRC")
+        _write(self.inner_lic, "lic")
+
+    def assert_refused(self, **kw):
+        before = _snapshot(self.dest)
+        for dry in (False, True):
+            with self.subTest(dry_run=dry):
+                with self.assertRaises(deploy.DeployError) as cm:
+                    deploy.deploy(**self.kwargs(dry_run=dry, **kw))
+                msg = str(cm.exception).lower()
+                self.assertTrue("refus" in msg or "inside" in msg, msg)
+                self.assertEqual(_snapshot(self.dest), before)
+                self.assertTrue(os.path.isfile(
+                    os.path.join(self.inner, ".git", "HEAD")))
+
+    def test_plugin_dir_inside_destination_is_refused(self):
+        self.assert_refused(plugin_dir=self.inner)
+
+    def test_plugin_dir_equal_to_destination_is_refused(self):
+        self.assert_refused(plugin_dir=self.dest)
+
+    def test_license_inside_destination_is_refused(self):
+        self.assert_refused(license_path=self.inner_lic)
+
+    def test_comparison_uses_resolved_paths(self):
+        dotted = os.path.join(self.dest, "..", "keybind_manager")
+        self.assert_refused(plugin_dir=dotted)
+        self.assert_refused(
+            mo2_dir=os.path.join(self.mo2, "plugins", ".."),
+            plugin_dir=self.inner)
+
+    @unittest.skipUnless(os.name == "nt", "case-insensitive file system")
+    def test_comparison_ignores_case_on_windows(self):
+        self.assert_refused(plugin_dir=self.inner.upper())
+
+
+class TestFilesystemErrors(_MO2Case):
+    def _main(self, env_path):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = deploy.main([], env_path=env_path)
+        return code, err.getvalue()
+
+    def _env(self, text=None):
+        path = os.path.join(self.tmp, ".env")
+        _write(path, text if text is not None else f"MO2_DIR={self.mo2}\n")
+        return path
+
+    def _deploy_main(self, patch_target, installed=False):
+        """Run main() with a patched fs call that raises PermissionError."""
+        env = self._env()
+        if installed:
+            _write(os.path.join(self.dest, "old.py"), "old")
+        exc = PermissionError(13, "Permission denied", self.dest)
+        with mock.patch(patch_target, side_effect=exc):
+            code, err = self._main(env)
+        return code, err
+
+    def _assert_reports(self, code, err, name):
+        self.assertNotEqual(code, 0)
+        self.assertIn(name, err)
+        for word in ("rolled back", "rollback", "restored"):
+            self.assertNotIn(word, err.lower())
+
+    def test_load_env_unreadable_raises_deploy_error(self):
+        env = self._env("MO2_DIR=/x\n")
+        real_open = builtins.open
+        exc = PermissionError(13, "Permission denied", env)
+
+        def fake_open(file, *a, **kw):
+            if os.path.abspath(os.fspath(file)) == os.path.abspath(env):
+                raise exc
+            return real_open(file, *a, **kw)
+
+        with mock.patch("builtins.open", fake_open):
+            with self.assertRaises(deploy.DeployError) as cm:
+                deploy.load_env(env)
+        self.assertIn(".env", str(cm.exception))
+
+    def test_load_env_on_a_directory_raises_deploy_error(self):
+        path = os.path.join(self.tmp, ".env")
+        os.makedirs(path)
+        with self.assertRaises(deploy.DeployError):
+            deploy.load_env(path)
+
+    def test_main_env_unreadable_returns_nonzero_naming_path(self):
+        path = os.path.join(self.tmp, ".env")
+        os.makedirs(path)
+        code, err = self._main(path)
+        self.assertNotEqual(code, 0)
+        self.assertIn(path, err)
+
+    def test_main_env_open_permission_error_is_reported(self):
+        env = self._env()
+        real_open = builtins.open
+        exc = PermissionError(13, "Permission denied", env)
+
+        def fake_open(file, *a, **kw):
+            if os.path.abspath(os.fspath(file)) == os.path.abspath(env):
+                raise exc
+            return real_open(file, *a, **kw)
+
+        with mock.patch("builtins.open", fake_open):
+            code, err = self._main(env)
+        self.assertNotEqual(code, 0)
+        self.assertIn(env, err)
+
+    def test_deploy_copy_failure_raises_deploy_error(self):
+        exc = PermissionError(13, "Permission denied", self.dest)
+        with mock.patch("shutil.copyfile", side_effect=exc):
+            with self.assertRaises(deploy.DeployError) as cm:
+                self.run_deploy()
+        self.assertIn(self.dest, str(cm.exception))
+
+    def test_main_copy_failure_reports_path_without_rollback_claim(self):
+        code, err = self._deploy_main("shutil.copyfile", installed=True)
+        self._assert_reports(code, err, self.dest)
+
+    def test_deploy_makedirs_failure_raises_deploy_error(self):
+        exc = PermissionError(13, "Permission denied", self.dest)
+        with mock.patch("os.makedirs", side_effect=exc):
+            with self.assertRaises(deploy.DeployError) as cm:
+                self.run_deploy()
+        self.assertIn(self.dest, str(cm.exception))
+
+    def test_main_makedirs_failure_reports_path(self):
+        code, err = self._deploy_main("os.makedirs")
+        self._assert_reports(code, err, self.dest)
+
+    def test_deploy_rmtree_failure_raises_deploy_error(self):
+        _write(os.path.join(self.dest, "old.py"), "old")
+        exc = PermissionError(13, "Permission denied", self.dest)
+        with mock.patch("shutil.rmtree", side_effect=exc):
+            with self.assertRaises(deploy.DeployError) as cm:
+                self.run_deploy()
+        self.assertIn(self.dest, str(cm.exception))
+
+    def test_main_rmtree_failure_reports_path(self):
+        code, err = self._deploy_main("shutil.rmtree", installed=True)
+        self._assert_reports(code, err, self.dest)
+
+
 if __name__ == "__main__":
     unittest.main()

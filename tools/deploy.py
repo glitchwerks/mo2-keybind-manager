@@ -38,6 +38,8 @@ def load_env(path):
         raise DeployError(
             f"No .env file at {path}; copy .env.example to .env and set "
             "MO2_DIR.") from None
+    except OSError as exc:
+        raise DeployError(f"Cannot read {path}: {exc.strerror or exc}")             from exc
     env = {}
     for line in lines:
         line = line.strip()
@@ -72,8 +74,12 @@ def get_mo2_dir(env_path=DEFAULT_ENV_PATH):
 
 def _plugin_files(plugin_dir):
     """Relative paths of the files to deploy, caches excluded."""
+    def fail(exc):
+        raise DeployError(f"Cannot read source folder {exc.filename}: "
+                          f"{exc.strerror or exc}") from exc
+
     found = []
-    for root, dirs, files in os.walk(plugin_dir):
+    for root, dirs, files in os.walk(plugin_dir, onerror=fail):
         dirs[:] = [d for d in dirs if d != "__pycache__"]
         for fn in files:
             if not fn.endswith((".pyc", ".pyo")):
@@ -82,22 +88,52 @@ def _plugin_files(plugin_dir):
     return found
 
 
+def _is_inside(path, folder):
+    """True if path equals or lies within folder (resolved, case-folded)."""
+    path = os.path.normcase(os.path.realpath(path))
+    folder = os.path.normcase(os.path.realpath(folder))
+    try:
+        return os.path.commonpath([path, folder]) == folder
+    except ValueError:  # different drives
+        return False
+
+
 def deploy(mo2_dir, plugin_dir=PLUGIN_DIR, dry_run=False,
            license_path=os.path.join(REPO_ROOT, "LICENSE")):
-    """Replace <mo2_dir>/plugins/keybind_manager with a copy of the plugin."""
+    """Replace <mo2_dir>/plugins/keybind_manager with a copy of the plugin.
+
+    The source is fully validated before anything is removed. A failure
+    during the replace step can leave a partial install; there is no
+    rollback.
+    """
     _check_mo2_dir(mo2_dir)
     destination = os.path.join(mo2_dir, "plugins", PLUGIN_NAME)
+    if not os.path.isdir(plugin_dir):
+        raise DeployError(f"Plugin source is not a directory: {plugin_dir}")
+    if not os.path.isfile(license_path):
+        raise DeployError(f"LICENSE file not found: {license_path}")
+    for src in (plugin_dir, license_path):
+        if _is_inside(src, destination):
+            raise DeployError(
+                f"Refusing to deploy: {src} is inside the destination "
+                f"{destination}, which would be deleted first.")
     files = _plugin_files(plugin_dir)
     result = DeployResult(destination, len(files) + 1)  # +1 for LICENSE
     if dry_run:
         return result
-    if os.path.isdir(destination):
-        shutil.rmtree(destination)
-    for rel in files:
-        target = os.path.join(destination, rel)
-        os.makedirs(os.path.dirname(target), exist_ok=True)
-        shutil.copyfile(os.path.join(plugin_dir, rel), target)
-    shutil.copyfile(license_path, os.path.join(destination, "LICENSE"))
+    try:
+        if os.path.isdir(destination):
+            shutil.rmtree(destination)
+        for rel in files:
+            target = os.path.join(destination, rel)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            shutil.copyfile(os.path.join(plugin_dir, rel), target)
+        shutil.copyfile(license_path, os.path.join(destination, "LICENSE"))
+    except OSError as exc:
+        raise DeployError(
+            f"Deploy to {destination} failed: {exc.strerror or exc}. "
+            "The installed copy may be missing or partial; fix the "
+            "problem and re-run.") from exc
     return result
 
 
