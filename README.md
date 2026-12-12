@@ -129,6 +129,12 @@ python tools/deploy.py --dry-run  # preview only
 
 Restart MO2 afterwards. Only `plugins/keybind_manager/` is touched; `.env` is gitignored.
 
+Deploy also writes a `BUILD` stamp into the installed folder: the git short SHA of the
+working copy, with `-dirty` appended if tracked files have uncommitted changes. The
+dialog title shows it (for example `Keybind Manager 1.0.0 · abc1234-dirty`), so you can
+tell which build MO2 is running. Release zips have no `BUILD` file, so their title shows
+only the version.
+
 ### Checking in MO2
 
 Unzip the release into MO2's `plugins/` folder, restart MO2, then:

@@ -555,5 +555,174 @@ class TestFilesystemErrors(_MO2Case):
         self._assert_reports(code, err, self.dest)
 
 
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+
+
+def _git(repo, *args):
+    subprocess.run(
+        ["git", "-c", "user.name=T", "-c", "user.email=t@example.com",
+         "-C", repo, *args],
+        check=True, capture_output=True, text=True, encoding="utf-8")
+
+
+@unittest.skipUnless(shutil.which("git"), "git not available")
+class TestGetBuildId(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = tmp.name
+        _git(self.repo, "init", "-q")
+        _write(os.path.join(self.repo, "a.txt"), "one")
+        _git(self.repo, "add", "a.txt")
+        _git(self.repo, "commit", "-q", "-m", "first")
+
+    def _head(self):
+        out = subprocess.run(
+            ["git", "-C", self.repo, "rev-parse", "--short", "HEAD"],
+            check=True, capture_output=True, text=True, encoding="utf-8")
+        return out.stdout.strip()
+
+    def test_clean_repo_returns_short_sha(self):
+        self.assertEqual(deploy.get_build_id(self.repo), self._head())
+
+    def test_modified_tracked_file_appends_dirty(self):
+        _write(os.path.join(self.repo, "a.txt"), "two")
+        self.assertEqual(deploy.get_build_id(self.repo),
+                         self._head() + "-dirty")
+
+    def test_untracked_file_does_not_make_it_dirty(self):
+        _write(os.path.join(self.repo, "new.txt"), "x")
+        self.assertEqual(deploy.get_build_id(self.repo), self._head())
+
+
+class TestGetBuildIdFailures(unittest.TestCase):
+    def test_non_repo_returns_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # Keep git from discovering a parent repository.
+            with mock.patch.dict(os.environ,
+                                 {"GIT_CEILING_DIRECTORIES": tmp}):
+                self.assertIsNone(deploy.get_build_id(tmp))
+
+    def test_git_missing_returns_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch("subprocess.run",
+                            side_effect=FileNotFoundError("git")):
+                self.assertIsNone(deploy.get_build_id(tmp))
+
+    def test_git_oserror_returns_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch("subprocess.run", side_effect=OSError("boom")):
+                self.assertIsNone(deploy.get_build_id(tmp))
+
+    def test_git_failure_returns_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            err = subprocess.CalledProcessError(128, ["git"])
+            with mock.patch("subprocess.run", side_effect=err):
+                self.assertIsNone(deploy.get_build_id(tmp))
+
+    def test_nonexistent_directory_returns_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(
+                deploy.get_build_id(os.path.join(tmp, "missing")))
+
+
+class TestBuildStamp(_MO2Case):
+    def test_writes_build_file_with_trailing_newline(self):
+        self.run_deploy(build_id="abc1234")
+        self.assertEqual(_snapshot(self.dest)["BUILD"], b"abc1234\n")
+
+    def test_dirty_id_written_verbatim(self):
+        self.run_deploy(build_id="abc1234-dirty")
+        self.assertEqual(_snapshot(self.dest)["BUILD"],
+                         b"abc1234-dirty\n")
+
+    def test_file_count_excludes_build(self):
+        result = self.run_deploy(build_id="abc1234")
+        self.assertEqual(result.file_count, 4)
+        self.assertEqual(len(_snapshot(self.dest)), 5)
+
+    def test_result_reports_build(self):
+        self.assertEqual(self.run_deploy(build_id="abc1234").build,
+                         "abc1234")
+
+    def test_no_build_id_writes_no_build_file(self):
+        result = self.run_deploy()
+        self.assertNotIn("BUILD", _snapshot(self.dest))
+        self.assertIsNone(result.build)
+
+    def test_empty_build_id_writes_no_build_file(self):
+        self.run_deploy(build_id="")
+        self.assertNotIn("BUILD", _snapshot(self.dest))
+
+    def test_stale_build_removed_when_no_build_id(self):
+        _write(os.path.join(self.dest, "BUILD"), "old\n")
+        self.run_deploy()
+        self.assertNotIn("BUILD", _snapshot(self.dest))
+
+    def test_stale_build_replaced_by_new_id(self):
+        _write(os.path.join(self.dest, "BUILD"), "old\n")
+        self.run_deploy(build_id="new1234")
+        self.assertEqual(_snapshot(self.dest)["BUILD"], b"new1234\n")
+
+    def test_dry_run_writes_nothing_but_reports_build(self):
+        before = _snapshot(self.mo2)
+        result = self.run_deploy(dry_run=True, build_id="abc1234")
+        self.assertEqual(_snapshot(self.mo2), before)
+        self.assertEqual(result.build, "abc1234")
+        self.assertEqual(result.file_count, 4)
+
+    def test_source_plugin_dir_gets_no_build_file(self):
+        self.run_deploy(build_id="abc1234")
+        self.assertFalse(os.path.exists(os.path.join(self.plugin, "BUILD")))
+
+
+class TestMainBuildStamp(_MO2Case):
+    def _run(self, argv):
+        env_path = os.path.join(self.tmp, ".env")
+        _write(env_path, f"MO2_DIR={self.mo2}\n")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = deploy.main(argv, env_path=env_path)
+        return code, out.getvalue()
+
+    def test_main_passes_repo_build_id_and_reports_it(self):
+        expected = deploy.get_build_id(deploy.REPO_ROOT)
+        code, out = self._run([])
+        self.assertEqual(code, 0)
+        build = os.path.join(self.dest, "BUILD")
+        if expected is None:
+            self.assertFalse(os.path.exists(build))
+        else:
+            with open(build, encoding="utf-8") as f:
+                self.assertEqual(f.read(), expected + "\n")
+            self.assertIn(expected, out)
+
+    def test_main_uses_get_build_id_result(self):
+        with mock.patch.object(deploy, "get_build_id",
+                               return_value="fake123") as gb:
+            code, out = self._run([])
+        self.assertEqual(code, 0)
+        gb.assert_called_once()
+        self.assertEqual(_snapshot(self.dest)["BUILD"], b"fake123\n")
+        self.assertIn("build fake123", out)
+
+    def test_main_without_build_id_writes_no_build(self):
+        with mock.patch.object(deploy, "get_build_id", return_value=None):
+            code, out = self._run([])
+        self.assertEqual(code, 0)
+        self.assertNotIn("BUILD", _snapshot(self.dest))
+        self.assertNotIn("build None", out)
+
+    def test_main_dry_run_reports_build_and_writes_nothing(self):
+        before = _snapshot(self.mo2)
+        with mock.patch.object(deploy, "get_build_id",
+                               return_value="fake123"):
+            code, out = self._run(["--dry-run"])
+        self.assertEqual(code, 0)
+        self.assertEqual(_snapshot(self.mo2), before)
+        self.assertIn("fake123", out)
+
+
 if __name__ == "__main__":
     unittest.main()

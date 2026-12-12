@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QFrame,
                              QWidget, QWidgetAction)
 
 from .. import opener, view
+from ..build_info import read_build, window_title
 from ..model import ScanResult, Severity
 from ..scanner import scan, summary
 from ..snapshot import capture
@@ -67,13 +68,14 @@ class Store:
 
 class KeybindDialog(QDialog):
     def __init__(self, vfs_source: Callable[[], Vfs], profile: str, store: Store | None = None,
-                 parent=None, editor_command: str = "", open_at=opener.open_at):
+                 parent=None, editor_command: str = "", open_at=opener.open_at,
+                 version: str | None = None):
         super().__init__(parent)
         self._editor_command = editor_command
         self._open_at = open_at
         theme.load_fonts()
         self.setObjectName("KeybindDialog")
-        self.setWindowTitle("Keybind Manager")
+        self.setWindowTitle(window_title(version, read_build()))
         self.setStyleSheet(theme.stylesheet())
         self.setFont(theme.font(theme.BODY, theme.FS_SM))
         self.resize(1280, 860)

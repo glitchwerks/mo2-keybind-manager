@@ -421,5 +421,39 @@ class TestDialog(unittest.TestCase):
         self.assertTrue(d.rescan_btn.isEnabled())
 
 
+@unittest.skipIf(QApplication is None, "PyQt6 not available")
+class TestDialogTitle(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def title(self, build, **kwargs):
+        # Patch the source and any name the dialog module may have imported.
+        with unittest.mock.patch("keybind_manager.build_info.read_build",
+                                 return_value=build), \
+                unittest.mock.patch("keybind_manager.ui.dialog.read_build",
+                                    return_value=build, create=True):
+            d = KeybindDialog(lambda: DirVfs(GOLDEN), "Test profile",
+                              MemoryStore(), **kwargs)
+        self.addCleanup(d.deleteLater)
+        self.addCleanup(d.reject)
+        return d.windowTitle()
+
+    def test_title_without_build_or_version(self):
+        self.assertEqual(self.title(None), "Keybind Manager")
+
+    def test_title_with_build(self):
+        self.assertEqual(self.title("abc1234"),
+                         "Keybind Manager · abc1234")
+
+    def test_title_with_version(self):
+        self.assertEqual(self.title(None, version="1.0.0"),
+                         "Keybind Manager 1.0.0")
+
+    def test_title_with_version_and_build(self):
+        self.assertEqual(self.title("abc1234", version="1.0.0"),
+                         "Keybind Manager 1.0.0 · abc1234")
+
+
 if __name__ == "__main__":
     unittest.main()
