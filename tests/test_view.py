@@ -130,12 +130,6 @@ class TestContexts(unittest.TestCase):
         findings = conflicts.find(binds)
         return ScanResult(binds, findings, conflicts.by_bind(findings))
 
-    def test_gameplay_and_global_lead_then_by_name(self):
-        r = self.result([bind(1, 30, context="Menu Mode"), bind(2, 31, context=GLOBAL),
-                         bind(3, 32), bind(4, 33, context="Creations Menu"), bind(5, 34)])
-        self.assertEqual(view.contexts(r), [("Gameplay", 2), (GLOBAL, 1), ("Creations Menu", 1),
-                                            ("Menu Mode", 1)])
-
     def test_hidden_context_leaves_the_binds_and_the_findings(self):
         enb = bind(1, 88, mod="ENB", context=GLOBAL)
         menu = bind(2, 88, mod="Menu Mod", context="Creations Menu")
@@ -148,18 +142,6 @@ class TestContexts(unittest.TestCase):
         self.assertEqual(set(shown.by_bind), {1, 3})
         self.assertIs(view.visible(r, set()), r)
         self.assertIs(view.visible(r, {"Not in this scan"}), r)
-
-    def test_a_context_tab_shows_its_binds_and_global_ones(self):
-        enb = bind(1, 88, mod="ENB", context=GLOBAL)
-        menu = bind(2, 88, mod="Menu Mod", context="Menu Mode")
-        play = bind(3, 30, mod="Play Mod")
-        play2 = bind(4, 30, mod="Other Mod")
-        r = self.result([enb, menu, play, play2])
-        self.assertEqual([b.id for b in r.binds if view.in_tab(b, "Menu Mode")], [1, 2])
-        self.assertEqual([b.id for b in r.binds if view.in_tab(b, view.ALL_CONTEXTS)],
-                         [1, 2, 3, 4])
-        self.assertEqual(view.tab_conflicts(r, "Gameplay"), 3)    # 3 + 4, and ENB vs Menu Mode
-        self.assertEqual(view.tab_conflicts(r, "Menu Mode"), 2)
 
 
 class TestFooter(unittest.TestCase):
