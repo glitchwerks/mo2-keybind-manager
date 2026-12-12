@@ -10,6 +10,8 @@ All notable changes to this project are documented here. This project adheres to
 - **Deploy script:** `python tools/deploy.py [--dry-run]` copies the plugin into the MO2 install named by `MO2_DIR` in `.env` (see `.env.example`).
 - **Build stamp:** deploy writes a `BUILD` file (git short SHA, `-dirty` if uncommitted) and the dialog title shows it after the version. Release zips have no stamp, so the title shows only the version.
 
+- **Context sidebar:** a left-side tree replaces the Contexts button and the context tab strip. It lists All, a pinned Global row, then each context with the mods that bind keys in it, each with a conflict badge or bind count. Click selects, Ctrl/Cmd-click adds or removes a mod or whole context, Shift-click selects a range, and a partly selected context shows `n/m`. The eye on each context hides it (Global included) as before, and the choice is kept in `hidden_contexts`. From the keyboard, arrows move, Enter or Space selects and `H` toggles the eye, also on hidden rows. The footer shows what the selection covers and how many contexts are hidden. The selection survives a rescan but is not saved between sessions.
+
 ### Changed
 
 - **Dialog polish:** one 4px spacing scale, a shared left edge, equal-height toolbar controls, a readable type scale (nothing under 12px), text contrast of at least 4.5:1, consistent hover, pressed, focus (gold ring), selected and disabled states, and a clearer selected row. No behavior change.
