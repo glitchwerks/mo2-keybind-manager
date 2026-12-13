@@ -803,14 +803,14 @@ class TestKeyFilterDialog(unittest.TestCase):
 
     def entries(self, dialog, which):
         """Every item of a popup list; for key_tree, the key items under all groups."""
+        if which == "modifier_buttons":
+            return list(dialog.keys_popup.modifier_buttons.items())     # (name, button)
         widget = getattr(dialog.keys_popup, which)
-        if which == "key_tree":
-            return [top.child(j) for i in range(widget.topLevelItemCount())
-                    for top in [widget.topLevelItem(i)] for j in range(top.childCount())]
-        return [widget.item(i) for i in range(widget.count())]
+        return [top.child(j) for i in range(widget.topLevelItemCount())
+                for top in [widget.topLevelItem(i)] for j in range(top.childCount())]
 
     def keys_item(self, dialog, which, label):
-        """The popup's item for label; which is key_tree (a key) or modifier_list."""
+        """The popup's item for label; which is key_tree (a key) or modifier_buttons."""
         for item in self.entries(dialog, which):
             if self.role(item, which) == label:
                 return item
@@ -821,22 +821,24 @@ class TestKeyFilterDialog(unittest.TestCase):
         """The item's label; tree items take a column, list items do not."""
         if which == "key_tree":
             return item.data(0, Qt.ItemDataRole.UserRole)
-        return item.data(Qt.ItemDataRole.UserRole)
+        return item[0]
 
     @staticmethod
     def text_of(item, which):
-        return item.text(0) if which == "key_tree" else item.text()
+        return item.text(0) if which == "key_tree" else item[1].text()
 
     @staticmethod
     def state_of(item, which):
-        return item.checkState(0) if which == "key_tree" else item.checkState()
+        if which == "key_tree":
+            return item.checkState(0)
+        return Qt.CheckState.Checked if item[1].isChecked() else Qt.CheckState.Unchecked
 
     @staticmethod
     def set_state(item, which, state):
         if which == "key_tree":
             item.setCheckState(0, state)
-        else:
-            item.setCheckState(state)
+        elif (state == Qt.CheckState.Checked) != item[1].isChecked():
+            item[1].click()             # a real click toggles a checkable button
 
     def labels(self, dialog, which):
         return [self.role(i, which) for i in self.entries(dialog, which)]
@@ -885,7 +887,7 @@ class TestKeyFilterDialog(unittest.TestCase):
         return self.state_of(item, which) == Qt.CheckState.Checked
 
     def checked(self, dialog, name):
-        return self.keys_item(dialog, "modifier_list", name)
+        return self.keys_item(dialog, "modifier_buttons", name)
 
     # ---- the header has no filter machinery -----------------------------------------
 
@@ -920,21 +922,24 @@ class TestKeyFilterDialog(unittest.TestCase):
         self.assertFalse([k for k in keys if " + " in k])
         self.assertEqual(len(keys), len(set(keys)))
         self.assertEqual(self.counts(d, "key_tree")["G"], 3)
-        self.assertEqual(self.labels(d, "modifier_list"), list(view.MODIFIER_CHOICES))
-        mods = self.counts(d, "modifier_list")
+        self.assertEqual(self.labels(d, "modifier_buttons"), list(view.MODIFIER_CHOICES))
+        mods = self.counts(d, "modifier_buttons")
         self.assertEqual(mods["None"], 19 - 5)
         self.assertEqual(mods["Shift"], 1)
         self.assertEqual(mods["Alt"], 2)
 
     def test_every_popup_item_is_checkable_and_starts_unchecked(self):
         d = self.open()
-        for which in ("key_tree", "modifier_list"):
+        for which in ("key_tree", "modifier_buttons"):
             items = self.entries(d, which)
             self.assertGreater(len(items), 0)
             if which == "key_tree":
                 items = items + self.tops(d)
             for item in items:
-                self.assertTrue(item.flags() & Qt.ItemFlag.ItemIsUserCheckable)
+                if which == "key_tree":
+                    self.assertTrue(item.flags() & Qt.ItemFlag.ItemIsUserCheckable)
+                else:
+                    self.assertTrue(item[1].isCheckable())
                 self.assertEqual(self.state_of(item, which), Qt.CheckState.Unchecked)
 
     def test_the_button_opens_the_popup_and_it_stays_open_while_boxes_are_checked(self):
@@ -950,15 +955,101 @@ class TestKeyFilterDialog(unittest.TestCase):
         self.set_checked(d, "key_tree", "G")
         self.app.processEvents()
         self.assertTrue(d.keys_popup.isVisible())
-        self.set_checked(d, "modifier_list", "Shift")
+        self.set_checked(d, "modifier_buttons", "Shift")
         self.app.processEvents()
         self.assertTrue(d.keys_popup.isVisible())
 
-    def test_the_popup_has_search_boxes_and_a_clear_button(self):
+    def test_the_popup_has_a_key_search_box_and_a_clear_button(self):
         d = self.open()
         self.assertTrue(hasattr(d.keys_popup, "key_search"))
-        self.assertTrue(hasattr(d.keys_popup, "modifier_search"))
         self.assertTrue(hasattr(d.keys_popup, "clear_button"))
+
+    def test_the_modifier_list_and_its_search_box_are_gone(self):
+        d = self.open()
+        self.assertFalse(hasattr(d.keys_popup, "modifier_list"))
+        self.assertFalse(hasattr(d.keys_popup, "modifier_search"))
+
+    def test_the_modifiers_are_a_row_of_checkable_buttons_in_choice_order(self):
+        from PyQt6.QtWidgets import QPushButton
+        d = self.open()
+        buttons = d.keys_popup.modifier_buttons
+        self.assertEqual(list(buttons), ["Shift", "Ctrl", "Alt", "None"])
+        self.assertEqual(list(buttons), list(view.MODIFIER_CHOICES))
+        for button in buttons.values():
+            self.assertIsInstance(button, QPushButton)
+            self.assertTrue(button.isCheckable())
+            self.assertFalse(button.isChecked())
+
+    def test_each_modifier_button_reads_name_and_count(self):
+        d = self.open()
+        want = {"Shift": 1, "Ctrl": None, "Alt": 2, "None": 19 - 5}
+        for name, button in d.keys_popup.modifier_buttons.items():
+            parts = button.text().split()
+            self.assertEqual(parts[0], name)
+            self.assertEqual(len(parts), 2, button.text())
+            self.assertTrue(parts[1].isdigit(), button.text())
+            if want[name] is not None:
+                self.assertEqual(int(parts[1]), want[name])
+
+    def test_the_keys_tree_spans_the_full_popup_width(self):
+        d = self.open()
+        d.resize(1400, 800)
+        d.show()
+        self.app.processEvents()
+        self.addCleanup(d.keys_popup.hide)
+        d.keys_button.click()
+        self.app.processEvents()
+        popup = d.keys_popup
+        self.assertTrue(popup.isVisible())
+        self.assertGreaterEqual(popup.key_tree.width(), 0.9 * popup.width())
+        for button in popup.modifier_buttons.values():
+            self.assertTrue(button.isVisible())
+            self.assertGreaterEqual(button.mapTo(popup, button.rect().topLeft()).y(),
+                                    popup.key_tree.geometry().bottom())
+
+    def test_clicking_a_modifier_button_filters_the_table_and_keeps_the_popup_open(self):
+        d = self.open()
+        d.resize(1400, 800)
+        d.show()
+        self.app.processEvents()
+        self.addCleanup(d.keys_popup.hide)
+        d.keys_button.click()
+        self.app.processEvents()
+        d.keys_popup.modifier_buttons["Alt"].click()
+        self.app.processEvents()
+        self.assertTrue(d.keys_popup.isVisible())
+        self.assertTrue(d.keys_popup.modifier_buttons["Alt"].isChecked())
+        self.assertEqual(d.modifiers, frozenset({"alt"}))
+        self.assertEqual(sorted(self.binds(d)), ["Open UI", "Toggle on-screen display"])
+        d.keys_popup.modifier_buttons["Alt"].click()
+        self.assertEqual(d.modifiers, frozenset())
+        self.assertFalse(d.keys_popup.modifier_buttons["Alt"].isChecked())
+
+    def test_a_zero_count_modifier_button_stays_enabled_and_clickable(self):
+        d = self.open()
+        d.set_key_filter(["G"])
+        ctrl = d.keys_popup.modifier_buttons["Ctrl"]
+        self.assertEqual(int(ctrl.text().rsplit(None, 1)[1]), 0)
+        self.assertTrue(ctrl.isEnabled())
+        ctrl.click()
+        self.assertEqual(d.modifiers, frozenset({"ctrl"}))
+        self.assertTrue(ctrl.isChecked())
+
+    def test_a_stale_checked_modifier_is_shown_checked_after_a_rescan(self):
+        store = MemoryStore({"modifiers": ["shift", "ctrl"]})
+        d = self.open(store)
+        self.with_shift_ctrl_bind(d)
+        d.set_key_filter(["Gone Key"])        # nothing matches: counts drop to zero
+        for name in ("Shift", "Ctrl"):
+            button = d.keys_popup.modifier_buttons[name]
+            self.assertTrue(button.isChecked(), name)
+            self.assertEqual(int(button.text().rsplit(None, 1)[1]), 0, name)
+        d.rescan()
+        d._worker.wait()
+        self.app.processEvents()
+        self.assertEqual(d.modifiers, frozenset({"shift", "ctrl"}))
+        self.assertTrue(d.keys_popup.modifier_buttons["Shift"].isChecked())
+        self.assertTrue(d.keys_popup.modifier_buttons["Ctrl"].isChecked())
 
     def test_the_keys_pane_is_a_tree_not_a_flat_list(self):
         from PyQt6.QtWidgets import QTreeWidget
@@ -1014,7 +1105,7 @@ class TestKeyFilterDialog(unittest.TestCase):
         self.assertEqual(d.modifiers, frozenset({"shift"}))
         self.assertEqual(self.binds(d), ["Toggle UI"])
         self.assertIn("Shift", d.keys_button.text())
-        self.assertTrue(self.is_checked(d, "modifier_list", "Shift"))
+        self.assertTrue(self.is_checked(d, "modifier_buttons", "Shift"))
         self.assertTrue(d.keys_button.property("active"))
         d.set_modifiers([])
         self.assertEqual(len(self.binds(d)), 19)
@@ -1031,7 +1122,7 @@ class TestKeyFilterDialog(unittest.TestCase):
 
     def test_checking_a_modifier_in_the_popup_filters_the_table(self):
         d = self.open()
-        self.set_checked(d, "modifier_list", "Alt")
+        self.set_checked(d, "modifier_buttons", "Alt")
         self.assertEqual(d.modifiers, frozenset({"alt"}))
         self.assertEqual(sorted(self.binds(d)), ["Open UI", "Toggle on-screen display"])
 
@@ -1056,16 +1147,16 @@ class TestKeyFilterDialog(unittest.TestCase):
 
     def test_checking_none_unchecks_the_others_and_checking_another_unchecks_none(self):
         d = self.open()
-        self.set_checked(d, "modifier_list", "Shift")
-        self.set_checked(d, "modifier_list", "Ctrl")
+        self.set_checked(d, "modifier_buttons", "Shift")
+        self.set_checked(d, "modifier_buttons", "Ctrl")
         self.assertEqual(d.modifiers, frozenset({"shift", "ctrl"}))
-        self.set_checked(d, "modifier_list", "None")
+        self.set_checked(d, "modifier_buttons", "None")
         self.assertEqual(d.modifiers, frozenset({"none"}))
-        self.assertFalse(self.is_checked(d, "modifier_list", "Shift"))
-        self.assertFalse(self.is_checked(d, "modifier_list", "Ctrl"))
-        self.set_checked(d, "modifier_list", "Alt")
+        self.assertFalse(self.is_checked(d, "modifier_buttons", "Shift"))
+        self.assertFalse(self.is_checked(d, "modifier_buttons", "Ctrl"))
+        self.set_checked(d, "modifier_buttons", "Alt")
         self.assertEqual(d.modifiers, frozenset({"alt"}))
-        self.assertFalse(self.is_checked(d, "modifier_list", "None"))
+        self.assertFalse(self.is_checked(d, "modifier_buttons", "None"))
 
     def test_keys_modifiers_and_text_are_anded(self):
         d = self.open()
@@ -1111,14 +1202,6 @@ class TestKeyFilterDialog(unittest.TestCase):
         self.assertEqual(self.shown_groups(d), every)
         self.assertFalse(any(i.isHidden() for i in self.entries(d, "key_tree")))
 
-    def test_the_modifier_search_narrows_the_modifier_list(self):
-        d = self.open()
-        d.keys_popup.modifier_search.setText("sh")
-        lst = d.keys_popup.modifier_list
-        shown = [lst.item(i).data(Qt.ItemDataRole.UserRole)
-                 for i in range(lst.count()) if not lst.item(i).isHidden()]
-        self.assertEqual(shown, ["Shift"])
-
     def test_a_checked_key_hidden_by_the_search_stays_checked_and_still_filters(self):
         d = self.open()
         d.grouping.buttons["None"].click()
@@ -1136,13 +1219,13 @@ class TestKeyFilterDialog(unittest.TestCase):
         d = self.open()
         d.grouping.buttons["None"].click()
         self.set_checked(d, "key_tree", "G")
-        self.set_checked(d, "modifier_list", "Shift")
+        self.set_checked(d, "modifier_buttons", "Shift")
         self.assertEqual(len(self.binds(d)), 1)
         d.keys_popup.clear_button.click()
         self.assertEqual(d.key_filter, frozenset())
         self.assertEqual(d.modifiers, frozenset())
         self.assertFalse(self.is_checked(d, "key_tree", "G"))
-        self.assertFalse(self.is_checked(d, "modifier_list", "Shift"))
+        self.assertFalse(self.is_checked(d, "modifier_buttons", "Shift"))
         self.assertEqual(len(self.binds(d)), 19)
         self.assertEqual(d.keys_button.text(), "Keys")
 
@@ -1172,7 +1255,7 @@ class TestKeyFilterDialog(unittest.TestCase):
         self.assertEqual(again.key_filter, frozenset({"G"}))
         self.assertEqual(again.modifiers, frozenset({"shift"}))
         self.assertTrue(self.is_checked(again, "key_tree", "G"))
-        self.assertTrue(self.is_checked(again, "modifier_list", "Shift"))
+        self.assertTrue(self.is_checked(again, "modifier_buttons", "Shift"))
         self.assertTrue(again.keys_button.text().startswith("Keys:"))
         self.assertEqual(self.binds(again), ["Toggle UI"])
 
@@ -1183,7 +1266,9 @@ class TestKeyFilterDialog(unittest.TestCase):
         d.accept()
         again = self.open(store)
         self.assertEqual(again.modifiers, frozenset({"shift", "ctrl"}))
-        self.assertTrue(self.is_checked(again, "modifier_list", "Shift"))
+        self.assertTrue(self.is_checked(again, "modifier_buttons", "Shift"))
+        self.assertTrue(self.is_checked(again, "modifier_buttons", "Ctrl"))
+        self.assertFalse(self.is_checked(again, "modifier_buttons", "Alt"))
         self.assertEqual(len(self.binds(again)), 0)
 
     def test_a_checked_key_missing_after_a_rescan_stays_checked_with_count_zero(self):
@@ -1220,7 +1305,7 @@ class TestKeyFilterDialog(unittest.TestCase):
     def test_modifier_counts_follow_the_keys_that_are_checked(self):
         d = self.open()
         d.set_key_filter(["G"])
-        mods = self.counts(d, "modifier_list")
+        mods = self.counts(d, "modifier_buttons")
         g = [self.bare(b)[0] for b in d.result.binds if self.bare(b)[1] == "G"]
         self.assertEqual(len(g), 3)
         self.assertEqual(mods["Shift"], sum(1 for m in g if "shift" in m))
@@ -1442,7 +1527,7 @@ class TestKeyFilterDialog(unittest.TestCase):
         d.grouping.buttons["None"].click()
         self.set_group(d, "Mouse")
         self.set_checked(d, "key_tree", "G")
-        self.set_checked(d, "modifier_list", "Shift")
+        self.set_checked(d, "modifier_buttons", "Shift")
         d.keys_popup.clear_button.click()
         self.assertEqual(d.key_groups, frozenset())
         self.assertEqual(d.key_filter, frozenset())
@@ -1645,11 +1730,18 @@ class TestKeysButtonFit(unittest.TestCase):
         p.fit_to(QRect(0, 0, 400, 1080))
         self.assertLessEqual(p.sizeHint().width(), 400 - 24)
 
-    def test_columns_never_go_below_100(self):
+    def test_the_keys_column_never_goes_below_100(self):
         p = self.popup()
         base = p.sizeHint().width()
         p.fit_to(QRect(0, 0, 100, 1080))
-        self.assertEqual(p.sizeHint().width(), base - (200 - 100) - (140 - 100))
+        self.assertEqual(p.key_tree.width(), 100)
+        self.assertLessEqual(p.sizeHint().width(), base)
+
+    def test_the_single_column_popup_is_no_wider_than_the_old_two_column_one(self):
+        from keybind_manager.ui import theme
+        old_columns = 200 + 140
+        old_chrome = 2 * theme.SP_M + theme.SP_L
+        self.assertLessEqual(self.popup().sizeHint().width(), old_columns + old_chrome)
 
     def test_fitting_again_to_a_big_screen_restores_the_size(self):
         p = self.popup()
@@ -1678,9 +1770,8 @@ class TestKeysButtonFit(unittest.TestCase):
                 ("Other", 250, [("L%d" % i, 1) for i in range(250)])]
         p.set_counts(many, mods)
         self.assertEqual(p.sizeHint(), small)
-        for lst in (p.key_tree, p.modifier_list):
-            self.assertNotEqual(lst.verticalScrollBarPolicy(),
-                                Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.assertNotEqual(p.key_tree.verticalScrollBarPolicy(),
+                            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
 
 @unittest.skipIf(QApplication is None, "PyQt6 not available")
