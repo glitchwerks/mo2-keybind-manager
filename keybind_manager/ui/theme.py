@@ -38,6 +38,7 @@ PALETTE = {
     "ink": "#16140f",
     "line": "#34312a", "line_hi": "#4a4539", "rule": "#5c5546", "row_line": "#282620",
     "select": "#46391b", "hover": "#2c2922", "badge_gold": "#332b1a", "pill_muted": "#23211d",
+    "danger": "#e5534b",
     "ember": "#ffb454", "ember_bg": "#3d2a0e", "ember_row": "#2b2416",
     "ember_text": "#ffcf8f", "ember_border": "#a8732a",
     "magicka": "#7fa7f0", "magicka_bg": "#172540", "magicka_row": "#141d2e",
@@ -177,6 +178,8 @@ QLineEdit {{ background: {well}; border: {border}px solid {line_hi}; border-radi
 QLineEdit:hover {{ border-color: {rule}; }}
 QLineEdit:focus {{ border: {focus_w}px solid {gold}; padding: 0 {sp_s_f}px;
   min-height: {ctl_f}px; }}
+QLineEdit[queryError="true"], QLineEdit[queryError="true"]:focus {{
+  border: {focus_w}px solid {danger}; padding: 0 {sp_s_f}px; }}
 QLineEdit#path {{ font-family: "{mono}", monospace; font-size: {fs_xs}px; color: {soft};
   border-color: {line}; }}
 QLineEdit#path:focus {{ border-color: {gold}; }}
