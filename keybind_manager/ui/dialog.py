@@ -11,7 +11,7 @@ import subprocess
 import sys
 from typing import Callable
 
-from PyQt6.QtCore import (QByteArray, QEvent, QModelIndex, QPoint, QSize, Qt, QThread, QTimer, QUrl,
+from PyQt6.QtCore import (QByteArray, QEvent, QModelIndex, QPoint, QRect, QSize, Qt, QThread, QTimer, QUrl,
                           pyqtSignal)
 from PyQt6.QtGui import (QDesktopServices, QFont, QGuiApplication, QIcon, QKeySequence,
                          QShortcut)
@@ -66,6 +66,9 @@ class Store:
 
     def set(self, key: str, value) -> None:
         pass
+
+
+KEYS_BUTTON_W = 260
 
 
 class KeybindDialog(QDialog):
@@ -185,13 +188,21 @@ class KeybindDialog(QDialog):
         """The Keys button and its popup of bare keys and modifiers."""
         self.keys_button = QPushButton("Keys")
         self.keys_button.setProperty("active", False)
+        # Fixed, so neither a long label nor a change of selection moves the filter box.
+        self.keys_button.setFixedWidth(KEYS_BUTTON_W)
         self.keys_popup = KeysPopup(self)
         self.keys_popup.changed.connect(lambda *_: self._keys_changed())
         self.keys_button.clicked.connect(self._open_keys_popup)
         return self.keys_button
 
+    def _available_geometry(self) -> QRect:
+        """The usable area of the screen the dialog is on."""
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        return screen.availableGeometry()
+
     def _open_keys_popup(self) -> None:
         self._update_key_counts()
+        self.keys_popup.fit_to(self._available_geometry())
         self.keys_popup.move(self.keys_button.mapToGlobal(QPoint(0, self.keys_button.height())))
         self.keys_popup.show()
 
@@ -203,23 +214,32 @@ class KeybindDialog(QDialog):
     def modifiers(self) -> frozenset[str]:
         return self.keys_popup.checked_modifiers()
 
+    @property
+    def key_groups(self) -> frozenset[str]:
+        return self.keys_popup.checked_groups()
+
     def set_key_filter(self, keys) -> None:
         """Check exactly these bare key labels."""
-        self.keys_popup.set_checked(keys, self.modifiers)
+        self.keys_popup.set_checked(keys, self.modifiers, self.key_groups)
         self._keys_changed()
 
     def set_modifiers(self, names) -> None:
         """Check exactly these modifier names ("shift", "ctrl", "alt", "none")."""
-        self.keys_popup.set_checked(self.key_filter, names)
+        self.keys_popup.set_checked(self.key_filter, names, self.key_groups)
+        self._keys_changed()
+
+    def set_key_groups(self, names) -> None:
+        """Check exactly these key groups (names from ``view.KEY_GROUPS``)."""
+        self.keys_popup.set_checked(self.key_filter, self.modifiers, names)
         self._keys_changed()
 
     def _keys_changed(self) -> None:
         """Label and mark the button for what is checked, then refilter."""
-        shown = sorted(self.key_filter, key=str.casefold)
-        mods = [m for m in view.MODIFIER_CHOICES if m.casefold() in self.modifiers]
-        text = ", ".join(shown) + (" + " if shown and mods else "") + "+".join(mods)
-        self.keys_button.setText(f"Keys: {text}" if text else "Keys")
-        self.keys_button.setProperty("active", bool(text))
+        args = (self.key_filter, self.modifiers, self.key_groups)
+        text = view.keys_button_text(*args)
+        self.keys_button.setText(text)
+        self.keys_button.setToolTip(view.keys_button_tip(*args))
+        self.keys_button.setProperty("active", text != "Keys")
         style = self.keys_button.style()
         style.unpolish(self.keys_button)
         style.polish(self.keys_button)
@@ -232,8 +252,13 @@ class KeybindDialog(QDialog):
         flt = self.current_filter()
         binds = [b for b in self.result.binds
                  if view.in_selection(b, self.sidebar.selection, self._hidden)]
-        self.keys_popup.set_counts(view.key_counts(binds, flt, self.result),
-                                   view.modifier_counts(binds, flt, self.result))
+        group_of = {}
+        for b in binds:
+            group_of.setdefault(view.key_parts(b)[1], view.key_group(b))
+        keys = view.key_counts(binds, flt, self.result)
+        tree = [(name, n, [(k, c) for k, c in keys if group_of.get(k, "Other") == name])
+                for name, n in view.group_counts(binds, flt, self.result)]
+        self.keys_popup.set_counts(tree, view.modifier_counts(binds, flt, self.result))
 
     def _build_body(self) -> QWidget:
         body = QWidget()
@@ -484,7 +509,8 @@ class KeybindDialog(QDialog):
 
     def current_filter(self) -> view.Filter:
         return view.Filter(self._query_text(), self.device.value(),
-                           self.conflicts_only.isChecked(), self.modifiers, self.key_filter)
+                           self.conflicts_only.isChecked(), self.modifiers, self.key_filter,
+                           self.key_groups)
 
     def _query_text(self) -> str:
         """The box text, or the last text that parsed while the box holds a bad one."""
@@ -569,7 +595,7 @@ class KeybindDialog(QDialog):
         target = self._find_row(bind_id)
         if target is None:
             self.filter_box.clear()
-            self.keys_popup.set_checked((), ())
+            self.keys_popup.set_checked((), (), ())
             self._keys_changed()
             self.device.set_value("All")
             self.conflicts_only.setChecked(False)
@@ -706,7 +732,8 @@ class KeybindDialog(QDialog):
         self.device.set_value(self._store.get("device", "All"))
         self.keys_popup.set_checked(
             self._store.get("key_filter", None) or (),
-            str(self._store.get("modifiers", "") or "").split())
+            str(self._store.get("modifiers", "") or "").split(),
+            self._store.get("key_groups", None) or ())
         self._keys_changed()
         self._hidden = {c for c in str(self._store.get("hidden_contexts", "") or "").split("\n")
                         if c}
@@ -716,6 +743,7 @@ class KeybindDialog(QDialog):
         self._store.set("group_by", self.grouping.value())
         self._store.set("device", self.device.value())
         self._store.set("key_filter", sorted(self.key_filter))
+        self._store.set("key_groups", sorted(self.key_groups))
         self._store.set("modifiers", " ".join(sorted(self.modifiers)))
         self._store.set("hidden_contexts", "\n".join(sorted(self._hidden)))
 

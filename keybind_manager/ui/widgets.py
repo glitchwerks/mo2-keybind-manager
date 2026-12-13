@@ -1,11 +1,12 @@
 """Small widgets from the mockup: divider, segmented control, key caps, detail pane."""
 from __future__ import annotations
 
-from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QPainter, QPen
 from PyQt6.QtWidgets import (QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel,
                              QLineEdit, QListWidget, QListWidgetItem, QPushButton, QScrollArea,
-                             QSizePolicy, QVBoxLayout, QWidget)
+                             QSizePolicy, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+                             QWidget)
 
 from .. import view
 from ..model import Severity
@@ -310,39 +311,53 @@ def _esc(text: str) -> str:
 
 
 class KeysPopup(QFrame):
-    """The Keys button's popup: a Keys list and a Modifiers list, each with a search box.
+    """The Keys button's popup: a tree of key groups and a Modifiers list, each searchable.
 
     Ticking a box applies at once and the popup stays open. ``changed`` carries the
-    checked key labels and the checked modifier names ("shift", "ctrl", "alt", "none").
-    The checks live in ``_keys`` and ``_mods``, not in the items, so a check survives a
-    rebuilt list and a key the scan no longer has (listed with count 0, still filtering).
+    checked key labels, the checked modifier names ("shift", "ctrl", "alt", "none") and
+    the checked group names. The checks live in ``_keys``, ``_mods`` and ``_groups``, not
+    in the items, so a check survives a rebuilt tree and a key the scan no longer has
+    (listed under Other with count 0, still filtering). A checked group shows all its
+    keys checked; unchecking one of them turns the group off and keeps the others.
     """
 
-    changed = pyqtSignal(frozenset, frozenset)
+    changed = pyqtSignal(frozenset, frozenset, frozenset)
+
+    KEY_W, MOD_W, LIST_H = 200, 140, 280
+    MIN_W, MIN_H, MARGIN = 100, 120, 24
 
     def __init__(self, parent=None):
         super().__init__(parent, Qt.WindowType.Popup)
         self.setObjectName("keysPopup")
         self._keys: set[str] = set()
         self._mods: set[str] = set()
+        self._groups: set[str] = set()
         outer = QVBoxLayout(self)
         outer.setContentsMargins(theme.SP_M, theme.SP_M, theme.SP_M, theme.SP_M)
         outer.setSpacing(theme.SP_M)
         lay = QHBoxLayout()
         lay.setSpacing(theme.SP_L)
         outer.addLayout(lay)
-        left, self.key_search, self.key_list = self._column("Keys", 200, self._key_toggled)
-        right, self.modifier_search, self.modifier_list = self._column(
-            "Modifiers", 140, self._modifier_toggled)
+        self.key_tree = QTreeWidget()
+        self.key_tree.setHeaderHidden(True)
+        self.key_tree.itemChanged.connect(self._tree_toggled)
+        left, self.key_search = self._column("Keys", self.key_tree, self._search_keys)
+        self.modifier_list = QListWidget()
+        self.modifier_list.itemChanged.connect(self._modifier_toggled)
+        right, self.modifier_search = self._column(
+            "Modifiers", self.modifier_list, self._search_modifiers)
         lay.addLayout(left)
         lay.addLayout(right)
+        self.key_tree.setFixedSize(self.KEY_W, self.LIST_H)
+        self.modifier_list.setFixedSize(self.MOD_W, self.LIST_H)
         self.clear_button = QPushButton("Clear")
         self.clear_button.setObjectName("small")
         self.clear_button.clicked.connect(self.clear)
         outer.addWidget(self.clear_button, 0, Qt.AlignmentFlag.AlignRight)
         self.set_counts([], [(m, 0) for m in view.MODIFIER_CHOICES])
 
-    def _column(self, title: str, width: int, toggled):
+    @staticmethod
+    def _column(title: str, widget, search_slot):
         """A heading, search box and list in one layout."""
         col = QVBoxLayout()
         col.setSpacing(theme.SP_S)
@@ -352,15 +367,32 @@ class KeysPopup(QFrame):
         search = QLineEdit()
         search.setPlaceholderText("Search")
         search.setClearButtonEnabled(True)
+        search.textChanged.connect(search_slot)
         col.addWidget(search)
-        lst = QListWidget()
-        lst.setObjectName("filterList")
-        lst.setFixedSize(width, 280)
-        lst.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        lst.itemChanged.connect(toggled)
-        search.textChanged.connect(lambda text, lst=lst: self._search(lst, text))
-        col.addWidget(lst, 1)
-        return col, search, lst
+        widget.setObjectName("filterList")
+        widget.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        col.addWidget(widget, 1)
+        return col, search
+
+    def fit_to(self, available: QRect) -> None:
+        """Shrink the lists so the popup fits ``available``; it never grows past its base.
+
+        Lists are 120-280 px tall and the columns at least 100 px wide; longer lists scroll.
+        """
+        self.ensurePolished()           # the dialog's stylesheet changes the chrome's size
+        hint = self.sizeHint()
+        cur_h = self.key_tree.height()
+        cur_w = self.key_tree.width() + self.modifier_list.width()
+        room_h = available.height() - self.MARGIN - (hint.height() - cur_h)
+        room_w = available.width() - self.MARGIN - (hint.width() - cur_w)
+        scale = min(1.0, room_w / (self.KEY_W + self.MOD_W))
+        self.key_tree.setFixedSize(
+            max(self.MIN_W, int(self.KEY_W * scale)), max(self.MIN_H, min(self.LIST_H, room_h)))
+        self.modifier_list.setFixedSize(
+            max(self.MIN_W, int(self.MOD_W * scale)), self.key_tree.height())
+        self.layout().invalidate()
+        self.layout().activate()
+        self.resize(self.sizeHint())
 
     # ---- state ---------------------------------------------------------------------
 
@@ -370,28 +402,82 @@ class KeysPopup(QFrame):
     def checked_modifiers(self) -> frozenset[str]:
         return frozenset(self._mods)
 
-    def set_checked(self, keys, modifiers) -> None:
-        """Check exactly these keys and modifier names; does not emit ``changed``."""
+    def checked_groups(self) -> frozenset[str]:
+        return frozenset(self._groups)
+
+    def set_checked(self, keys, modifiers, groups) -> None:
+        """Check exactly these keys, modifier names and groups; does not emit ``changed``."""
         self._keys = set(keys)
         self._mods = {m.casefold() for m in modifiers}
+        self._groups = set(groups)
         self._show_checks()
 
     def clear(self) -> None:
         """Uncheck everything and emit ``changed``."""
-        self.set_checked((), ())
+        self.set_checked((), (), ())
         self._emit()
 
-    def set_counts(self, keys, modifiers) -> None:
-        """List these (label, count) entries, plus checked keys that have none, at 0."""
-        listed = {k for k, _ in keys}
-        keys = list(keys) + [(k, 0) for k in sorted(self._keys - listed, key=str.casefold)]
-        self._fill(self.key_list, keys, self._keys, self.key_search.text())
-        self._fill(self.modifier_list, modifiers, self._mods, self.modifier_search.text())
+    def set_counts(self, groups, modifiers) -> None:
+        """List groups as [(name, count, [(key label, count), ...])] and the modifiers.
 
-    def _fill(self, lst: QListWidget, entries, checked, search: str) -> None:
+        Checked keys the groups lack are added under Other at 0.
+        """
+        groups = [(g, n, list(kids)) for g, n, kids in groups]
+        listed = {k for _, _, kids in groups for k, _ in kids}
+        missing = [(k, 0) for k in sorted(self._keys - listed, key=str.casefold)]
+        if missing:
+            other = next((g for g in groups if g[0] == "Other"), None)
+            if other is None:
+                groups.append(("Other", 0, missing))
+            else:
+                other[2].extend(missing)
+        self._fill_tree(groups)
+        self._fill_modifiers(modifiers)
+
+    def _fill_tree(self, groups) -> None:
+        tree = self.key_tree
+        tree.blockSignals(True)
+        shape = [(g, [k for k, _ in kids]) for g, _, kids in groups]
+        have = [(self._role(tree.topLevelItem(i)),
+                 [self._role(tree.topLevelItem(i).child(j))
+                  for j in range(tree.topLevelItem(i).childCount())])
+                for i in range(tree.topLevelItemCount())]
+        if shape != have:                       # same shape keeps the scroll position
+            open_groups = {self._role(tree.topLevelItem(i))
+                           for i in range(tree.topLevelItemCount())
+                           if tree.topLevelItem(i).isExpanded()}
+            tree.clear()
+            for name, _, kids in groups:
+                top = self._item(name)
+                tree.addTopLevelItem(top)
+                top.setExpanded(name in open_groups)
+                for label, _n in kids:
+                    top.addChild(self._item(label))
+        for i, (name, n, kids) in enumerate(groups):
+            top = tree.topLevelItem(i)
+            top.setText(0, f"{name}   {n}")
+            for j, (label, count) in enumerate(kids):
+                top.child(j).setText(0, f"{label}   {count}")
+        tree.blockSignals(False)
+        self._show_checks()
+        self._search_keys(self.key_search.text())
+
+    @staticmethod
+    def _item(role: str) -> QTreeWidgetItem:
+        item = QTreeWidgetItem()
+        item.setData(0, Qt.ItemDataRole.UserRole, role)
+        item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+        return item
+
+    @staticmethod
+    def _role(item) -> str:
+        return item.data(0, Qt.ItemDataRole.UserRole)
+
+    def _fill_modifiers(self, entries) -> None:
+        lst = self.modifier_list
         lst.blockSignals(True)
-        labels = [lst.item(i).data(Qt.ItemDataRole.UserRole) for i in range(lst.count())]
-        if labels != [label for label, _ in entries]:
+        if [lst.item(i).data(Qt.ItemDataRole.UserRole) for i in range(lst.count())] \
+                != [label for label, _ in entries]:
             lst.clear()
             for label, _ in entries:
                 item = QListWidgetItem()
@@ -399,39 +485,78 @@ class KeysPopup(QFrame):
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                 lst.addItem(item)
         for i, (label, n) in enumerate(entries):
-            item = lst.item(i)
-            item.setText(f"{label}   {n}")
-            on = (label in checked) if lst is self.key_list else (label.casefold() in checked)
-            item.setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
+            lst.item(i).setText(f"{label}   {n}")
         lst.blockSignals(False)
-        self._search(lst, search)
+        self._show_checks()
+        self._search_modifiers(self.modifier_search.text())
 
     def _show_checks(self) -> None:
-        for lst, checked in ((self.key_list, self._keys), (self.modifier_list, self._mods)):
-            lst.blockSignals(True)
-            for i in range(lst.count()):
-                label = lst.item(i).data(Qt.ItemDataRole.UserRole)
-                on = (label in checked) if lst is self.key_list else (label.casefold() in checked)
-                lst.item(i).setCheckState(Qt.CheckState.Checked if on
-                                          else Qt.CheckState.Unchecked)
-            lst.blockSignals(False)
+        """Paint the check boxes from the three sets, without emitting."""
+        def state(on: bool) -> Qt.CheckState:
+            return Qt.CheckState.Checked if on else Qt.CheckState.Unchecked
 
-    @staticmethod
-    def _search(lst: QListWidget, text: str) -> None:
-        """Hide the entries without ``text`` in them; checks are untouched."""
+        tree = self.key_tree
+        tree.blockSignals(True)
+        for i in range(tree.topLevelItemCount()):
+            top = tree.topLevelItem(i)
+            group_on = self._role(top) in self._groups
+            kids = [top.child(j) for j in range(top.childCount())]
+            for kid in kids:
+                kid.setCheckState(0, state(group_on or self._role(kid) in self._keys))
+            some = any(k.checkState(0) == Qt.CheckState.Checked for k in kids)
+            top.setCheckState(0, state(True) if group_on else
+                              Qt.CheckState.PartiallyChecked if some else state(False))
+        tree.blockSignals(False)
+        lst = self.modifier_list
+        lst.blockSignals(True)
+        for i in range(lst.count()):
+            item = lst.item(i)
+            item.setCheckState(state(item.data(Qt.ItemDataRole.UserRole).casefold()
+                                     in self._mods))
+        lst.blockSignals(False)
+
+    def _search_keys(self, text: str) -> None:
+        """Show the keys with ``text`` in them and expand their groups; checks are untouched."""
         needle = text.strip().casefold()
+        tree = self.key_tree
+        for i in range(tree.topLevelItemCount()):
+            top = tree.topLevelItem(i)
+            hits = 0
+            for j in range(top.childCount()):
+                kid = top.child(j)
+                hit = needle in self._role(kid).casefold()
+                kid.setHidden(not hit)
+                hits += hit
+            top.setHidden(bool(needle) and not hits)
+            if needle and hits:
+                top.setExpanded(True)
+
+    def _search_modifiers(self, text: str) -> None:
+        needle = text.strip().casefold()
+        lst = self.modifier_list
         for i in range(lst.count()):
             item = lst.item(i)
             item.setHidden(needle not in item.data(Qt.ItemDataRole.UserRole).casefold())
 
     # ---- user input ----------------------------------------------------------------
 
-    def _key_toggled(self, item: QListWidgetItem) -> None:
-        label = item.data(Qt.ItemDataRole.UserRole)
-        if item.checkState() == Qt.CheckState.Checked:
-            self._keys.add(label)
+    def _tree_toggled(self, item: QTreeWidgetItem, _column: int) -> None:
+        role = self._role(item)
+        on = item.checkState(0) == Qt.CheckState.Checked
+        parent = item.parent()
+        if parent is None:                      # a whole group; its own keys fold into it
+            self._keys -= {self._role(item.child(j)) for j in range(item.childCount())}
+            (self._groups.add if on else self._groups.discard)(role)
+        elif on:
+            self._keys.add(role)
+        elif self._role(parent) in self._groups:
+            # One key out of a checked group: the group goes off, the others stay as keys.
+            self._groups.discard(self._role(parent))
+            self._keys |= {self._role(parent.child(j)) for j in range(parent.childCount())}
+            self._keys.discard(role)
         else:
-            self._keys.discard(label)
+            self._keys.discard(role)
+        self._show_checks()
         self._emit()
 
     def _modifier_toggled(self, item: QListWidgetItem) -> None:
@@ -445,4 +570,4 @@ class KeysPopup(QFrame):
         self._emit()
 
     def _emit(self) -> None:
-        self.changed.emit(self.checked_keys(), self.checked_modifiers())
+        self.changed.emit(self.checked_keys(), self.checked_modifiers(), self.checked_groups())

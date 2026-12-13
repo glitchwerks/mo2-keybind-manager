@@ -146,16 +146,23 @@ QPlainTextEdit {{ background: {well}; border: {border}px solid {line_hi}; color:
   padding: {sp_s}px; }}
 QPlainTextEdit:focus {{ border-color: {gold}; }}
 QFrame#callout[tone="modifier"] {{ background: {stamina_bg}; border-radius: {radius}px; }}
-QListWidget#filterList {{ background: {well}; border: {border}px solid {line_hi}; color: {soft};
-  outline: 0; }}
-QListWidget#filterList:focus {{ border-color: {gold}; }}
-QListWidget#filterList::item {{ padding: {sp_xs}px {sp_s}px; }}
-QListWidget#filterList::item:hover {{ background: {hover}; color: {bone}; }}
-QListWidget#filterList::item:selected {{ background: {select}; color: {bone}; }}
-QListWidget#filterList::indicator {{ width: {indicator}px; height: {indicator}px;
-  border: {border}px solid {line_hi}; border-radius: {radius}px; background: {well}; }}
-QListWidget#filterList::indicator:hover {{ border-color: {gold}; }}
-QListWidget#filterList::indicator:checked {{ background: {gold}; border-color: {gold}; }}
+QListWidget#filterList, QTreeWidget#filterList {{ background: {well};
+  border: {border}px solid {line_hi}; color: {soft}; outline: 0; }}
+QListWidget#filterList:focus, QTreeWidget#filterList:focus {{ border-color: {gold}; }}
+QListWidget#filterList::item, QTreeWidget#filterList::item {{ padding: {sp_xs}px {sp_s}px; }}
+QListWidget#filterList::item:hover, QTreeWidget#filterList::item:hover {{
+  background: {hover}; color: {bone}; }}
+QListWidget#filterList::item:selected, QTreeWidget#filterList::item:selected {{
+  background: {select}; color: {bone}; }}
+QListWidget#filterList::indicator, QTreeWidget#filterList::indicator {{
+  width: {indicator}px; height: {indicator}px; border: {border}px solid {line_hi};
+  border-radius: {radius}px; background: {well}; }}
+QListWidget#filterList::indicator:hover, QTreeWidget#filterList::indicator:hover {{
+  border-color: {gold}; }}
+QListWidget#filterList::indicator:checked, QTreeWidget#filterList::indicator:checked {{
+  background: {gold}; border-color: {gold}; }}
+QTreeWidget#filterList::indicator:indeterminate {{
+  background: {line_hi}; border-color: {gold}; }}
 QLabel#jumpHead {{ color: {stamina_text}; font-weight: 700; }}
 QLabel#jumpRow {{ color: {bone}; }}
 QLabel#jumpRow:hover {{ color: {gold_hi}; text-decoration: underline; }}
