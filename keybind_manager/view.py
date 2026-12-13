@@ -32,22 +32,215 @@ NO_MODIFIER = {
 ALL_CONTEXTS = "All"
 
 
-def contexts(result: ScanResult) -> list[tuple[str, int]]:
-    """(context, bind count) for the menu and tabs: Gameplay, Global, then by name."""
-    counts = Counter(b.context for b in result.binds)
-    return sorted(counts.items(), key=lambda kv: (kv[0] != GAMEPLAY, kv[0] != GLOBAL,
-                                                  kv[0].casefold()))
+@dataclass(frozen=True)
+class TreeRow:
+    """One row of the context sidebar: the All row, a context, or a mod under one."""
+
+    kind: str                   # "all", "context" or "mod"
+    context: str                # ALL_CONTEXTS for the All row
+    mod: str | None             # None unless kind == "mod"
+    binds: int
+    conflicts: int              # binds in Conflict; 0 for a hidden context
+    hidden: bool = False
+
+    @property
+    def key(self) -> tuple[str, str | None]:
+        return (self.context, self.mod)
 
 
-def in_tab(b: Keybind, tab: str) -> bool:
-    """A context tab shows its own binds and the Global ones, active everywhere."""
-    return tab == ALL_CONTEXTS or b.context in (tab, GLOBAL)
+Key = tuple[str, "str | None"]
+ALL_KEY: Key = (ALL_CONTEXTS, None)
 
 
-def tab_conflicts(result: ScanResult, tab: str) -> int:
-    """Binds in Conflict on this tab, for the tab's warning icon."""
-    return sum(in_tab(b, tab) and row_severity(b, result) is Severity.CONFLICT
-               for b in result.binds)
+def build_tree(result: ScanResult, hidden) -> list[TreeRow]:
+    """All, then Global, Gameplay and the rest by name, each followed by its mods.
+
+    Built from the whole scan so a hidden context stays as a dimmed row that can
+    be shown again; conflict counts come from the visible scan, so a hidden
+    context has none and a Global collision with it is gone too.
+    """
+    hidden = set(hidden)
+    shown = visible(result, hidden)
+    in_conflict = {b.id for b in shown.binds if row_severity(b, shown) is Severity.CONFLICT}
+    per_context: dict[str, dict[str, list[Keybind]]] = {}
+    for b in result.binds:
+        per_context.setdefault(b.context, {}).setdefault(b.mod, []).append(b)
+
+    def n_conflicts(binds):
+        return sum(b.id in in_conflict for b in binds)
+
+    rows = [TreeRow("all", ALL_CONTEXTS, None, len(shown.binds), n_conflicts(shown.binds))]
+    for ctx in sorted(per_context, key=lambda c: (c != GLOBAL, c != GAMEPLAY, c.casefold())):
+        mods = per_context[ctx]
+        every = [b for binds in mods.values() for b in binds]
+        gone = ctx in hidden
+        rows.append(TreeRow("context", ctx, None, len(every), n_conflicts(every), gone))
+        for mod in sorted(mods, key=str.casefold):
+            rows.append(TreeRow("mod", ctx, mod, len(mods[mod]), n_conflicts(mods[mod]), gone))
+    return rows
+
+
+@dataclass(frozen=True)
+class Selection:
+    """What the sidebar selects: whole contexts and individual (context, mod) pairs.
+
+    A whole context is kept by name so a mod a rescan adds to it shows without
+    reselecting. Both empty means All.
+    """
+
+    wholes: frozenset[str]
+    mods: frozenset[tuple[str, str]]
+
+
+EMPTY_SELECTION = Selection(frozenset(), frozenset())
+
+
+def _mods_of(tree, context: str) -> list[str]:
+    return [r.mod for r in tree if r.kind == "mod" and r.context == context]
+
+
+def _visible_order(tree, collapsed) -> list[TreeRow]:
+    """Rows a click can land on, in tree order: no All, hidden or collapsed rows."""
+    return [r for r in tree if r.kind != "all" and not r.hidden
+            and not (r.kind == "mod" and r.context in collapsed)]
+
+
+def click(selection: Selection, anchor: Key | None, clicked: Key, tree, *,
+          ctrl: bool = False, shift: bool = False, collapsed=()) -> tuple[Selection, Key | None]:
+    """The (selection, anchor) after a click on ``clicked``.
+
+    Plain click replaces the selection; ctrl toggles a mod or a whole context;
+    shift selects the rows between the anchor and the click, in tree order,
+    skipping collapsed groups. All clears it. A hidden row changes nothing.
+    """
+    if clicked == ALL_KEY:
+        return EMPTY_SELECTION, None
+    ctx, mod = clicked
+    if any(r.hidden and r.context == ctx for r in tree):
+        return selection, anchor
+    if shift and anchor is not None:
+        collapsed = set(collapsed)
+        rows = _visible_order(tree, collapsed)
+        keys = [r.key for r in rows]
+        if anchor in keys and clicked in keys:
+            lo, hi = sorted((keys.index(anchor), keys.index(clicked)))
+            picked: set[tuple[str, str]] = set()
+            for r in rows[lo:hi + 1]:
+                if r.kind == "mod":
+                    picked.add((r.context, r.mod))
+                elif r.context not in collapsed:     # a collapsed group's mods are skipped
+                    picked.update((r.context, m) for m in _mods_of(tree, r.context))
+            return Selection(frozenset(), frozenset(picked)), anchor
+    if ctrl:
+        return _toggle(selection, ctx, mod, tree), clicked
+    if mod is None:
+        return Selection(frozenset({ctx}), frozenset()), clicked
+    return Selection(frozenset(), frozenset({(ctx, mod)})), clicked
+
+
+def _toggle(selection: Selection, ctx: str, mod: str | None, tree) -> Selection:
+    wholes, mods = set(selection.wholes), set(selection.mods)
+    if mod is None:
+        if context_state(selection, tree, ctx) == "whole":
+            wholes.discard(ctx)
+            mods = {m for m in mods if m[0] != ctx}
+        else:
+            wholes.add(ctx)
+            mods = {m for m in mods if m[0] != ctx}      # the whole subsumes them
+    elif ctx in wholes:                                  # one mod out of a whole context
+        wholes.discard(ctx)
+        mods |= {(ctx, m) for m in _mods_of(tree, ctx) if m != mod}
+    elif (ctx, mod) in mods:
+        mods.discard((ctx, mod))
+    else:
+        mods.add((ctx, mod))
+    return Selection(frozenset(wholes), frozenset(mods))
+
+
+def context_state(selection: Selection, tree, context: str) -> str:
+    """"whole", "partial" or "none" for a context row."""
+    picked, total = partial_count(selection, tree, context)
+    if context in selection.wholes or (total and picked == total):
+        return "whole"
+    return "partial" if picked else "none"
+
+
+def partial_count(selection: Selection, tree, context: str) -> tuple[int, int]:
+    """(selected mods, all mods) of a context, for the "1/2" count."""
+    mods = _mods_of(tree, context)
+    if context in selection.wholes:
+        return len(mods), len(mods)
+    return sum((context, m) in selection.mods for m in mods), len(mods)
+
+
+def hide_context(selection: Selection, context: str) -> Selection:
+    """The selection without a context that was just hidden."""
+    return Selection(selection.wholes - {context},
+                     frozenset(m for m in selection.mods if m[0] != context))
+
+
+def reconcile(selection: Selection, tree) -> Selection:
+    """Keep what still exists after a rescan; nothing left means All."""
+    contexts = {r.context for r in tree if r.kind == "context"}
+    pairs = {(r.context, r.mod) for r in tree if r.kind == "mod"}
+    return Selection(frozenset(c for c in selection.wholes if c in contexts),
+                     frozenset(m for m in selection.mods if m in pairs))
+
+
+def in_selection(b: Keybind, selection: Selection, hidden) -> bool:
+    """Whether the table shows this bind for the selection.
+
+    The selection's own binds, plus every Global bind while Global is shown and
+    the selection reaches beyond Global; Global alone shows only what it picked.
+    """
+    if not selection.wholes and not selection.mods:
+        return True
+    if b.context in selection.wholes or (b.context, b.mod) in selection.mods:
+        return True
+    return b.context == GLOBAL and adds_global(selection, hidden)
+
+
+def adds_global(selection: Selection, hidden) -> bool:
+    """Whether Global binds join the table beyond what the selection itself picks."""
+    if GLOBAL in set(hidden):
+        return False
+    return (any(c != GLOBAL for c in selection.wholes)
+            or any(c != GLOBAL for c, _ in selection.mods))
+
+
+SUMMARY_ITEMS = 3
+
+
+def selection_summary(selection: Selection, shown: int, tree, global_added: bool = False) -> str:
+    """"Showing 7 · Gameplay (all mods) · Menu Mode: Alpha, Zed" for the footer.
+
+    global_added appends "+ Global", never folded into "+N more".
+    """
+    if not selection.wholes and not selection.mods:
+        return f"Showing {_plural(shown, 'bind')}"
+    items = []
+    for r in tree:
+        if r.kind != "context":
+            continue
+        if r.context in selection.wholes:
+            items.append(f"{r.context} (all mods)")
+        else:
+            picked = [m for m in _mods_of(tree, r.context) if (r.context, m) in selection.mods]
+            if picked:
+                names = picked[:SUMMARY_ITEMS]
+                if len(picked) > SUMMARY_ITEMS:
+                    names.append(f"+{len(picked) - SUMMARY_ITEMS} more")
+                items.append(f"{r.context}: {', '.join(names)}")
+    if len(items) > SUMMARY_ITEMS:
+        items = items[:SUMMARY_ITEMS] + [f"+{len(items) - SUMMARY_ITEMS} more"]
+    if global_added:
+        items.append("+ Global")
+    return " · ".join([f"Showing {shown}"] + items)
+
+
+def hidden_text(n: int) -> str:
+    """The footer's hidden count; blank when nothing is hidden."""
+    return f"{_plural(n, 'context')} hidden" if n else ""
 
 
 def visible(result: ScanResult, hidden) -> ScanResult:

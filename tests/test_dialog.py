@@ -1,4 +1,5 @@
 """The dialog offscreen over the golden fixture; skipped without PyQt6."""
+import dataclasses
 import os
 import time
 import unittest
@@ -8,16 +9,18 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     from PyQt6.QtCore import QModelIndex, QPoint, Qt
     from PyQt6.QtTest import QTest
-    from PyQt6.QtWidgets import QApplication, QPlainTextEdit
+    from PyQt6.QtWidgets import QApplication, QPlainTextEdit, QPushButton, QTabBar
 
     from keybind_manager.ui.bind_model import ID_ROLE, KIND_ROLE
     from keybind_manager.ui.dialog import KeybindDialog, show_once
+    from keybind_manager.ui.sidebar import ROW_ROLE, eye_rect
     from keybind_manager.ui.widgets import JumpRow
 except ImportError:          # no PyQt6, or no Qt platform libraries
     if os.environ.get("REQUIRE_QT"):
         raise
     QApplication = None
 
+from keybind_manager import conflicts, view
 from keybind_manager.scanner import scan
 from keybind_manager.vfs import DirVfs
 
@@ -110,42 +113,251 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(len(rows), 12)
         self.assertEqual(d.pills["binds"].text(), "19 binds")    # pills count the whole scan
 
-    def test_hiding_a_context_drops_its_rows_pills_and_conflicts(self):
+    # ---- the context sidebar ---------------------------------------------------
+
+    GAMEPLAY = ("Gameplay", None)
+    MENU = ("Menu Mode", None)
+    MENU_MOD = ("Menu Mode", "Better Control Map")
+
+    def index_of(self, dialog, key):
+        return next(i for i in dialog.sidebar._indexes() if i.data(ROW_ROLE).key == key)
+
+    def shown(self, dialog):
+        dialog.show()
+        self.app.processEvents()
+        return dialog
+
+    def click_row(self, dialog, key, modifier=None):
+        modifier = Qt.KeyboardModifier.NoModifier if modifier is None else modifier
+        rect = dialog.sidebar.visualRect(self.index_of(dialog, key))
+        pos = rect.center() - QPoint(rect.width() // 4, 0)       # clear of the eye
+        QTest.mouseClick(dialog.sidebar.viewport(), Qt.MouseButton.LeftButton, modifier, pos)
+
+    def click_eye(self, dialog, key):
+        rect = dialog.sidebar.visualRect(self.index_of(dialog, key))
+        QTest.mouseClick(dialog.sidebar.viewport(), Qt.MouseButton.LeftButton,
+                         pos=eye_rect(rect).center())
+
+    def binds(self, dialog):
+        return [t for k, t in self.rows(dialog) if k == "bind"]
+
+    def test_the_sidebar_replaces_the_contexts_button_and_the_tab_strip(self):
+        d = self.shown(self.open())
+        self.assertIsNone(d.findChild(QTabBar, "contextTabs"))
+        self.assertIsNone(d.findChild(QPushButton, "contexts"))
+        for gone in ("context_btn", "context_menu", "context_boxes", "tabs", "select_tab",
+                     "current_tab"):
+            self.assertFalse(hasattr(d, gone), gone)
+        self.assertEqual(d.sidebar.width(), 190)
+        self.assertIs(d.stack.currentWidget(), d.tree)
+
+    def test_the_sidebar_lists_contexts_and_mods_with_counts(self):
+        d = self.open()
+        tree = d.sidebar.rows
+        self.assertEqual([(r.kind, r.context) for r in tree if r.kind != "mod"],
+                         [("all", "All"), ("context", "Gameplay"), ("context", "Menu Mode")])
+        self.assertEqual((tree[0].binds, tree[0].conflicts > 0), (19, True))
+        gameplay = next(r for r in tree if r.key == self.GAMEPLAY)
+        self.assertEqual(gameplay.binds, 18)
+        self.assertEqual(next(r for r in tree if r.key == self.MENU).conflicts, 0)
+        self.assertEqual(d.selection_text.text(), "Showing 19 binds")
+
+    def test_clicking_a_context_filters_the_table_but_not_the_pills(self):
+        d = self.shown(self.open())
+        self.click_row(d, self.MENU)
+        self.assertEqual(self.binds(d), ["Better Control Map"])
+        self.assertEqual(d.pills["binds"].text(), "19 binds")     # pills count every context
+        self.assertEqual(d.selection_text.text(), "Showing 1 · Menu Mode (all mods)")
+        self.click_row(d, self.MENU_MOD)
+        self.assertEqual(d.sidebar.selection,
+                         view.Selection(frozenset(), frozenset({self.MENU_MOD})))
+        self.assertEqual(d.selection_text.text(),
+                         "Showing 1 · Menu Mode: Better Control Map")
+        self.click_row(d, view.ALL_KEY)
+        self.assertEqual(len(self.binds(d)), 19)
+        self.assertEqual(d.sidebar.selection, view.EMPTY_SELECTION)
+
+    def test_ctrl_click_adds_a_context_and_shift_click_takes_a_range(self):
+        d = self.shown(self.open())
+        mods = [r.key for r in d.sidebar.rows if r.kind == "mod" and r.context == "Gameplay"]
+        self.click_row(d, mods[0])
+        self.click_row(d, self.MENU, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(d.sidebar.selection.wholes, {"Menu Mode"})
+        self.assertEqual(d.sidebar.selection.mods, {mods[0]})
+        self.click_row(d, mods[0])
+        self.click_row(d, mods[-1], Qt.KeyboardModifier.ShiftModifier)
+        self.assertEqual(d.sidebar.selection.mods, set(mods))
+        self.assertEqual(len(self.binds(d)), 18)
+
+    def test_a_long_selection_summary_cannot_widen_the_dialog(self):
+        d = self.shown(self.open())
+        before = d.minimumSizeHint().width()
+        d.selection_text.setText("Showing 99 · Gameplay: " + ", ".join(f"Mod {i:03d}" for i in range(300)))
+        self.app.processEvents()
+        self.assertEqual(d.minimumSizeHint().width(), before)
+
+    def test_hiding_through_the_eye_drops_rows_pills_and_conflicts(self):
         store = MemoryStore()
-        d = self.open(store)
-        self.assertEqual(list(d.context_boxes), ["Gameplay", "Menu Mode"])
-        self.assertEqual(d.context_btn.text(), "Contexts: all")
-        d.context_boxes["Gameplay"].setChecked(False)
-        self.assertEqual(d.context_btn.text(), "Contexts: 1 hidden")
-        self.assertEqual([t for k, t in self.rows(d) if k == "bind"], ["Better Control Map"])
+        d = self.shown(self.open(store))
+        self.click_eye(d, self.GAMEPLAY)
+        self.assertEqual(self.binds(d), ["Better Control Map"])
         self.assertEqual(d.pills["binds"].text(), "1 binds")
         self.assertEqual(d.pills["conflicts"].text(), "0 conflicts · 0 binds")
+        self.assertTrue(next(r for r in d.sidebar.rows if r.key == self.GAMEPLAY).hidden)
+        self.assertEqual(d.selection_text.text(), "Showing 1 bind · 1 context hidden")
         d.accept()
         self.assertEqual(store.data["hidden_contexts"], "Gameplay")
-        again = self.open(store)
-        self.assertFalse(again.context_boxes["Gameplay"].isChecked())
+        self.assertNotIn("context_tab", store.data)
+        again = self.shown(self.open(store))
+        self.assertTrue(next(r for r in again.sidebar.rows if r.key == self.GAMEPLAY).hidden)
         self.assertEqual(again.pills["binds"].text(), "1 binds")
-        again.context_menu.actions()[0].trigger()          # Show all contexts
-        self.assertTrue(again.context_boxes["Gameplay"].isChecked())
+        self.click_eye(again, self.GAMEPLAY)                 # the eye shows it again
         self.assertEqual(again.pills["binds"].text(), "19 binds")
+        self.assertEqual(again.selection_text.text(), "Showing 19 binds")
 
-    def test_context_tabs_filter_to_one_context(self):
-        store = MemoryStore()
-        d = self.open(store)
-        tabs = [d.tabs.tabText(i) for i in range(d.tabs.count())]
-        self.assertEqual(tabs, ["All  19", "Gameplay  18", "Menu Mode  1"])
-        self.assertFalse(d.tabs.tabIcon(0).isNull())        # All has conflicts
-        self.assertTrue(d.tabs.tabIcon(2).isNull())         # Menu Mode has none
-        d.select_tab("Menu Mode")
-        self.assertEqual([t for k, t in self.rows(d) if k == "bind"], ["Better Control Map"])
-        self.assertEqual(d.pills["binds"].text(), "19 binds")   # pills count every context
-        d.accept()
-        self.assertEqual(store.data["context_tab"], "Menu Mode")
-        again = self.open(store)
-        self.assertEqual(again.current_tab(), "Menu Mode")
-        again.context_boxes["Menu Mode"].setChecked(False)     # hiding it drops its tab
-        self.assertEqual(again.current_tab(), "All")
-        self.assertEqual(again.tabs.count(), 2)
+    def test_a_hidden_context_is_not_selectable_and_hiding_drops_its_selection(self):
+        d = self.shown(self.open())
+        self.click_row(d, self.GAMEPLAY)
+        self.assertEqual(d.sidebar.selection.wholes, {"Gameplay"})
+        self.click_eye(d, self.GAMEPLAY)
+        self.assertEqual(d.sidebar.selection, view.EMPTY_SELECTION)       # back to All
+        self.click_row(d, self.GAMEPLAY)
+        self.assertEqual(d.sidebar.selection, view.EMPTY_SELECTION)       # rejects the click
+        self.assertEqual(self.binds(d), ["Better Control Map"])
+
+    def test_the_eye_works_from_the_keyboard_on_a_shown_and_a_hidden_context(self):
+        d = self.shown(self.open())
+        d.sidebar.setFocus()
+        d.sidebar.setCurrentIndex(self.index_of(d, self.GAMEPLAY))
+        QTest.keyClick(d.sidebar, Qt.Key.Key_H)
+        self.assertEqual(d._hidden, {"Gameplay"})
+        self.assertEqual(self.binds(d), ["Better Control Map"])
+        # A hidden row stays the current one, so the same key shows it again.
+        self.assertEqual(d.sidebar.current_key(), self.GAMEPLAY)
+        QTest.keyClick(d.sidebar, Qt.Key.Key_H)
+        self.assertEqual(d._hidden, set())
+        self.assertEqual(len(self.binds(d)), 19)
+
+    def test_arrows_move_and_enter_selects(self):
+        d = self.shown(self.open())
+        d.sidebar.setFocus()
+        d.sidebar.setCurrentIndex(self.index_of(d, view.ALL_KEY))
+        QTest.keyClick(d.sidebar, Qt.Key.Key_Down)
+        self.assertEqual(d.sidebar.current_key(), self.GAMEPLAY)
+        self.assertEqual(d.sidebar.selection, view.EMPTY_SELECTION)       # moving alone selects nothing
+        QTest.keyClick(d.sidebar, Qt.Key.Key_Return)
+        self.assertEqual(d.sidebar.selection.wholes, {"Gameplay"})
+        QTest.keyClick(d.sidebar, Qt.Key.Key_Left)                       # collapse
+        self.assertEqual(d.sidebar.folded, {"Gameplay"})
+
+    def gameplay_mods(self, dialog):
+        return [r.key for r in dialog.sidebar.rows if r.kind == "mod" and r.context == "Gameplay"]
+
+    def focus_row(self, dialog, key):
+        dialog.sidebar.setFocus()
+        dialog.sidebar.setCurrentIndex(self.index_of(dialog, key))
+
+    def test_space_toggles_the_focused_row_like_ctrl_click(self):
+        d = self.shown(self.open())
+        a, b = self.gameplay_mods(d)[:2]
+        self.click_row(d, a)
+        self.click_row(d, b, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(d.sidebar.selection.mods, {a, b})
+        self.focus_row(d, a)
+        QTest.keyClick(d.sidebar, Qt.Key.Key_Space)
+        self.assertEqual(d.sidebar.selection.mods, {b})
+        QTest.keyClick(d.sidebar, Qt.Key.Key_Space)
+        self.assertEqual(d.sidebar.selection.mods, {a, b})
+
+    def test_shift_space_extends_as_a_shift_range(self):
+        d = self.shown(self.open())
+        mods = self.gameplay_mods(d)
+        self.click_row(d, mods[0])
+        self.focus_row(d, mods[2])
+        QTest.keyClick(d.sidebar, Qt.Key.Key_Space, Qt.KeyboardModifier.ShiftModifier)
+        self.assertEqual(d.sidebar.selection.mods, set(mods[:3]))
+
+    def test_enter_replaces_the_selection_with_the_focused_row(self):
+        d = self.shown(self.open())
+        a, b = self.gameplay_mods(d)[:2]
+        self.click_row(d, a)
+        self.click_row(d, b, Qt.KeyboardModifier.ControlModifier)
+        self.focus_row(d, a)
+        QTest.keyClick(d.sidebar, Qt.Key.Key_Return)
+        self.assertEqual(d.sidebar.selection, view.Selection(frozenset(), frozenset({a})))
+
+    def with_global_bind(self, dialog):
+        """Rescan result with one Global bind added, as ENB or ReShade would give."""
+        full = dialog._full
+        src = next(b for b in full.binds if b.context == "Gameplay")
+        extra = dataclasses.replace(src, id=max(b.id for b in full.binds) + 1,
+                                    context="Global", mod="ENB")
+        binds = [*full.binds, extra]
+        findings = conflicts.find(binds)
+        dialog._scanned(dataclasses.replace(full, binds=binds, findings=findings,
+                                            by_bind=conflicts.by_bind(findings)))
+
+    def test_footer_labels_the_global_binds_added_to_a_context(self):
+        d = self.shown(self.open())
+        self.with_global_bind(d)
+        self.click_row(d, self.GAMEPLAY)
+        self.assertIn("+ Global", d.selection_text.text())
+        self.click_row(d, view.ALL_KEY)
+        self.assertNotIn("+ Global", d.selection_text.text())
+
+    def test_footer_has_no_global_label_for_the_global_row_alone(self):
+        d = self.shown(self.open())
+        self.with_global_bind(d)
+        self.click_row(d, ("Global", None))
+        self.assertNotIn("+ Global", d.selection_text.text())
+
+    def test_footer_has_no_global_label_while_global_is_hidden(self):
+        d = self.shown(self.open())
+        self.with_global_bind(d)
+        d.set_hidden({"Global"})
+        self.click_row(d, self.GAMEPLAY)
+        self.assertNotIn("+ Global", d.selection_text.text())
+
+    def test_every_sidebar_row_has_an_accessible_name(self):
+        d = self.shown(self.open())
+        self.with_global_bind(d)
+        indexes = list(d.sidebar._indexes())
+        self.assertGreater(len(indexes), 4)
+        for i in indexes:
+            r = i.data(ROW_ROLE)
+            want = r.mod if r.kind == "mod" else r.context
+            name = i.data(Qt.ItemDataRole.AccessibleTextRole) or i.data(Qt.ItemDataRole.DisplayRole)
+            self.assertTrue(name, r.key)
+            self.assertIn(want, str(name), r.key)
+
+    def test_selection_survives_a_rescan(self):
+        d = self.open()
+        d.sidebar.select(self.MENU)
+        d.rescan()
+        d._worker.wait()
+        self.app.processEvents()
+        self.assertEqual(d.sidebar.selection.wholes, {"Menu Mode"})
+        self.assertEqual(self.binds(d), ["Better Control Map"])
+
+    def test_an_old_stored_context_tab_is_ignored(self):
+        d = self.open(MemoryStore({"context_tab": "Menu Mode"}))
+        self.assertEqual(len(self.binds(d)), 19)
+        self.assertEqual(d.sidebar.selection, view.EMPTY_SELECTION)
+
+    def test_header_filter_lists_follow_the_sidebar_selection(self):
+        d = self.open()
+        d.grouping.buttons["None"].click()
+        d.sidebar.select(self.MENU)
+        mods = [i.data(Qt.ItemDataRole.UserRole) for i in d.column_filter_menu(2).items()]
+        self.assertEqual(mods, ["Better Control Map"])
+
+    def test_jump_resets_the_sidebar_to_all(self):
+        d = self.open()
+        d.sidebar.select(self.MENU)
+        target = next(b for b in d.result.binds if b.context == "Gameplay")
+        d.jump_to(target.id)
+        self.assertEqual(d.sidebar.selection, view.EMPTY_SELECTION)
+        self.assertEqual(d.tree.currentIndex().data(ID_ROLE), target.id)
 
     def test_footer_is_one_line_with_details_in_a_window(self):
         d = self.open()

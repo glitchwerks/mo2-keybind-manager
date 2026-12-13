@@ -19,11 +19,12 @@ MONO = "Consolas"
 
 # Spacing is on a 4px grid; sizes below are the only pixel values the UI uses.
 SP_XS, SP_S, SP_M, SP_L, SP_XL = 4, 8, 12, 16, 24
-GUTTER = SP_XL              # the shared left/right edge: header, toolbar, tabs, table, footer
+GUTTER = SP_XL              # the shared left/right edge: header, toolbar, table, footer
 CONTROL_H = 32              # every toolbar control and secondary button, border included
 RADIUS = 4                  # the one corner radius
 BORDER = 1                  # the one border weight; dividers are BORDER px of "line"
 FOCUS_W = 2                 # focus ring width; the ring replaces the border inside the same box
+SIDEBAR_W = 190             # the context sidebar's fixed width
 
 # Type scale (px). Nothing is drawn smaller than FS_XS.
 FS_XS, FS_SM, FS_MD, FS_LG, FS_XL, FS_TITLE = 12, 13, 14, 16, 18, 24
@@ -147,19 +148,6 @@ QCheckBox::indicator:checked:focus {{ border-color: {bone}; }}
 QCheckBox#contextBox {{ padding: {sp_xs}px {sp_l}px; color: {soft}; }}
 QCheckBox#contextBox:hover, QCheckBox#contextBox:focus {{ background: {hover}; color: {bone}; }}
 QCheckBox#contextBox::indicator:checked {{ background: {gold}; border-color: {gold}; }}
-QPushButton#contexts::menu-indicator {{ subcontrol-position: right center; right: {sp_s}px; }}
-QPushButton#contexts {{ padding-right: {sp_xl}px; }}
-QPushButton#contexts:focus {{ padding-right: {sp_xl_f}px; }}
-QTabBar#contextTabs {{ background: {ground}; border-top: {border}px solid {line}; }}
-QTabBar#contextTabs::tab {{ background: transparent; color: {dim};
-  padding: {sp_s}px {sp_l}px {sp_s_b}px {sp_l}px; border: 0; border-bottom: 2px solid transparent; }}
-QTabBar#contextTabs::tab:first {{ margin-left: {tab_inset}px; }}
-QTabBar#contextTabs::tab:hover {{ color: {bone}; background: {hover}; }}
-QTabBar#contextTabs::tab:selected {{ color: {gold_hi}; border-bottom-color: {gold}; }}
-QTabBar#contextTabs::tab:selected:focus {{ border-bottom-color: {gold_hi}; background: {raised}; }}
-QTabBar#contextTabs QToolButton {{ background: {panel}; border: {border}px solid {line_hi}; }}
-QTabBar#contextTabs QToolButton:hover {{ border-color: {gold}; }}
-QTabBar#contextTabs QToolButton:pressed {{ background: {well}; }}
 QPlainTextEdit {{ background: {well}; border: {border}px solid {line_hi}; color: {soft};
   padding: {sp_s}px; }}
 QPlainTextEdit:focus {{ border-color: {gold}; }}
@@ -197,6 +185,8 @@ QLabel#actionName {{ font-size: {fs_lg}px; font-weight: 600; }}
 QLabel#gridMono {{ font-family: "{mono}", monospace; font-size: {fs_xs}px; }}
 QTreeView {{ background: {ground}; border: 0; border-top: {border}px solid {line}; outline: 0; }}
 QTreeView::item {{ background: transparent; border: 0; }}
+QTreeView#contextSidebar {{ background: {panel}; border-top: {border}px solid {line};
+  border-right: {border}px solid {line}; }}
 QHeaderView::section {{ background: {head}; color: {dim}; border: 0;
   border-bottom: {border}px solid {line}; padding: {sp_s}px {sp_s}px; font-size: {fs_xs}px;
   font-weight: 600; }}
@@ -216,6 +206,7 @@ QLabel#callout[tone="muted"] {{ background: {raised}; color: {soft}; }}
 QLabel#notice {{ color: {ember}; }}
 QFrame#reserved {{ border: {border}px dashed {rule}; border-radius: {radius}px; }}
 QFrame#footer {{ background: {panel}; border-top: {border}px solid {line}; }}
+QLabel#selectionText {{ color: {soft}; font-size: {fs_sm}px; }}
 QLabel#footerText {{ color: {dim}; font-size: {fs_sm}px; }}
 QLabel#empty {{ color: {mute}; font-size: {fs_md}px; }}
 QSplitter::handle {{ background: {line}; }}
@@ -245,8 +236,6 @@ METRICS = {
     "pad_f": SP_L - (FOCUS_W - BORDER),          # ... with the focus ring in place of the border
     "sp_s_f": SP_S - (FOCUS_W - BORDER),
     "sp_m_f": SP_M - FOCUS_W,                    # segments have no border to give back
-    "sp_xl_f": SP_XL - (FOCUS_W - BORDER),
-    "sp_s_b": SP_S - 2,                          # tab padding less its 2px underline
     "ctl_in": CONTROL_H - 2 * BORDER,            # min-height: the content box, border excluded
     "seg_in": CONTROL_H - 2 * BORDER - 2,        # a segment sits 1px inside the strip's border
     "ctl_f": CONTROL_H - 2 * FOCUS_W,            # min-height while the focus ring is drawn
@@ -255,7 +244,6 @@ METRICS = {
     "primary_f": 40 - 2 * FOCUS_W,
     "indicator": SP_L,
     "scrollbar": SP_M,
-    "tab_inset": GUTTER - SP_L,                  # first tab's text lands on the gutter
 }
 
 

@@ -162,7 +162,7 @@ class TestToolbarHeights(unittest.TestCase):
             app.processEvents()
             if dialog._worker is not None:
                 dialog._worker.wait(50)
-        controls = (dialog.filter_box, dialog.device, dialog.context_btn, dialog.grouping,
+        controls = (dialog.filter_box, dialog.device, dialog.grouping,
                     dialog.conflicts_only, dialog.rescan_btn)
         self.assertEqual({w.height() for w in controls}, {theme.CONTROL_H})
 

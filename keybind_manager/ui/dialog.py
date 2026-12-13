@@ -15,11 +15,11 @@ from PyQt6.QtCore import (QByteArray, QEvent, QModelIndex, QPoint, Qt, QThread, 
                           pyqtSignal)
 from PyQt6.QtGui import QDesktopServices, QFont, QGuiApplication, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QFrame,
-                             QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox,
+                             QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox,
                              QPlainTextEdit,
-                             QPushButton, QSizePolicy, QStackedWidget, QTabBar, QTreeView,
+                             QPushButton, QSizePolicy, QStackedWidget, QTreeView,
                              QVBoxLayout,
-                             QWidget, QWidgetAction)
+                             QWidget)
 
 from .. import opener, view
 from ..build_info import read_build, window_title
@@ -30,6 +30,7 @@ from ..vfs import Vfs
 from . import theme
 from .bind_model import COL_KEY, COL_OPEN, ID_ROLE, KIND_ROLE, BindDelegate, BindModel
 from .paint import make_icon
+from .sidebar import ContextSidebar
 from .widgets import (ColumnFilterMenu, DetailPane, DiamondDivider, FilterHeader,
                       SegmentedControl)
 
@@ -84,12 +85,10 @@ class KeybindDialog(QDialog):
         self.result: ScanResult | None = None     # the scan as shown: hidden contexts left out
         self._full: ScanResult | None = None      # the whole scan
         self._hidden: set[str] = set()            # contexts the user hid
-        self.context_boxes: dict[str, QCheckBox] = {}
         self._by_id = {}
         self._worker: ScanWorker | None = None
         self._status = ""           # "Scanning…" or a failure: shown instead of the table
         self._excluded: dict[str, frozenset[str]] = {}   # header filters, this session
-        self._tab = view.ALL_CONTEXTS     # the context tab shown
         self._key_activation = False     # set by eventFilter for Enter on the tree
         self._sort_col, self._descending = "key", False
 
@@ -162,14 +161,6 @@ class KeybindDialog(QDialog):
         self.device = SegmentedControl(view.DEVICES, "All")
         self.device.changed.connect(lambda _: self._refresh())
         controls.addWidget(self.device)
-        self.context_btn = QPushButton("Contexts: all")
-        self.context_btn.setObjectName("contexts")
-        self.context_btn.setToolTip("Hide contexts you don't care about. Hidden binds "
-                                    "leave the table, the counts and the conflict check.")
-        self.context_menu = QMenu(self.context_btn)
-        self.context_menu.setObjectName("contextMenu")
-        self.context_btn.setMenu(self.context_menu)
-        controls.addWidget(self.context_btn)
         group_label = QLabel("Group by")
         group_label.setObjectName("muted")
         controls.addWidget(group_label)
@@ -227,26 +218,19 @@ class KeybindDialog(QDialog):
         self.tree.installEventFilter(self)
         self.tree.viewport().installEventFilter(self)
 
-        left = QWidget()
-        left_lay = QVBoxLayout(left)
-        left_lay.setContentsMargins(0, 0, 0, 0)
-        left_lay.setSpacing(0)
-        self.tabs = QTabBar()
-        self.tabs.setObjectName("contextTabs")
-        self.tabs.setExpanding(False)
-        self.tabs.setUsesScrollButtons(True)
-        self.tabs.setDrawBase(False)
-        self.tabs.currentChanged.connect(self._tab_changed)
-        left_lay.addWidget(self.tabs)
+        self.sidebar = ContextSidebar()
+        self.sidebar.selection_changed.connect(self._refresh)
+        self.sidebar.hide_requested.connect(self._toggle_context)
+        lay.addWidget(self.sidebar)
+
         self.stack = QStackedWidget()
-        left_lay.addWidget(self.stack, 1)
         self.stack.addWidget(self.tree)
         self.message = QLabel()
         self.message.setObjectName("empty")
         self.message.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.message.setWordWrap(True)
         self.stack.addWidget(self.message)
-        lay.addWidget(left, 1)
+        lay.addWidget(self.stack, 1)
 
         self.detail = DetailPane()
         self.detail.open_requested.connect(lambda: self._open(self._current()))
@@ -265,11 +249,21 @@ class KeybindDialog(QDialog):
         info = QLabel()
         info.setPixmap(make_icon("info", theme.color("gold"), 16).pixmap(16, 16))
         lay.addWidget(info, 0, Qt.AlignmentFlag.AlignTop)
+        text = QVBoxLayout()
+        text.setSpacing(theme.SP_XS)
+        self.selection_text = QLabel()          # what the sidebar selection shows
+        self.selection_text.setObjectName("selectionText")
+        # Never let a long selection summary widen the dialog; it clips instead.
+        self.selection_text.setSizePolicy(QSizePolicy.Policy.Ignored,
+                                          QSizePolicy.Policy.Preferred)
+        self.selection_text.setMinimumWidth(0)
+        text.addWidget(self.selection_text)
         self.footer_text = QLabel(view.footer_text(ScanResult([], [], {})))
         self.footer_text.setObjectName("footerText")
         self.footer_text.setSizePolicy(QSizePolicy.Policy.Expanding,
                                        QSizePolicy.Policy.Preferred)
-        lay.addWidget(self.footer_text, 1)
+        text.addWidget(self.footer_text)
+        lay.addLayout(text, 1)
         self.details_btn = QPushButton("Details")
         self.details_btn.clicked.connect(self._show_details)
         lay.addWidget(self.details_btn)
@@ -305,7 +299,6 @@ class KeybindDialog(QDialog):
         self._status = ""
         self._set_stale(False)
         self._full = result
-        self._fill_context_menu()
         self.footer_text.setText(view.footer_text(result))
         n = len(result.warnings)
         self.warnings_btn.setText(f"{n} warning{'s' * (n != 1)}")
@@ -314,78 +307,21 @@ class KeybindDialog(QDialog):
 
     # ---- contexts -----------------------------------------------------------
 
-    def _fill_context_menu(self) -> None:
-        menu = self.context_menu
-        menu.clear()
-        self.context_boxes = {}
-        menu.addAction("Show all contexts").triggered.connect(lambda: self.set_hidden(set()))
-        menu.addSeparator()
-        for ctx, n in view.contexts(self._full):
-            box = QCheckBox(f"{ctx}   {n}")
-            box.setObjectName("contextBox")
-            box.setChecked(ctx not in self._hidden)
-            box.toggled.connect(lambda on, c=ctx: self._context_toggled(c, on))
-            action = QWidgetAction(menu)
-            action.setDefaultWidget(box)
-            menu.addAction(action)
-            self.context_boxes[ctx] = box
-
-    def _context_toggled(self, ctx: str, shown: bool) -> None:
-        (self._hidden.discard if shown else self._hidden.add)(ctx)
-        self._apply_contexts()
+    def _toggle_context(self, ctx: str) -> None:
+        self.set_hidden(self._hidden ^ {ctx})
 
     def set_hidden(self, hidden) -> None:
         """Hide exactly these contexts (others shown)."""
         self._hidden = set(hidden)
-        for ctx, box in self.context_boxes.items():
-            box.blockSignals(True)
-            box.setChecked(ctx not in self._hidden)
-            box.blockSignals(False)
         self._apply_contexts()
-
-    def current_tab(self) -> str:
-        return self._tab
-
-    def _fill_tabs(self) -> None:
-        """All, then one tab per shown context; a tab with conflicts gets the warning icon."""
-        names = [view.ALL_CONTEXTS] + [c for c, _ in view.contexts(self.result)]
-        if self._tab not in names:
-            self._tab = view.ALL_CONTEXTS
-        counts = dict(view.contexts(self.result))
-        icon = make_icon("conflict", theme.color("ember"), 14)
-        self.tabs.blockSignals(True)
-        while self.tabs.count():
-            self.tabs.removeTab(0)
-        for name in names:
-            n = len(self.result.binds) if name == view.ALL_CONTEXTS else counts[name]
-            i = self.tabs.addTab(f"{name}  {n}")
-            self.tabs.setTabData(i, name)
-            hits = view.tab_conflicts(self.result, name)
-            if hits:
-                self.tabs.setTabIcon(i, icon)
-                self.tabs.setTabToolTip(i, f"{hits} binds in conflict")
-        self.tabs.setCurrentIndex(names.index(self._tab))
-        self.tabs.blockSignals(False)
-
-    def _tab_changed(self, index: int) -> None:
-        self._tab = self.tabs.tabData(index) or view.ALL_CONTEXTS
-        self._refresh()
-
-    def select_tab(self, name: str) -> None:
-        for i in range(self.tabs.count()):
-            if self.tabs.tabData(i) == name:
-                self.tabs.setCurrentIndex(i)
 
     def _apply_contexts(self) -> None:
         if self._full is None:
             return
-        present = [c for c in self.context_boxes if c in self._hidden]
-        self.context_btn.setText(f"Contexts: {len(present)} hidden" if present
-                                 else "Contexts: all")
         result = view.visible(self._full, self._hidden)
         self.result = result
         self._by_id = {b.id: b for b in result.binds}
-        self._fill_tabs()
+        self.sidebar.set_rows(view.build_tree(self._full, self._hidden))
         s = summary(result)
         self.pills["binds"].setText(f"{s.binds} binds")
         self.pills["conflicts"].setText(f"{s.conflicts} conflicts · {s.conflict_binds} binds")
@@ -428,9 +364,9 @@ class KeybindDialog(QDialog):
         others = {c: v for c, v in self._excluded.items() if c != name}
         flt = view.Filter(self.filter_box.text(), self.device.value(),
                           self.conflicts_only.isChecked(), others)
-        tab = self.current_tab()
         binds = [b for b in (self.result.binds if self.result else ())
-                 if flt.accepts(b, self.result) and view.in_tab(b, tab)]
+                 if flt.accepts(b, self.result)
+                 and view.in_selection(b, self.sidebar.selection, self._hidden)]
         menu = ColumnFilterMenu(view.COLUMNS[col], view.column_values(binds, name),
                                 self._excluded.get(name, frozenset()), self)
         menu.changed.connect(lambda ex, n=name: self.set_column_filter(n, ex))
@@ -461,9 +397,10 @@ class KeybindDialog(QDialog):
             return
         keep = self._current()
         flt = self.current_filter()
-        binds = [b for b in self.result.binds if flt.accepts(b, self.result)]
-        tab = self.current_tab()
-        binds = [b for b in binds if view.in_tab(b, tab)]
+        binds = [b for b in self.result.binds
+                 if flt.accepts(b, self.result)
+                 and view.in_selection(b, self.sidebar.selection, self._hidden)]
+        self._set_selection_text(len(binds))
         groups = view.group(binds, self.result, self.grouping.value(), self._sort_col,
                             self._descending)
         self.model.rebuild(groups, self.result)
@@ -486,6 +423,16 @@ class KeybindDialog(QDialog):
             self.tree.scrollTo(target)
         else:
             self.detail.show_detail(None)
+
+    def _set_selection_text(self, shown: int) -> None:
+        """Footer line: what the sidebar selection shows, and how many contexts are hidden."""
+        n_hidden = sum(r.hidden for r in self.sidebar.rows if r.kind == "context")
+        has_global = any(r.kind == "context" and r.context == view.GLOBAL and r.binds
+                         for r in self.sidebar.rows)
+        added = has_global and view.adds_global(self.sidebar.selection, self._hidden)
+        parts = [view.selection_summary(self.sidebar.selection, shown, self.sidebar.rows, added),
+                 view.hidden_text(n_hidden)]
+        self.selection_text.setText(" · ".join(p for p in parts if p))
 
     def _first_bind(self) -> QModelIndex | None:
         for row in range(self.model.rowCount()):
@@ -511,7 +458,7 @@ class KeybindDialog(QDialog):
             self.device.set_value("All")
             self.conflicts_only.setChecked(False)
             self.clear_column_filters()
-            self.select_tab(view.ALL_CONTEXTS)
+            self.sidebar.select(view.ALL_KEY)
             self._refresh()
             target = self._find_row(bind_id)
         if target is not None:
@@ -631,7 +578,6 @@ class KeybindDialog(QDialog):
         if geometry:
             self.restoreGeometry(QByteArray.fromHex(geometry.encode("ascii")))
         self.grouping.set_value(self._store.get("group_by", "Key"))
-        self._tab = str(self._store.get("context_tab", view.ALL_CONTEXTS) or view.ALL_CONTEXTS)
         self.device.set_value(self._store.get("device", "All"))
         self._hidden = {c for c in str(self._store.get("hidden_contexts", "") or "").split("\n")
                         if c}
@@ -639,7 +585,6 @@ class KeybindDialog(QDialog):
     def _save(self) -> None:
         self._store.set("geometry", bytes(self.saveGeometry().toHex()).decode("ascii"))
         self._store.set("group_by", self.grouping.value())
-        self._store.set("context_tab", self.current_tab())
         self._store.set("device", self.device.value())
         self._store.set("hidden_contexts", "\n".join(sorted(self._hidden)))
 
