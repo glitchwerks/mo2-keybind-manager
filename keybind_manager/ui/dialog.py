@@ -17,7 +17,7 @@ from PyQt6.QtGui import QDesktopServices, QFont, QGuiApplication, QKeySequence, 
 from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QFrame,
                              QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox,
                              QPlainTextEdit,
-                             QPushButton, QSizePolicy, QStackedWidget, QTreeView,
+                             QPushButton, QSizePolicy, QSplitter, QStackedWidget, QTreeView,
                              QVBoxLayout,
                              QWidget)
 
@@ -68,6 +68,9 @@ class Store:
 
 
 class KeybindDialog(QDialog):
+    _handle = None      # the splitter handle, set once the body is built
+    sidebar_collapsed = False
+
     def __init__(self, vfs_source: Callable[[], Vfs], profile: str, store: Store | None = None,
                  parent=None, editor_command: str = "", open_at=opener.open_at,
                  version: str | None = None):
@@ -104,6 +107,7 @@ class KeybindDialog(QDialog):
         self._filter_timer.setInterval(150)
         self._filter_timer.timeout.connect(self._refresh)
         QShortcut(QKeySequence.StandardKey.Find, self, self.filter_box.setFocus)
+        QShortcut(QKeySequence("Ctrl+B"), self, self._toggle_sidebar)
         self._restore()
         QTimer.singleShot(0, self.rescan)
 
@@ -150,6 +154,13 @@ class KeybindDialog(QDialog):
 
         controls = QHBoxLayout()
         controls.setSpacing(theme.SP_M)
+        # Lives outside the sidebar so it stays reachable when the sidebar is hidden.
+        self.sidebar_toggle = QPushButton("Contexts")
+        self.sidebar_toggle.setCheckable(True)
+        self.sidebar_toggle.setToolTip("Show or hide the context sidebar (Ctrl+B)")
+        self.sidebar_toggle.clicked.connect(lambda: self.set_sidebar_collapsed(
+            self.sidebar_toggle.isChecked()))
+        controls.addWidget(self.sidebar_toggle)
         self.filter_box = QLineEdit()
         self.filter_box.setPlaceholderText(
             "Filter by key, modifier, mod or action… e.g. shift g (space = AND)")
@@ -221,7 +232,6 @@ class KeybindDialog(QDialog):
         self.sidebar = ContextSidebar()
         self.sidebar.selection_changed.connect(self._refresh)
         self.sidebar.hide_requested.connect(self._toggle_context)
-        lay.addWidget(self.sidebar)
 
         self.stack = QStackedWidget()
         self.stack.addWidget(self.tree)
@@ -230,15 +240,60 @@ class KeybindDialog(QDialog):
         self.message.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.message.setWordWrap(True)
         self.stack.addWidget(self.message)
-        lay.addWidget(self.stack, 1)
 
         self.detail = DetailPane()
         self.detail.open_requested.connect(lambda: self._open(self._current()))
         self.detail.folder_requested.connect(self._show_in_folder)
         self.detail.copy_requested.connect(self._copy_path)
         self.detail.jump_requested.connect(self.jump_to)
-        lay.addWidget(self.detail)
+
+        # Table and detail pane form the stretching side of the splitter.
+        main = QWidget()
+        main.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        main_lay = QHBoxLayout(main)
+        main_lay.setContentsMargins(0, 0, 0, 0)
+        main_lay.setSpacing(0)
+        main_lay.addWidget(self.stack, 1)
+        main_lay.addWidget(self.detail)
+
+        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.addWidget(self.sidebar)
+        self.splitter.addWidget(main)
+        self.splitter.setStretchFactor(0, 0)
+        self.splitter.setStretchFactor(1, 1)
+        self.splitter.setSizes([view.SIDEBAR_DEFAULT, 1])
+        self._handle = self.splitter.handle(1)
+        self._handle.installEventFilter(self)
+        self.sidebar.installEventFilter(self)
+        self._sidebar_width = view.SIDEBAR_DEFAULT      # last shown width, session only
+        lay.addWidget(self.splitter)
         return body
+
+    def reset_sidebar_width(self) -> None:
+        """Back to the default width (double-click on the splitter handle)."""
+        self._set_sidebar_width(view.SIDEBAR_DEFAULT)
+
+    def _set_sidebar_width(self, width: int) -> None:
+        width = view.clamp_sidebar_width(width)
+        self._sidebar_width = width
+        total = sum(self.splitter.sizes())
+        self.splitter.setSizes([width, max(total - width, 1)])
+
+    def set_sidebar_collapsed(self, collapsed: bool) -> None:
+        """Hide the sidebar, or show it again at the width it had."""
+        if collapsed == self.sidebar_collapsed:
+            return
+        if collapsed:
+            self._sidebar_width = view.clamp_sidebar_width(self.sidebar.width())
+        self.sidebar_collapsed = collapsed
+        self.sidebar.setVisible(not collapsed)
+        if not collapsed:
+            self._set_sidebar_width(self._sidebar_width)
+        self.sidebar_toggle.setChecked(collapsed)
+
+    def _toggle_sidebar(self) -> None:
+        self.set_sidebar_collapsed(not self.sidebar_collapsed)
 
     def _build_footer(self) -> QWidget:
         foot = QFrame()
@@ -489,7 +544,17 @@ class KeybindDialog(QDialog):
                                 b.chord is not None)
 
     def eventFilter(self, obj, event) -> bool:
-        """Note whether the tree's next activation comes from the keyboard."""
+        """Reset the sidebar on a handle double-click; note keyboard activation of the tree."""
+        if obj is self.sidebar and event.type() == QEvent.Type.Resize and not self.sidebar_collapsed:
+            # setSizes() can leave the splitter's list past the sidebar's min/max; re-sync it.
+            width, total = self.sidebar.width(), sum(self.splitter.sizes())
+            if self.splitter.sizes()[0] != width:
+                self.splitter.setSizes([width, max(total - width, 1)])
+            return False
+        if obj is self._handle:
+            if event.type() == QEvent.Type.MouseButtonDblClick:
+                self.reset_sidebar_width()
+            return False
         if event.type() == QEvent.Type.KeyPress:
             self._key_activation = event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
         elif event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick):

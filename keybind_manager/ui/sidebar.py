@@ -8,7 +8,8 @@ from __future__ import annotations
 
 from PyQt6.QtCore import QModelIndex, QRect, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QFontMetrics, QPainter, QStandardItem, QStandardItemModel
-from PyQt6.QtWidgets import (QAbstractItemView, QStyle, QStyledItemDelegate, QTreeView)
+from PyQt6.QtWidgets import (QAbstractItemView, QSizePolicy, QStyle, QStyledItemDelegate,
+                             QTreeView)
 
 from .. import view
 from . import theme
@@ -149,7 +150,9 @@ class ContextSidebar(QTreeView):
         self.setMouseTracking(True)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        self.setFixedWidth(theme.SIDEBAR_W)
+        self.setMinimumWidth(view.SIDEBAR_MIN)
+        self.setMaximumWidth(view.SIDEBAR_MAX)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         self.rows: list[view.TreeRow] = []
         self.selection = view.EMPTY_SELECTION
         self.anchor: view.Key | None = None
@@ -194,8 +197,10 @@ class ContextSidebar(QTreeView):
                 top = item
                 model.appendRow(item)
             elif r.kind == "mod":
+                item.setToolTip(f"{r.mod} ({r.context})")
                 top.appendRow(item)
             else:
+                item.setToolTip("All binds")
                 model.appendRow(item)
         self.blockSignals(True)
         for i in range(model.rowCount()):

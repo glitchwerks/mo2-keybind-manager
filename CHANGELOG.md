@@ -12,6 +12,8 @@ All notable changes to this project are documented here. This project adheres to
 
 - **Context sidebar:** a left-side tree replaces the Contexts button and the context tab strip. It lists All, a pinned Global row, then each context with the mods that bind keys in it, each with a conflict badge or bind count. Click selects, Ctrl/Cmd-click adds or removes a mod or whole context, Shift-click selects a range, and a partly selected context shows `n/m`. The eye on each context hides it (Global included) as before, and the choice is kept in `hidden_contexts`. From the keyboard, arrows move, Enter selects, Space toggles like Ctrl-click, and `H` toggles the eye, also on hidden rows. The footer shows what the selection covers (with `+ Global` when Global binds are shown alongside it) and how many contexts are hidden. The selection survives a rescan but is not saved between sessions.
 
+- **Resizable, collapsible sidebar:** drag the splitter between the sidebar and the table to resize it (140 to 400 px, default 190; double-click the handle to reset). The Contexts button in the toolbar or Ctrl+B hides and restores it at its last width. Every sidebar row has a tooltip with its full name. Width and collapsed state last for the session only.
+
 ### Changed
 
 - **Dialog polish:** one 4px spacing scale, a shared left edge, equal-height toolbar controls, a readable type scale (nothing under 12px), text contrast of at least 4.5:1, consistent hover, pressed, focus (gold ring), selected and disabled states, and a clearer selected row. No behavior change.

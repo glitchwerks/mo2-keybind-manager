@@ -31,6 +31,13 @@ NO_MODIFIER = {
 
 ALL_CONTEXTS = "All"
 
+SIDEBAR_MIN, SIDEBAR_DEFAULT, SIDEBAR_MAX = 140, 190, 400
+
+
+def clamp_sidebar_width(width: int) -> int:
+    """Keep a sidebar width between SIDEBAR_MIN and SIDEBAR_MAX."""
+    return max(SIDEBAR_MIN, min(SIDEBAR_MAX, width))
+
 
 @dataclass(frozen=True)
 class TreeRow:
