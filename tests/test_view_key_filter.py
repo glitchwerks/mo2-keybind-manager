@@ -191,7 +191,9 @@ class TestPiecesAreAnded(unittest.TestCase):
     def test_text_and_key_header_list(self):
         d = view.key_parts(B_D)[1]
         flt = view.Filter("modifier:shift", excluded={"key": frozenset({d})})
-        self.assertEqual(ids(flt), {5})
+        # Excluding D drops 1, 2, 3. Bind 10 (unpaired LShift, key label "?") stays:
+        # it matches modifier:shift and its key label is not D.
+        self.assertEqual(ids(flt), {5, 10})
 
     def test_all_three_with_device_and_header_filters(self):
         flt = view.Filter("key:d OR key:f", "Keyboard", False,
