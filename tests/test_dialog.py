@@ -403,6 +403,54 @@ class TestDialog(unittest.TestCase):
         self.app.processEvents()
         self.assertFalse(d.sidebar_collapsed)
 
+    def test_the_toggle_is_a_slim_textless_handle(self):
+        d = self.wide(self.open())
+        self.assertEqual(d.sidebar_toggle.text(), "")
+        self.assertLessEqual(d.sidebar_toggle.maximumWidth(), 16)
+
+    def test_the_controls_row_has_no_contexts_button(self):
+        d = self.wide(self.open())
+        texts = [b.text() for b in d.findChildren(QAbstractButton)]
+        self.assertNotIn("Contexts", texts)
+
+    def test_the_handle_sits_in_the_body_beside_the_splitter(self):
+        d = self.wide(self.open())
+        body = d.splitter.parentWidget()
+        self.assertTrue(body.isAncestorOf(d.sidebar_toggle))
+        self.assertFalse(d.splitter.isAncestorOf(d.sidebar_toggle))
+        for collapsed in (False, True, False):
+            d.set_sidebar_collapsed(collapsed)
+            self.app.processEvents()
+            self.assertTrue(d.sidebar_toggle.isVisible())
+            top = d.sidebar_toggle.mapTo(body, QPoint(0, 0)).y()
+            bottom = top + d.sidebar_toggle.height()
+            s_top = d.splitter.mapTo(body, QPoint(0, 0)).y()
+            s_bottom = s_top + d.splitter.height()
+            self.assertLess(top, s_bottom)
+            self.assertGreater(bottom, s_top)
+
+    def test_the_handle_tooltip_arrow_and_name_follow_the_state(self):
+        d = self.wide(self.open())
+        for collapsed in (False, True, False):
+            d.set_sidebar_collapsed(collapsed)
+            self.app.processEvents()
+            tip = view.sidebar_toggle_tip(collapsed)
+            self.assertEqual(d.sidebar_toggle.toolTip(), tip)
+            self.assertEqual(d.sidebar_toggle.accessibleName(), tip)
+            self.assertEqual(d.sidebar_toggle.property("arrow"),
+                             view.sidebar_toggle_arrow(collapsed))
+
+    def test_clicking_the_handle_updates_its_arrow_and_tooltip(self):
+        d = self.wide(self.open())
+        d.sidebar_toggle.click()
+        self.app.processEvents()
+        self.assertEqual(d.sidebar_toggle.property("arrow"), "right")
+        self.assertEqual(d.sidebar_toggle.toolTip(), "Show contexts")
+        d.sidebar_toggle.click()
+        self.app.processEvents()
+        self.assertEqual(d.sidebar_toggle.property("arrow"), "left")
+        self.assertEqual(d.sidebar_toggle.toolTip(), "Hide contexts")
+
     def test_ctrl_b_toggles_the_sidebar(self):
         d = self.wide(self.open())
         d.activateWindow()

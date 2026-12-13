@@ -23,5 +23,15 @@ class TestSidebarWidth(unittest.TestCase):
             self.assertEqual(view.clamp_sidebar_width(w), w)
 
 
+class TestSidebarToggleHandle(unittest.TestCase):
+    def test_the_arrow_points_at_what_a_click_does(self):
+        self.assertEqual(view.sidebar_toggle_arrow(False), "left")
+        self.assertEqual(view.sidebar_toggle_arrow(True), "right")
+
+    def test_the_tip_names_what_a_click_does(self):
+        self.assertEqual(view.sidebar_toggle_tip(False), "Hide contexts")
+        self.assertEqual(view.sidebar_toggle_tip(True), "Show contexts")
+
+
 if __name__ == "__main__":
     unittest.main()
