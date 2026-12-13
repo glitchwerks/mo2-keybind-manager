@@ -10,6 +10,12 @@ This doc first specified a bare-key Key header list and a Modifiers menu, and sa
 - The Key header list and the Modifiers menu are replaced by one **Keys** popup in the controls row.
 - The device selector and Conflicts only are unchanged.
 
+Three decisions followed the first build of the Keys popup, also made with the user:
+
+- **Label cap.** The Keys button label names at most three selections and then `+N more`, and the button has a maximum width, so a long selection cannot squeeze the filter box. The full selection is in the tooltip.
+- **Popup size cap.** The popup's lists shrink to fit the screen and never grow with the item count; long lists scroll.
+- **Key groups.** The Keys list becomes a tree grouped by key type (Letters, Function, Mouse and so on). A group can be checked as a whole, and that selection is its own filter state, `Filter.key_groups`, separate from `keys`.
+
 ## Intent
 
 Filtering by key is awkward in two places.
@@ -44,23 +50,55 @@ Bad syntax never raises. Unbalanced parenthesis, a trailing `OR` and an unknown 
 
 ### Keys popup
 
-A **Keys** button in the controls row opens one popup with two checkbox lists side by side.
+A **Keys** button in the controls row opens one popup with two panes side by side.
 
-- **Keys** on the left: bare key labels with counts, for example `D 14`, `F5 3`, `Mouse 4 1`. Labels come from `view.key_parts(b)[1]`, not `key_text`. Binds with no chord land under the labels `key_parts` already returns (`?` for an unpaired modifier, an em dash for no key), so those appear as entries too.
-- **Modifiers** on the right: Shift, Ctrl, Alt and None, with counts.
-- Each list has its own search box that narrows the visible entries as you type. Checked entries stay checked while the search hides them.
+- **Keys** on the left: a tree of key groups (see [Key groups](#key-groups)). Each group row has a tri-state checkbox and the group's count; its children are bare key labels with counts, for example `D 14`, `F5 3`, `Mouse 4 1`. Labels come from `view.key_parts(b)[1]`, not `key_text`. Binds with no chord land under the labels `key_parts` already returns (`?` for an unpaired modifier, an em dash for no key), so those appear as entries too.
+- **Modifiers** on the right: a flat list of Shift, Ctrl, Alt and None, with counts.
+- Each pane has its own search box that narrows the visible entries as you type. In the Keys tree, search expands the groups that contain matches and hides the rest. Checked entries stay checked, and groups keep their expansion state, while the search hides them.
+- **Size cap.** The popup never grows with the number of entries. Each pane's list shrinks to fit the screen's available geometry, with a height between 120 px and 280 px, and the columns shrink to a minimum of 100 px wide on a narrow screen. Longer lists scroll. `KeysPopup.fit_to(available)` applies the limits, and `dialog._available_geometry()` supplies the available rectangle of the screen the dialog is on.
 - The popup stays open while the user clicks checkboxes. Changes apply to the table as they are made.
 - A **Clear** action empties both lists.
 
 Semantics:
 
 - A checked box means show those binds. Nothing checked in a list means no filter from that list. This is the reverse of the removed header lists, where everything started checked.
-- Checked keys are an OR: a bind passes when its bare key is any checked key, whatever its modifiers.
+- Checked keys and checked groups are one OR: a bind passes the key part when its bare key is any checked key, or its group is any checked group, whatever its modifiers.
 - Checked modifiers require all of them (a chord with Shift and Ctrl). None stands alone: checking it clears the other modifiers, and checking another clears None.
 - The Keys list, the Modifiers list and the text box are ANDed together, with the device selector and Conflicts only. The text box and the popup stay separate filters with no syncing, because a popup cannot display an arbitrary expression.
-- The count on each entry is how many binds match given the other active filters: the text box, device, Conflicts only, sidebar selection, and the other list. The entry's own list is excluded, so checking D does not zero every other key.
-- The button label is a compact summary, for example `Keys: D, F5 + Shift`, or `Keys` when both lists are empty. A non-empty selection gives the button an active-state style.
-- Checked keys and modifiers persist across sessions in the settings store (`key_filter` and `modifiers`) and are restored on start. An entry that no longer exists after a rescan stays checked, so it keeps filtering (hidden rather than shown, as before), and it is listed with count 0.
+- The count on each entry is how many binds match given the other active filters: the text box, device, Conflicts only, sidebar selection, and the other pane. The entry's own pane is excluded, so checking D does not zero every other key. A group's count is the number of binds in the group that pass those same filters, and it is the sum of its children's counts.
+- **Button label.** A compact summary, capped so it stays short. Selected groups are named first, then individual keys, and the label shows at most three of them (`KEYS_LABEL_MAX_KEYS = 3`) followed by `+N more` for the rest. Modifiers follow after ` + ` in `MODIFIER_CHOICES` order (Shift, Ctrl, Alt, None; at most four, so they are not capped). Examples: `Keys: D, F5, G +4 more + Shift, Ctrl`, and with groups, `Keys: Letters, Function, F5 +2 more`. The label is `Keys` when everything is empty. A non-empty selection gives the button an active-state style.
+- **Button tooltip and width.** The tooltip lists the full selection, so nothing is lost to the cap. The button has a maximum width of at most 260 px, so even the capped label cannot squeeze the filter box.
+- Checked keys, checked groups and modifiers persist across sessions in the settings store (`key_filter`, `key_groups` and `modifiers`) and are restored on start. A key entry that no longer exists after a rescan stays checked, so it keeps filtering (hidden rather than shown, as before), and it is listed with count 0.
+
+#### Key groups
+
+Groups classify a bind by its key **code**, never by its label. On Windows `keycodes.label` returns layout-dependent names for printable keys (`_windows_name`), so a label such as `Z` or `;` cannot reliably say which group a key belongs to. A gamepad `A` button and the letter `A` also share a label, and only the code tells them apart. The ranges below come from `keybind_manager/keycodes.py` (`DIK_NAMES`, `MOUSE_NAMES`, `GAMEPAD_NAMES`); hex is the DIK scan code.
+
+| Group | Codes | Keys |
+| --- | --- | --- |
+| Letters | `0x10-0x19`, `0x1E-0x26`, `0x2C-0x32` | A-Z (Q-P, A-L, Z-M rows) |
+| Numbers | `0x02-0x0B` | 1-9, 0 (main row) |
+| Symbols | `0x0C-0x0D`, `0x1A-0x1B`, `0x27-0x29`, `0x2B`, `0x33-0x35`, `0x56`, `0x7D`, `0x91-0x93` | `-` `=` `[` `]` `;` `'` `` ` `` `\` `,` `.` `/`, OEM 102, Yen, `@` `:` `_` |
+| Function | `0x3B-0x44`, `0x57-0x58`, `0x64-0x66` | F1-F15, the only function keys `DIK_NAMES` defines |
+| Navigation | `0xC7-0xC9`, `0xCB`, `0xCD`, `0xCF-0xD3` | Home, Up, Page Up, Left, Right, End, Down, Page Down, Insert, Delete |
+| Editing | `0x01`, `0x0E`, `0x0F`, `0x1C`, `0x39`, `0x3A` | Esc, Backspace, Tab, Enter, Space, Caps Lock |
+| Numpad | `0x37`, `0x45`, `0x47-0x53`, `0x8D`, `0x9C`, `0xB3`, `0xB5` | Num 0-9, Num `*` `-` `+` `.` `=` `,` `/`, Num Enter, Num Lock |
+| Modifier keys | `0x1D`, `0x2A`, `0x36`, `0x38`, `0x9D`, `0xB8`, `0xDB`, `0xDC` | LCtrl, RCtrl, LShift, RShift, LAlt, RAlt, LWin, RWin; also binds with an unpaired modifier |
+| Media & system | `0x46`, `0x90`, `0x95`, `0x99`, `0xA0-0xA2`, `0xA4`, `0xAE`, `0xB0`, `0xB2`, `0xB7`, `0xC5`, `0xDD-0xDF`, `0xE3`, `0xE5-0xED` | Scroll Lock, track, stop, mute, volume, play/pause, calculator, web keys, Print Screen, Pause, Apps, power, sleep, wake, My Computer, mail, media select |
+| Mouse | `256-265` | buttons and wheel |
+| Gamepad | `266-281` | D-pad, Start, Back, stick clicks, bumpers, A B X Y, triggers |
+| Other | everything else | codes with no label (`Key N`), the international keys (Kana, Convert, No Convert, ABNT C1 and C2, Kanji, AX, `Unlabeled`), `?` and the unbound em dash |
+
+A bind with no chord and an unpaired modifier falls in Modifier keys even though its label is `?`, because `view.key_group` takes the bind, not the label. A bind with no key at all falls in Other.
+
+Tree behavior:
+
+- Each group is a collapsible row with a tri-state checkbox and a rolled-up count. Checked means the group is in `key_groups`; partially checked means some, not all, of its keys are individually in `keys`; unchecked means neither.
+- A group with no binds in the current scan (and no checked keys) is hidden, so the tree lists only what exists.
+- Checked state and expansion survive a search.
+- Checking a group row selects the whole group, **including keys not in the current scan**. The selection is stored as the group name, so it keeps working after a rescan that adds a key to the group.
+- The member keys of a checked group display as checked (inherited). Unchecking one member is not supported on its own: it turns the group off and checks every other present member as an individual key, so the user's view keeps the remaining keys. Keys of that group not in the current scan are dropped by this step. The alternative, a per-member exclusion list on a checked group, was rejected as extra state and UI for a rare need.
+- A `group:` field in the text box is not included. It is a possible follow-up.
 
 ## Goals
 
@@ -72,7 +110,7 @@ Semantics:
 ## Non-goals
 
 - No change to the conflict engine, parsers or detail pane.
-- No saving of text queries between sessions. Only the popup's checked keys and modifiers persist.
+- No saving of text queries between sessions. Only the popup's checked keys, groups and modifiers persist.
 - No two-way sync between the text box and the popup.
 - No regex or wildcard values.
 - No per-column header filters, and no replacement for them beyond `mod:` and `action:` in the text box and the sidebar.
@@ -83,9 +121,9 @@ Semantics:
 
 `view.py` is Qt-free and `ui/` only wires and paints (see `CLAUDE.md`). The query parser and evaluator are in `keybind_manager/query.py`, which is Qt-free. The parser takes the text and returns a `Query` carrying either an expression or a `ParseError` with a message and a position. `Filter.accepts` evaluates the parsed query against a bind.
 
-`Filter` is a frozen dataclass. In this revision it loses `excluded` and gains `keys: frozenset[str]` of bare key labels, alongside the existing `modifiers`. `accepts` passes a bind when:
+`Filter` is a frozen dataclass. In this revision it loses `excluded` and gains `keys: frozenset[str]` of bare key labels and `key_groups: frozenset[str]` of group names, alongside the existing `modifiers`. `view.KEY_GROUPS` is the ordered tuple of group names (the table order above), and `view.key_group(bind) -> str` returns a bind's group from its chord code. `accepts` passes a bind when:
 
-- `keys` is empty or the bind's bare label (`key_parts(b)[1]`) is in `keys`;
+- `keys` and `key_groups` are both empty, or the bind's bare label (`key_parts(b)[1]`) is in `keys`, or `view.key_group(b)` is in `key_groups` (an OR across every checked key and group);
 - `modifiers` is empty, or is `{"none"}` and the bind has no modifier, or is a subset of the bind's `modifier_names(b)`;
 - the parsed text matches, and device and Conflicts only pass as before.
 
@@ -101,13 +139,21 @@ Parsing runs on the debounced text change (`_filter_timer`, started from `filter
 
 ### Counts
 
-A pure helper in `view.py` returns, for each list, the entries and their counts over the binds that pass every other active filter. `column_values(binds, "key")` already counts bare labels and can back the Keys list; the Modifiers counts are the same idea over `modifier_names`. Checked entries missing from the result are appended with count 0. The builder decides whether `column_values` stays general or narrows to keys, since the other columns lose their only caller.
+Pure helpers in `view.py` (`key_counts` and `modifier_counts` exist at HEAD) return, for each pane, the entries and their counts over the binds that pass every other active filter. For the Keys pane the helper ignores both `keys` and `key_groups`, as it ignores `keys` today. A group's count is the sum of its keys' counts, so it needs no separate query. Checked key entries missing from the result are appended with count 0.
+
+### Label and tooltip helpers
+
+Qt-free, in `view.py`, so tests need no widgets. `keys_button_text(flt)` builds the label from the rules in [Keys popup](#keys-popup), using the constant `KEYS_LABEL_MAX_KEYS = 3`; `keys_button_tip(flt)` returns the full selection for the tooltip. Both read the `Filter`, so the button and its tests agree on one source.
+
+### Popup size
+
+`KeysPopup.fit_to(available)` in `ui/widgets.py` takes the available geometry of the dialog's screen and sets the lists' height (120 px minimum, 280 px maximum, and less if the screen is shorter) and column widths (100 px minimum). `dialog._available_geometry()` returns that rectangle and is called when the popup opens. Keeping the lookup in a dialog method lets a test substitute a small rectangle.
 
 ### Dialog wiring
 
 The dialog reads the box text, shows or clears the outline and tooltip, reads the popup's checked sets, and builds the `Filter` in `current_filter`. The popup is a new widget in `ui/widgets.py`, shown from the Keys button in the controls row (built in `_build_header` in `dialog.py`, where `_build_modifiers_button` is now). The outline and the button's active-state style go in `ui/theme.py` with the other dialog-scoped QSS.
 
-`_restore` and `_save` read and write `key_filter` and `modifiers` in the store, alongside `device` and `group_by`. `jump_to` clears the popup selection together with the text box and the other filters, then selects All in the sidebar.
+`_restore` and `_save` read and write `key_filter`, `key_groups` and `modifiers` in the store, alongside `device` and `group_by`. `jump_to` clears the popup selection together with the text box and the other filters, then selects All in the sidebar.
 
 ## Removal
 
@@ -131,7 +177,6 @@ Tests:
 
 - Exact wording of the outline tooltip and the parse error messages.
 - The popup's widget structure (a `QWidgetAction` in a `QMenu`, a `Qt.Popup` frame, or similar), as long as it stays open while checkboxes are clicked.
-- Exact summary format on the button when many keys are checked (for example truncating with a count).
 - Whether `column_values` stays general.
 
 ## Constraints
@@ -148,6 +193,10 @@ In `tests/test_view.py` and `tests/test_view_key_filter.py` (or `tests/test_quer
 - `Filter` with `key:`, `modifier:`, `mod:` and `action:`, including `modifier:none`, repeated `modifier:` as all-of, and `key:d` not matching an action containing "d".
 - `key:` normalization: `key:mouse4`, `key:"mouse 4"` and `key:Mouse4` each match a bind on `Mouse 4`; `key:d` matches `D` but not `Dpad` or `Down`.
 - `Filter.keys` is an OR: checking `D` and `F5` passes binds on either key, whatever their modifiers; empty `keys` filters nothing; the `?` and em dash labels can be checked.
+- `Filter.key_groups` passes every bind whose `view.key_group` is checked, ORed with `keys`; empty `key_groups` and `keys` filter nothing; a checked group with no binds in the scan still filters (hides everything outside it).
+- `view.key_group`: one case per row of the group table, using the codes, including the boundaries (`0x19`/`0x1E`, `0x44`/`0x45`, 255/256 and 265/266, 281); a layout-dependent label does not change the group; gamepad `A` is Gamepad and not Letters; an unpaired-modifier bind is Modifier keys; an unbound bind and an unlabeled code are Other. `KEY_GROUPS` order matches the table.
+- Group counts equal the sum of their keys' counts and ignore the Keys pane's own selection.
+- Label and tooltip: `view.keys_button_text` shows at most `KEYS_LABEL_MAX_KEYS` selections then `+N more`, names groups before keys, appends modifiers in `MODIFIER_CHOICES` order, and reads `Keys` when empty; `view.keys_button_tip` lists everything.
 - `Filter.modifiers` requires all checked modifiers; `none` stands alone.
 - `keys`, `modifiers` and text are ANDed, along with device and Conflicts only.
 - Counts: each list's counts reflect the other active filters and exclude its own list; a checked entry missing after a rescan is listed with count 0 and still filters.
@@ -158,13 +207,17 @@ In `tests/test_view.py` and `tests/test_view_key_filter.py` (or `tests/test_quer
 In `tests/test_dialog.py` (offscreen PyQt6, skipped without it; CI sets `REQUIRE_QT=1`):
 
 - The red outline and tooltip appear on bad syntax and clear when fixed; the table does not change meanwhile.
-- The Keys popup lists bare keys with counts and the four modifiers.
+- The Keys popup lists groups with rolled-up counts, bare keys under them, and the four modifiers; empty groups are hidden.
+- Group rows: checking one filters to the whole group and shows its members checked; partial individual checks show a partially checked group; unchecking a member of a checked group turns the group off and leaves the other present members checked; search expands matching groups, hides the rest, and keeps checks and expansion.
+- A checked group still filters after a rescan that adds a key to it.
+- The button label caps at three selections with `+N more`, the tooltip holds the full selection, and the button's maximum width is at most 260 px.
+- `KeysPopup.fit_to` with a small available rectangle keeps each list between 120 px and 280 px tall and each column at least 100 px wide; adding many entries does not grow the popup.
 - Checking keys and modifiers in the popup changes the table rows, and the popup stays open after a click.
 - Typing in a list's search box narrows the visible entries without unchecking any, including hidden checked ones.
 - In the popup, None stands alone: checking it clears the other modifiers and checking another clears None.
 - Clear empties both lists and restores the rows.
 - The button label summarizes the selection (`Keys: D, F5 + Shift`) and reads `Keys` when empty.
-- Persistence round trip: with the `MemoryStore` in the test file, close a dialog with keys and modifiers checked, open a new one on the same store, and see the same checks and rows.
+- Persistence round trip: with the `MemoryStore` in the test file, close a dialog with keys, groups and modifiers checked, open a new one on the same store, and see the same checks and rows.
 - The table header has no filter UI: the tree header is not a `FilterHeader`, the names `FilterHeader`, `ColumnFilterMenu`, `column_filter_menu` and `set_column_filter` no longer exist, and clicking a header section still sorts.
 
 Run the full suite from the repo root with `python -m unittest discover -s tests -t . -v`.
@@ -172,6 +225,9 @@ Run the full suite from the repo root with `python -m unittest discover -s tests
 ## Sources
 
 - `keybind_manager/view.py`: `Filter`, `Filter.accepts`, `key_parts`, `key_text`, `cell_text`, `search_text`, `column_values`, `modifier_names`.
+- `keybind_manager/view.py` also: `MODIFIER_CHOICES`, `key_counts`, `modifier_counts`. To be added: `KEY_GROUPS`, `key_group`, `Filter.key_groups`, `keys_button_text`, `keys_button_tip`, `KEYS_LABEL_MAX_KEYS`.
+- `keybind_manager/keycodes.py`: `DIK_NAMES`, `MOUSE_NAMES`, `GAMEPAD_NAMES`, `MOUSE_BASE`, `GAMEPAD_BASE`, `label`, the source of the group code ranges.
+- `keybind_manager/ui/widgets.py`: `KeysPopup`, which gains `fit_to`; `dialog.py` gains `_available_geometry`.
 - `keybind_manager/query.py`: the parser and evaluator.
 - `keybind_manager/ui/widgets.py`: `FilterHeader`, `ColumnFilterMenu` (both to be removed).
 - `keybind_manager/ui/dialog.py`: `filter_box`, `_filter_timer`, `current_filter`, `column_filter_menu`, `set_column_filter`, `_build_modifiers_button`, `_restore`, `_save`, `jump_to`, the controls row (built in `_build_header`).
