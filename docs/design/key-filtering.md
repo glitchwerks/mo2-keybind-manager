@@ -16,6 +16,10 @@ Three decisions followed the first build of the Keys popup, also made with the u
 - **Popup size cap.** The popup's lists shrink to fit the screen and never grow with the item count; long lists scroll.
 - **Key groups.** The Keys list becomes a tree grouped by key type (Letters, Function, Mouse and so on). A group can be checked as a whole, and that selection is its own filter state, `Filter.key_groups`, separate from `keys`.
 
+A fourth decision followed review of the built popup, also made with the user:
+
+- **Modifier buttons.** The Modifiers list and its search box are replaced by one row of four checkable toggle buttons (Shift, Ctrl, Alt, None) under a full-width Keys column. Four fixed entries do not need a list or a search, and the single column is no wider than the two it replaces. The semantics are unchanged.
+
 ## Intent
 
 Filtering by key is awkward in two places.
@@ -50,22 +54,22 @@ Bad syntax never raises. Unbalanced parenthesis, a trailing `OR` and an unknown 
 
 ### Keys popup
 
-A **Keys** button in the controls row opens one popup with two panes side by side.
+A **Keys** button in the controls row opens one popup: the Keys tree on top, full width, and a row of modifier buttons under it.
 
 - **Keys** on the left: a tree of key groups (see [Key groups](#key-groups)). Each group row has a tri-state checkbox and the group's count; its children are bare key labels with counts, for example `D 14`, `F5 3`, `Mouse 4 1`. Labels come from `view.key_parts(b)[1]`, not `key_text`. Binds with no chord land under the labels `key_parts` already returns (`?` for an unpaired modifier, an em dash for no key), so those appear as entries too.
-- **Modifiers** on the right: a flat list of Shift, Ctrl, Alt and None, with counts.
-- Each pane has its own search box that narrows the visible entries as you type. In the Keys tree, search expands the groups that contain matches and hides the rest. Checked entries stay checked, and groups keep their expansion state, while the search hides them.
-- **Size cap.** The popup never grows with the number of entries. Each pane's list shrinks to fit the screen's available geometry, with a height between 120 px and 280 px, and the columns shrink to a minimum of 100 px wide on a narrow screen. Longer lists scroll. `KeysPopup.fit_to(available)` applies the limits, and `dialog._available_geometry()` supplies the available rectangle of the screen the dialog is on.
+- **Modifiers** below it: a row of four checkable buttons under a `Modifiers` caption, in `MODIFIER_CHOICES` order (Shift, Ctrl, Alt, None), each reading `Name  count`. A checked button is filled gold, so it stands apart from the Keys button. A button stays enabled at count 0 and a checked one stays checked there. There is no modifier search box.
+- The Keys tree has a search box that narrows the visible entries as you type: it expands the groups that contain matches and hides the rest. Checked entries stay checked, and groups keep their expansion state, while the search hides them.
+- **Size cap.** The popup never grows with the number of entries. The Keys tree shrinks to fit the screen's available geometry, with a height between 120 px and 280 px and a width of at least 100 px on a narrow screen (340 px at most, so the popup is no wider than the old two columns). A longer list scrolls. The button row follows the tree's width. `KeysPopup.fit_to(available)` applies the limits, and `dialog._available_geometry()` supplies the available rectangle of the screen the dialog is on.
 - The popup stays open while the user clicks checkboxes. Changes apply to the table as they are made.
-- A **Clear** action empties both lists.
+- A **Clear** button, on the `Modifiers` caption line, empties the keys, groups and modifiers.
 
 Semantics:
 
 - A checked box means show those binds. Nothing checked in a list means no filter from that list. This is the reverse of the removed header lists, where everything started checked.
 - Checked keys and checked groups are one OR: a bind passes the key part when its bare key is any checked key, or its group is any checked group, whatever its modifiers.
 - Checked modifiers require all of them (a chord with Shift and Ctrl). None stands alone: checking it clears the other modifiers, and checking another clears None.
-- The Keys list, the Modifiers list and the text box are ANDed together, with the device selector and Conflicts only. The text box and the popup stay separate filters with no syncing, because a popup cannot display an arbitrary expression.
-- The count on each entry is how many binds match given the other active filters: the text box, device, Conflicts only, sidebar selection, and the other pane. The entry's own pane is excluded, so checking D does not zero every other key. A group's count is the number of binds in the group that pass those same filters, and it is the sum of its children's counts.
+- The Keys tree, the modifier buttons and the text box are ANDed together, with the device selector and Conflicts only. The text box and the popup stay separate filters with no syncing, because a popup cannot display an arbitrary expression.
+- The count on each entry is how many binds match given the other active filters: the text box, device, Conflicts only, sidebar selection, and the other control. The entry's own control is excluded, so checking D does not zero every other key. A group's count is the number of binds in the group that pass those same filters, and it is the sum of its children's counts.
 - **Button label.** A compact summary, capped so it stays short. Selected groups are named first, then individual keys, and the label shows at most three of them (`KEYS_LABEL_MAX_KEYS = 3`) followed by `+N more` for the rest. Modifiers follow after ` + ` in `MODIFIER_CHOICES` order (Shift, Ctrl, Alt, None; at most four, so they are not capped). Examples: `Keys: D, F5, G +4 more + Shift, Ctrl`, and with groups, `Keys: Letters, Function, F5 +2 more`. The label is `Keys` when everything is empty. A non-empty selection gives the button an active-state style.
 - **Button tooltip and width.** The tooltip lists the full selection, so nothing is lost to the cap. The button has a maximum width of at most 260 px, so even the capped label cannot squeeze the filter box.
 - Checked keys, checked groups and modifiers persist across sessions in the settings store (`key_filter`, `key_groups` and `modifiers`) and are restored on start. A key entry that no longer exists after a rescan stays checked, so it keeps filtering (hidden rather than shown, as before), and it is listed with count 0.
@@ -147,7 +151,7 @@ Qt-free, in `view.py`, so tests need no widgets. `keys_button_text(flt)` builds 
 
 ### Popup size
 
-`KeysPopup.fit_to(available)` in `ui/widgets.py` takes the available geometry of the dialog's screen and sets the lists' height (120 px minimum, 280 px maximum, and less if the screen is shorter) and column widths (100 px minimum). `dialog._available_geometry()` returns that rectangle and is called when the popup opens. Keeping the lookup in a dialog method lets a test substitute a small rectangle.
+`KeysPopup.fit_to(available)` in `ui/widgets.py` takes the available geometry of the dialog's screen and sets the keys tree's height (120 px minimum, 280 px maximum, and less if the screen is shorter) and width (100 px minimum, 340 px maximum). `dialog._available_geometry()` returns that rectangle and is called when the popup opens. Keeping the lookup in a dialog method lets a test substitute a small rectangle.
 
 ### Dialog wiring
 
@@ -171,7 +175,7 @@ Tests:
 
 - `tests/test_view.py`: `test_header_filter_hides_excluded_cell_texts`. `test_column_values_count_cells_as_shown` goes or is adapted if `column_values` narrows to keys.
 - `tests/test_view_key_filter.py`: the `TestExcludedBareKeys` class; `TestBareKeyList.test_other_columns_are_unchanged` if `column_values` narrows; `test_text_and_key_header_list` and `test_all_three_with_device_and_header_filters` in `TestPiecesAreAnded`, rewritten around `keys` rather than deleted; and the modifier tests in `TestModifiersMenuInFilter` stay.
-- `tests/test_dialog.py`: `test_header_filter_lists_follow_the_sidebar_selection`, `test_header_filter_hides_values_and_marks_the_column`, `test_excluding_everything_keeps_the_header_to_undo_it`, `test_jump_clears_header_filters` (rewrite to assert the popup selection clears), and in `TestKeyFilterDialog`, `test_the_header_lists_keep_using_the_last_valid_filter`, `test_the_key_list_has_bare_keys_with_counts_only` and `test_excluding_a_bare_key_hides_its_modifier_variants` (rewrite against the popup), and `test_the_modifiers_menu_offers_the_four_choices_as_checkable_actions` and `test_checking_a_menu_entry_filters_the_table` (rewrite against the popup's Modifiers list).
+- `tests/test_dialog.py`: `test_header_filter_lists_follow_the_sidebar_selection`, `test_header_filter_hides_values_and_marks_the_column`, `test_excluding_everything_keeps_the_header_to_undo_it`, `test_jump_clears_header_filters` (rewrite to assert the popup selection clears), and in `TestKeyFilterDialog`, `test_the_header_lists_keep_using_the_last_valid_filter`, `test_the_key_list_has_bare_keys_with_counts_only` and `test_excluding_a_bare_key_hides_its_modifier_variants` (rewrite against the popup), and `test_the_modifiers_menu_offers_the_four_choices_as_checkable_actions` and `test_checking_a_menu_entry_filters_the_table` (rewrite against the popup's modifier buttons).
 
 ## Left to the builder
 
@@ -207,15 +211,15 @@ In `tests/test_view.py` and `tests/test_view_key_filter.py` (or `tests/test_quer
 In `tests/test_dialog.py` (offscreen PyQt6, skipped without it; CI sets `REQUIRE_QT=1`):
 
 - The red outline and tooltip appear on bad syntax and clear when fixed; the table does not change meanwhile.
-- The Keys popup lists groups with rolled-up counts, bare keys under them, and the four modifiers; empty groups are hidden.
+- The Keys popup lists groups with rolled-up counts and bare keys under them in a full-width tree, and shows four checkable modifier buttons (Shift, Ctrl, Alt, None, each `Name  count`) in a row below it; empty groups are hidden. The modifier list and its search box no longer exist.
 - Group rows: checking one filters to the whole group and shows its members checked; partial individual checks show a partially checked group; unchecking a member of a checked group turns the group off and leaves the other present members checked; search expands matching groups, hides the rest, and keeps checks and expansion.
 - A checked group still filters after a rescan that adds a key to it.
 - The button label caps at three selections with `+N more`, the tooltip holds the full selection, and the button's maximum width is at most 260 px.
-- `KeysPopup.fit_to` with a small available rectangle keeps each list between 120 px and 280 px tall and each column at least 100 px wide; adding many entries does not grow the popup.
+- `KeysPopup.fit_to` with a small available rectangle keeps the keys tree between 120 px and 280 px tall and at least 100 px wide, and the popup no wider than the old two-column one; adding many entries does not grow the popup.
 - Checking keys and modifiers in the popup changes the table rows, and the popup stays open after a click.
-- Typing in a list's search box narrows the visible entries without unchecking any, including hidden checked ones.
-- In the popup, None stands alone: checking it clears the other modifiers and checking another clears None.
-- Clear empties both lists and restores the rows.
+- Typing in the key search box narrows the visible keys without unchecking any, including hidden checked ones.
+- Clicking a modifier button filters the table and keeps the popup open; a button at count 0 is enabled and clickable; a checked modifier stays checked at count 0 after a rescan. None stands alone: checking it clears the other modifier buttons and checking another clears None.
+- Clear unchecks the keys, groups and modifier buttons and restores the rows.
 - The button label summarizes the selection (`Keys: D, F5 + Shift`) and reads `Keys` when empty.
 - Persistence round trip: with the `MemoryStore` in the test file, close a dialog with keys, groups and modifiers checked, open a new one on the same store, and see the same checks and rows.
 - The table header has no filter UI: the tree header is not a `FilterHeader`, the names `FilterHeader`, `ColumnFilterMenu`, `column_filter_menu` and `set_column_filter` no longer exist, and clicking a header section still sorts.

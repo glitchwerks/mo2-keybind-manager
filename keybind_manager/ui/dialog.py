@@ -732,11 +732,16 @@ class KeybindDialog(QDialog):
         self.device.set_value(self._store.get("device", "All"))
         self.keys_popup.set_checked(
             self._store.get("key_filter", None) or (),
-            str(self._store.get("modifiers", "") or "").split(),
+            self._store_names("modifiers"),
             self._store.get("key_groups", None) or ())
         self._keys_changed()
         self._hidden = {c for c in str(self._store.get("hidden_contexts", "") or "").split("\n")
                         if c}
+
+    def _store_names(self, key: str) -> list[str]:
+        """Names saved under ``key``: a space-joined string, or a list a settings store kept."""
+        value = self._store.get(key, "") or ""
+        return value.split() if isinstance(value, str) else [str(v) for v in value]
 
     def _save(self) -> None:
         self._store.set("geometry", bytes(self.saveGeometry().toHex()).decode("ascii"))

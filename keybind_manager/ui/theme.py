@@ -146,23 +146,23 @@ QPlainTextEdit {{ background: {well}; border: {border}px solid {line_hi}; color:
   padding: {sp_s}px; }}
 QPlainTextEdit:focus {{ border-color: {gold}; }}
 QFrame#callout[tone="modifier"] {{ background: {stamina_bg}; border-radius: {radius}px; }}
-QListWidget#filterList, QTreeWidget#filterList {{ background: {well};
-  border: {border}px solid {line_hi}; color: {soft}; outline: 0; }}
-QListWidget#filterList:focus, QTreeWidget#filterList:focus {{ border-color: {gold}; }}
-QListWidget#filterList::item, QTreeWidget#filterList::item {{ padding: {sp_xs}px {sp_s}px; }}
-QListWidget#filterList::item:hover, QTreeWidget#filterList::item:hover {{
-  background: {hover}; color: {bone}; }}
-QListWidget#filterList::item:selected, QTreeWidget#filterList::item:selected {{
-  background: {select}; color: {bone}; }}
-QListWidget#filterList::indicator, QTreeWidget#filterList::indicator {{
-  width: {indicator}px; height: {indicator}px; border: {border}px solid {line_hi};
-  border-radius: {radius}px; background: {well}; }}
-QListWidget#filterList::indicator:hover, QTreeWidget#filterList::indicator:hover {{
-  border-color: {gold}; }}
-QListWidget#filterList::indicator:checked, QTreeWidget#filterList::indicator:checked {{
-  background: {gold}; border-color: {gold}; }}
-QTreeWidget#filterList::indicator:indeterminate {{
-  background: {line_hi}; border-color: {gold}; }}
+QTreeWidget#filterList {{ background: {well}; border: {border}px solid {line_hi};
+  color: {soft}; outline: 0; }}
+QTreeWidget#filterList:focus {{ border-color: {gold}; }}
+QTreeWidget#filterList::item {{ padding: {sp_xs}px {sp_s}px; }}
+QTreeWidget#filterList::item:hover {{ background: {hover}; color: {bone}; }}
+QTreeWidget#filterList::item:selected {{ background: {select}; color: {bone}; }}
+QTreeWidget#filterList::indicator {{ width: {indicator}px; height: {indicator}px;
+  border: {border}px solid {line_hi}; border-radius: {radius}px; background: {well}; }}
+QTreeWidget#filterList::indicator:hover {{ border-color: {gold}; }}
+QTreeWidget#filterList::indicator:checked {{ background: {gold}; border-color: {gold}; }}
+QTreeWidget#filterList::indicator:indeterminate {{ background: {line_hi}; border-color: {gold}; }}
+QPushButton#modifierButton {{ padding: 0 {sp_xs}px; }}
+QPushButton#modifierButton:focus {{ padding: 0 {sp_xs_f}px; }}
+QPushButton#modifierButton:checked {{ background: {gold}; color: {ink}; border-color: {gold}; }}
+QPushButton#modifierButton:checked:hover {{ background: {gold_hi}; }}
+QPushButton#modifierButton:checked:focus {{ border-color: {ink}; }}
+QPushButton#modifierButton:checked:pressed {{ background: {gold_lo}; }}
 QLabel#jumpHead {{ color: {stamina_text}; font-weight: 700; }}
 QLabel#jumpRow {{ color: {bone}; }}
 QLabel#jumpRow:hover {{ color: {gold_hi}; text-decoration: underline; }}
@@ -243,6 +243,7 @@ METRICS = {
     "pad": SP_L,                                 # button side padding
     "pad_f": SP_L - (FOCUS_W - BORDER),          # ... with the focus ring in place of the border
     "sp_s_f": SP_S - (FOCUS_W - BORDER),
+    "sp_xs_f": SP_XS - (FOCUS_W - BORDER),
     "sp_m_f": SP_M - FOCUS_W,                    # segments have no border to give back
     "ctl_in": CONTROL_H - 2 * BORDER,            # min-height: the content box, border excluded
     "seg_in": CONTROL_H - 2 * BORDER - 2,        # a segment sits 1px inside the strip's border
