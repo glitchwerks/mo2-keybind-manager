@@ -6,7 +6,7 @@ A Mod Organizer 2 tool plugin for Skyrim SE/AE that lists every keybind in the
 active profile, flags conflicts, and opens the file each bind came from.
 Tools > Keybind Manager opens the main dialog: every bind grouped by key with
 conflicts first, a filter box (`key:d`, `modifier:shift`, `action:"open map"`, with `OR`, `NOT` and
-parentheses), a Modifiers menu, device and group-by switches, a Conflicts only
+parentheses), a Keys popup (bare keys and modifiers), device and group-by switches, a Conflicts only
 box, and a details pane with the file each bind came from.
 
 **Status:** 1.0.0, read-only. Open source file opens that file in VS Code at the

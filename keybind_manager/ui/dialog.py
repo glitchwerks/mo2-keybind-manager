@@ -16,7 +16,7 @@ from PyQt6.QtCore import (QByteArray, QEvent, QModelIndex, QPoint, QSize, Qt, QT
 from PyQt6.QtGui import (QDesktopServices, QFont, QGuiApplication, QIcon, QKeySequence,
                          QShortcut)
 from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QFrame,
-                             QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox,
+                             QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox,
                              QPlainTextEdit,
                              QPushButton, QSizePolicy, QSplitter, QStackedWidget, QToolButton,
                              QTreeView,
@@ -33,8 +33,7 @@ from . import theme
 from .bind_model import COL_KEY, COL_OPEN, ID_ROLE, KIND_ROLE, BindDelegate, BindModel
 from .paint import make_icon
 from .sidebar import ContextSidebar
-from .widgets import (ColumnFilterMenu, DetailPane, DiamondDivider, FilterHeader,
-                      SegmentedControl)
+from .widgets import DetailPane, DiamondDivider, KeysPopup, SegmentedControl
 
 
 # Workers still running when their dialog closed: kept alive until they finish,
@@ -93,7 +92,6 @@ class KeybindDialog(QDialog):
         self._by_id = {}
         self._worker: ScanWorker | None = None
         self._status = ""           # "Scanning…" or a failure: shown instead of the table
-        self._excluded: dict[str, frozenset[str]] = {}   # header filters, this session
         self._valid_text = ""            # the last filter text that parsed
         self._key_activation = False     # set by eventFilter for Enter on the tree
         self._sort_col, self._descending = "key", False
@@ -168,7 +166,7 @@ class KeybindDialog(QDialog):
         self.device = SegmentedControl(view.DEVICES, "All")
         self.device.changed.connect(lambda _: self._refresh())
         controls.addWidget(self.device)
-        controls.addWidget(self._build_modifiers_button())
+        controls.addWidget(self._build_keys_button())
         group_label = QLabel("Group by")
         group_label.setObjectName("muted")
         controls.addWidget(group_label)
@@ -183,41 +181,59 @@ class KeybindDialog(QDialog):
         lay.addLayout(controls)
         return w
 
-    def _build_modifiers_button(self) -> QPushButton:
-        """The Modifiers dropdown: checkable Shift/Ctrl/Alt/None; None stands alone."""
-        self.modifiers_button = QPushButton("Modifiers")
-        menu = QMenu(self.modifiers_button)
-        menu.setObjectName("contextMenu")
-        for name in view.MODIFIER_CHOICES:
-            action = menu.addAction(name)
-            action.setCheckable(True)
-            action.triggered.connect(lambda on, n=name: self._modifier_toggled(n, on))
-        self.modifiers_button.setMenu(menu)
-        return self.modifiers_button
+    def _build_keys_button(self) -> QPushButton:
+        """The Keys button and its popup of bare keys and modifiers."""
+        self.keys_button = QPushButton("Keys")
+        self.keys_button.setProperty("active", False)
+        self.keys_popup = KeysPopup(self)
+        self.keys_popup.changed.connect(lambda *_: self._keys_changed())
+        self.keys_button.clicked.connect(self._open_keys_popup)
+        return self.keys_button
+
+    def _open_keys_popup(self) -> None:
+        self._update_key_counts()
+        self.keys_popup.move(self.keys_button.mapToGlobal(QPoint(0, self.keys_button.height())))
+        self.keys_popup.show()
+
+    @property
+    def key_filter(self) -> frozenset[str]:
+        return self.keys_popup.checked_keys()
 
     @property
     def modifiers(self) -> frozenset[str]:
-        return frozenset(a.text().lower() for a in self.modifiers_button.menu().actions()
-                         if a.isChecked())
+        return self.keys_popup.checked_modifiers()
+
+    def set_key_filter(self, keys) -> None:
+        """Check exactly these bare key labels."""
+        self.keys_popup.set_checked(keys, self.modifiers)
+        self._keys_changed()
 
     def set_modifiers(self, names) -> None:
-        wanted = {n.lower() for n in names}
-        for action in self.modifiers_button.menu().actions():
-            action.setChecked(action.text().lower() in wanted)
-        self._modifiers_changed()
+        """Check exactly these modifier names ("shift", "ctrl", "alt", "none")."""
+        self.keys_popup.set_checked(self.key_filter, names)
+        self._keys_changed()
 
-    def _modifier_toggled(self, name: str, on: bool) -> None:
-        if on:     # None excludes the others, and any other excludes None
-            for action in self.modifiers_button.menu().actions():
-                if action.text() != name and (name == "None" or action.text() == "None"):
-                    action.setChecked(False)
-        self._modifiers_changed()
-
-    def _modifiers_changed(self) -> None:
-        chosen = [a.text() for a in self.modifiers_button.menu().actions() if a.isChecked()]
-        self.modifiers_button.setText(
-            "Modifiers: " + "+".join(chosen) if chosen else "Modifiers")
+    def _keys_changed(self) -> None:
+        """Label and mark the button for what is checked, then refilter."""
+        shown = sorted(self.key_filter, key=str.casefold)
+        mods = [m for m in view.MODIFIER_CHOICES if m.casefold() in self.modifiers]
+        text = ", ".join(shown) + (" + " if shown and mods else "") + "+".join(mods)
+        self.keys_button.setText(f"Keys: {text}" if text else "Keys")
+        self.keys_button.setProperty("active", bool(text))
+        style = self.keys_button.style()
+        style.unpolish(self.keys_button)
+        style.polish(self.keys_button)
         self._refresh()
+
+    def _update_key_counts(self) -> None:
+        """Count each list's entries over what the other filters and the sidebar leave."""
+        if self.result is None:
+            return
+        flt = self.current_filter()
+        binds = [b for b in self.result.binds
+                 if view.in_selection(b, self.sidebar.selection, self._hidden)]
+        self.keys_popup.set_counts(view.key_counts(binds, flt, self.result),
+                                   view.modifier_counts(binds, flt, self.result))
 
     def _build_body(self) -> QWidget:
         body = QWidget()
@@ -252,9 +268,7 @@ class KeybindDialog(QDialog):
         self.tree.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.tree.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tree.setAllColumnsShowFocus(True)
-        header = FilterHeader(view.SORTABLE, self.tree)
-        self.tree.setHeader(header)
-        header.filter_clicked.connect(self.open_column_filter)
+        header = self.tree.header()
         header.setStretchLastSection(False)
         header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         header.setSectionsClickable(True)
@@ -470,8 +484,7 @@ class KeybindDialog(QDialog):
 
     def current_filter(self) -> view.Filter:
         return view.Filter(self._query_text(), self.device.value(),
-                           self.conflicts_only.isChecked(), dict(self._excluded),
-                           self.modifiers)
+                           self.conflicts_only.isChecked(), self.modifiers, self.key_filter)
 
     def _query_text(self) -> str:
         """The box text, or the last text that parsed while the box holds a bad one."""
@@ -491,42 +504,6 @@ class KeybindDialog(QDialog):
         style.unpolish(self.filter_box)
         style.polish(self.filter_box)
 
-    # ---- header filters -----------------------------------------------------
-
-    def column_filter_menu(self, col: int) -> ColumnFilterMenu:
-        """The list for one column: values left by every other filter, this one's excluded."""
-        name = view.SORTABLE[col]
-        others = {c: v for c, v in self._excluded.items() if c != name}
-        flt = view.Filter(self._query_text(), self.device.value(),
-                          self.conflicts_only.isChecked(), others, self.modifiers)
-        binds = [b for b in (self.result.binds if self.result else ())
-                 if flt.accepts(b, self.result)
-                 and view.in_selection(b, self.sidebar.selection, self._hidden)]
-        menu = ColumnFilterMenu(view.COLUMNS[col], view.column_values(binds, name),
-                                self._excluded.get(name, frozenset()), self)
-        menu.changed.connect(lambda ex, n=name: self.set_column_filter(n, ex))
-        return menu
-
-    def open_column_filter(self, col: int) -> None:
-        header = self.tree.header()
-        menu = self.column_filter_menu(col)
-        x = header.sectionViewportPosition(col)
-        menu.exec(header.mapToGlobal(QPoint(x, header.height())))
-        menu.deleteLater()               # a new list is built on every open
-
-    def set_column_filter(self, name: str, excluded) -> None:
-        if excluded:
-            self._excluded[name] = frozenset(excluded)
-        else:
-            self._excluded.pop(name, None)
-        cols = {c for c, n in view.SORTABLE.items() if n in self._excluded}
-        self.tree.header().set_active(cols)
-        self._refresh()
-
-    def clear_column_filters(self) -> None:
-        self._excluded.clear()
-        self.tree.header().set_active(set())
-
     def _refresh(self) -> None:
         if self.result is None:
             return
@@ -537,6 +514,7 @@ class KeybindDialog(QDialog):
                  if flt.accepts(b, self.result)
                  and view.in_selection(b, self.sidebar.selection, self._hidden)]
         self._set_selection_text(len(binds))
+        self._update_key_counts()
         groups = view.group(binds, self.result, self.grouping.value(), self._sort_col,
                             self._descending)
         self.model.rebuild(groups, self.result)
@@ -545,7 +523,7 @@ class KeybindDialog(QDialog):
         self.tree.expandAll()
         if self._status:
             pass                         # a scan is running or failed: keep saying so
-        elif not binds and not self._excluded:   # header filters keep the header to undo them
+        elif not binds:
             self.message.setText("No binds match this filter." if self._full.binds
                                  else "No keybinds found in this profile.")
             self.stack.setCurrentWidget(self.message)
@@ -591,10 +569,10 @@ class KeybindDialog(QDialog):
         target = self._find_row(bind_id)
         if target is None:
             self.filter_box.clear()
-            self.set_modifiers(())
+            self.keys_popup.set_checked((), ())
+            self._keys_changed()
             self.device.set_value("All")
             self.conflicts_only.setChecked(False)
-            self.clear_column_filters()
             self.sidebar.select(view.ALL_KEY)
             self._refresh()
             target = self._find_row(bind_id)
@@ -726,7 +704,10 @@ class KeybindDialog(QDialog):
             self.restoreGeometry(QByteArray.fromHex(geometry.encode("ascii")))
         self.grouping.set_value(self._store.get("group_by", "Key"))
         self.device.set_value(self._store.get("device", "All"))
-        self.set_modifiers(str(self._store.get("modifiers", "") or "").split())
+        self.keys_popup.set_checked(
+            self._store.get("key_filter", None) or (),
+            str(self._store.get("modifiers", "") or "").split())
+        self._keys_changed()
         self._hidden = {c for c in str(self._store.get("hidden_contexts", "") or "").split("\n")
                         if c}
 
@@ -734,6 +715,7 @@ class KeybindDialog(QDialog):
         self._store.set("geometry", bytes(self.saveGeometry().toHex()).decode("ascii"))
         self._store.set("group_by", self.grouping.value())
         self._store.set("device", self.device.value())
+        self._store.set("key_filter", sorted(self.key_filter))
         self._store.set("modifiers", " ".join(sorted(self.modifiers)))
         self._store.set("hidden_contexts", "\n".join(sorted(self._hidden)))
 

@@ -115,6 +115,8 @@ QPushButton#primary:focus {{ border: {focus_w}px solid {ink}; padding: 0 {pad_f}
   min-height: {primary_f}px; }}
 QPushButton#primary:pressed {{ background: {gold_lo}; }}
 QPushButton#primary:disabled {{ background: {raised}; color: {mute}; }}
+QPushButton[active="true"] {{ border-color: {gold}; color: {gold_hi}; }}
+QFrame#keysPopup {{ background: {panel}; border: {border}px solid {line_hi}; }}
 QPushButton#small {{ font-size: {fs_xs}px; padding: 0 {sp_s}px; }}
 QPushButton#small:focus {{ padding: 0 {sp_s_f}px; }}
 QFrame#segments {{ border: {border}px solid {line_hi}; border-radius: {radius}px;
@@ -129,12 +131,7 @@ QPushButton#segment:checked {{ background: {gold}; color: {ink}; }}
 QPushButton#segment:checked:hover {{ background: {gold_hi}; }}
 QPushButton#segment:checked:focus {{ border-color: {ink}; }}
 QPushButton#segment:checked:pressed {{ background: {gold_lo}; }}
-QMenu#contextMenu {{ background: {panel}; border: {border}px solid {line_hi};
   padding: {sp_xs}px 0; }}
-QMenu#contextMenu::item {{ padding: {sp_s}px {sp_l}px; color: {soft}; }}
-QMenu#contextMenu::item:selected {{ background: {hover}; color: {bone}; }}
-QMenu#contextMenu::item:disabled {{ color: {mute}; }}
-QMenu#contextMenu::separator {{ height: {border}px; background: {line}; margin: {sp_xs}px {sp_s}px; }}
 QCheckBox {{ spacing: {sp_s}px; }}
 QCheckBox:disabled {{ color: {mute}; }}
 QCheckBox::indicator {{ width: {indicator}px; height: {indicator}px;
@@ -145,9 +142,6 @@ QCheckBox::indicator:checked {{ background: {ember}; border-color: {ember}; }}
 QCheckBox::indicator:disabled {{ background: {panel}; border-color: {line}; }}
 QCheckBox::indicator:focus {{ border: {focus_w}px solid {gold_hi}; }}
 QCheckBox::indicator:checked:focus {{ border-color: {bone}; }}
-QCheckBox#contextBox {{ padding: {sp_xs}px {sp_l}px; color: {soft}; }}
-QCheckBox#contextBox:hover, QCheckBox#contextBox:focus {{ background: {hover}; color: {bone}; }}
-QCheckBox#contextBox::indicator:checked {{ background: {gold}; border-color: {gold}; }}
 QPlainTextEdit {{ background: {well}; border: {border}px solid {line_hi}; color: {soft};
   padding: {sp_s}px; }}
 QPlainTextEdit:focus {{ border-color: {gold}; }}

@@ -15,8 +15,11 @@ All notable changes to this project are documented here. This project adheres to
 - **Resizable, collapsible sidebar:** drag the splitter between the sidebar and the table to resize it (140 to 400 px, default 190; double-click the handle to reset). A slim arrow handle on the left edge of the body (or Ctrl+B) hides and restores it at its last width; the arrow points the way a click moves the edge. Every sidebar row has a tooltip with its full name. Width and collapsed state last for the session only.
 
 - **Filter query language:** the filter box takes `key:`, `modifier:`, `mod:` and `action:` terms, quoted phrases, `OR`, `NOT` and parentheses; plain words still match anywhere and space still means AND. A mistake outlines the box in red with the reason in its tooltip, and the table keeps the last valid filter.
-- **Modifiers menu:** a Modifiers dropdown next to the device switch with Shift, Ctrl, Alt and None; checked entries must all be held, None means no modifier. The choice is kept between sessions.
-- **Bare keys in the Key list:** the Key header list shows each key once with its bind count; excluding a key also hides its modifier variants.
+- **Keys popup:** a Keys button next to the device switch opens two checkbox lists, bare keys (`D`, `F5`, `Mouse 4`, each with a bind count) and Shift, Ctrl, Alt and None, each with a search box and a Clear button. It stays open while you tick, and the table follows at once. Any checked key passes; checked modifiers must all be held, and None stands alone. The counts follow the filter box, device, Conflicts only and the sidebar. The button reads `Keys: D, F5 + Shift` while something is checked, and the choice is kept between sessions.
+
+### Removed
+
+- **Column filters:** the funnels on the table header and their value lists are gone, since long lists were hard to use. Filter by mod or action with `mod:` and `action:` in the filter box, by context in the sidebar, and by key in the Keys popup. Clicking a column header still sorts.
 
 ### Changed
 

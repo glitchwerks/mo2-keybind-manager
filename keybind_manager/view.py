@@ -398,7 +398,7 @@ def search_text(b: Keybind) -> str:
 
 
 def cell_text(b: Keybind, column: str) -> str:
-    """A column's text for a bind, as the table shows it; header filters match on it."""
+    """A column's text for a bind, as the table shows it."""
     if column == "key":
         return key_text(b)
     if column == "mod":
@@ -412,29 +412,15 @@ def cell_text(b: Keybind, column: str) -> str:
     return set_in_text(b)
 
 
-def column_values(binds, column: str) -> list[tuple[str, int]]:
-    """Distinct cell texts in a column with their row counts, for a header filter's list.
-
-    The Key column lists bare keys ("D", not "Shift + D").
-    """
-    counts: dict[str, int] = {}
-    for b in binds:
-        t = key_parts(b)[1] if column == "key" else cell_text(b, column)
-        counts[t] = counts.get(t, 0) + 1
-    return sorted(counts.items(), key=lambda kv: kv[0].casefold())
-
-
 @dataclass(frozen=True)
 class Filter:
     text: str = ""
     device: str = "All"
     conflicts_only: bool = False
-    # Header filters: column name (as in SORTABLE) -> cell texts unchecked in its list.
-    # Hidden rather than shown values, so a rescan's new values stay visible.
-    # For the key column the values are bare key labels, as in column_values.
-    excluded: dict[str, frozenset[str]] = field(default_factory=dict)
-    # Modifiers menu: all of these are required; "none" alone means no modifier.
+    # Keys popup: modifiers are all required ("none" alone means no modifier); keys are
+    # bare key labels as key_parts returns them, any one of which passes.
     modifiers: frozenset[str] = frozenset()
+    keys: frozenset[str] = frozenset()
     # ``text`` parsed once here, not per bind; a bad one is in ``error`` and accepts all.
     parsed: query.Query = field(init=False, repr=False, compare=False)
 
@@ -448,9 +434,8 @@ class Filter:
     def accepts(self, b: Keybind, result: ScanResult) -> bool:
         if self.device != "All" and device(b) != self.device:
             return False
-        for c, vals in self.excluded.items():
-            if (key_parts(b)[1] if c == "key" else cell_text(b, c)) in vals:
-                return False
+        if self.keys and key_parts(b)[1] not in self.keys:
+            return False
         if self.conflicts_only and row_severity(b, result) not in WARNINGS:
             return False
         if self.modifiers:
@@ -459,6 +444,29 @@ class Filter:
             if not (not have if query.NONE in want else want <= have):
                 return False
         return not self.parsed.active or self.parsed.matches(query_fields(b))
+
+
+def key_counts(binds, flt: Filter, result: ScanResult) -> list[tuple[str, int]]:
+    """Bare key labels with bind counts for the Keys list, by label.
+
+    Counts what ``flt`` passes with its own keys left out, so checking D does not
+    zero the other keys. Checked keys nothing matches are listed with 0.
+    """
+    others = dataclasses.replace(flt, keys=frozenset())
+    counts = Counter(key_parts(b)[1] for b in binds if others.accepts(b, result))
+    for k in flt.keys:
+        counts.setdefault(k, 0)
+    return sorted(counts.items(), key=lambda kv: kv[0].casefold())
+
+
+def modifier_counts(binds, flt: Filter, result: ScanResult) -> list[tuple[str, int]]:
+    """Each of MODIFIER_CHOICES with its bind count, ignoring ``flt``'s own modifiers."""
+    others = dataclasses.replace(flt, modifiers=frozenset())
+    counts: Counter[str] = Counter()
+    for b in binds:
+        if others.accepts(b, result):
+            counts.update(modifier_names(b) or {query.NONE})
+    return [(m, counts[m.casefold()]) for m in MODIFIER_CHOICES]
 
 
 def sort_key(b: Keybind, column: str):

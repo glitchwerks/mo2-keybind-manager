@@ -1,17 +1,16 @@
 """Small widgets from the mockup: divider, segmented control, key caps, detail pane."""
 from __future__ import annotations
 
-from PyQt6.QtCore import QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QPainter, QPen
-from PyQt6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QGridLayout, QHBoxLayout,
-                             QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
-                             QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
-                             QWidgetAction)
+from PyQt6.QtWidgets import (QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel,
+                             QLineEdit, QListWidget, QListWidgetItem, QPushButton, QScrollArea,
+                             QSizePolicy, QVBoxLayout, QWidget)
 
 from .. import view
 from ..model import Severity
 from . import theme
-from .paint import paint_chord, paint_icon
+from .paint import paint_chord
 
 
 class DiamondDivider(QWidget):
@@ -310,151 +309,140 @@ def _esc(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-class FilterHeader(QHeaderView):
-    """Table header with a funnel on each filterable column; the funnel fills when active.
+class KeysPopup(QFrame):
+    """The Keys button's popup: a Keys list and a Modifiers list, each with a search box.
 
-    Clicking the funnel emits ``filter_clicked(column)``; clicking elsewhere sorts as before.
+    Ticking a box applies at once and the popup stays open. ``changed`` carries the
+    checked key labels and the checked modifier names ("shift", "ctrl", "alt", "none").
+    The checks live in ``_keys`` and ``_mods``, not in the items, so a check survives a
+    rebuilt list and a key the scan no longer has (listed with count 0, still filtering).
     """
 
-    filter_clicked = pyqtSignal(int)
-    ICON = 12
+    changed = pyqtSignal(frozenset, frozenset)
 
-    def __init__(self, filterable, parent=None):
-        super().__init__(Qt.Orientation.Horizontal, parent)
-        self.filterable = set(filterable)
-        self.active: set[int] = set()
+    def __init__(self, parent=None):
+        super().__init__(parent, Qt.WindowType.Popup)
+        self.setObjectName("keysPopup")
+        self._keys: set[str] = set()
+        self._mods: set[str] = set()
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(theme.SP_M, theme.SP_M, theme.SP_M, theme.SP_M)
+        outer.setSpacing(theme.SP_M)
+        lay = QHBoxLayout()
+        lay.setSpacing(theme.SP_L)
+        outer.addLayout(lay)
+        left, self.key_search, self.key_list = self._column("Keys", 200, self._key_toggled)
+        right, self.modifier_search, self.modifier_list = self._column(
+            "Modifiers", 140, self._modifier_toggled)
+        lay.addLayout(left)
+        lay.addLayout(right)
+        self.clear_button = QPushButton("Clear")
+        self.clear_button.setObjectName("small")
+        self.clear_button.clicked.connect(self.clear)
+        outer.addWidget(self.clear_button, 0, Qt.AlignmentFlag.AlignRight)
+        self.set_counts([], [(m, 0) for m in view.MODIFIER_CHOICES])
 
-    def funnel_rect(self, col: int) -> QRect:
-        x = self.sectionViewportPosition(col) + self.sectionSize(col) - self.ICON - 8
-        return QRect(x, (self.height() - self.ICON) // 2, self.ICON, self.ICON)
-
-    def set_active(self, cols) -> None:
-        self.active = set(cols)
-        self.viewport().update()
-
-    def paintSection(self, p, rect, col):
-        p.save()
-        super().paintSection(p, rect, col)
-        p.restore()
-        if col in self.filterable:
-            on = col in self.active
-            r = QRectF(rect.right() - self.ICON - 7, rect.top() + (rect.height() - self.ICON) / 2,
-                       self.ICON, self.ICON)
-            paint_icon(p, r, "funnel_on" if on else "funnel",
-                       theme.color("gold" if on else "mute"))
-
-    def mousePressEvent(self, e):
-        col = self.logicalIndexAt(e.position().toPoint())
-        if col in self.filterable and self.funnel_rect(col).adjusted(-4, -6, 4, 6).contains(
-                e.position().toPoint()):
-            self.filter_clicked.emit(col)
-            return
-        super().mousePressEvent(e)
-
-    def mouseReleaseEvent(self, e):
-        col = self.logicalIndexAt(e.position().toPoint())
-        if col in self.filterable and self.funnel_rect(col).adjusted(-4, -6, 4, 6).contains(
-                e.position().toPoint()):
-            return                      # the press opened the filter; don't sort too
-        super().mouseReleaseEvent(e)
-
-
-class ColumnFilterMenu(QMenu):
-    """Excel-style list for one column: search box, Select all, a checkbox per value.
-
-    Changes apply as they are made; ``changed`` carries the column's new excluded set.
-    """
-
-    changed = pyqtSignal(frozenset)
-
-    def __init__(self, title: str, values: list[tuple[str, int]], excluded: frozenset,
-                 parent=None):
-        super().__init__(parent)
-        self.setObjectName("contextMenu")
-        self._excluded = frozenset(excluded)
-        self._listed = {v for v, _ in values}
-        box = QWidget()
-        box.setObjectName("filterBox")
-        lay = QVBoxLayout(box)
-        lay.setContentsMargins(theme.SP_M, theme.SP_S, theme.SP_M, theme.SP_S)
-        lay.setSpacing(theme.SP_S)
-        head = QLabel(f"Filter {title}")
+    def _column(self, title: str, width: int, toggled):
+        """A heading, search box and list in one layout."""
+        col = QVBoxLayout()
+        col.setSpacing(theme.SP_S)
+        head = QLabel(title)
         head.setObjectName("jumpHead")
-        lay.addWidget(head)
-        self.search = QLineEdit()
-        self.search.setPlaceholderText("Search values")
-        self.search.setClearButtonEnabled(True)
-        self.search.textChanged.connect(self._search)
-        lay.addWidget(self.search)
-        self.all_box = QCheckBox("Select all")
-        self.all_box.setObjectName("contextBox")
-        self.all_box.clicked.connect(self._select_all)
-        lay.addWidget(self.all_box)
-        self.list = QListWidget()
-        self.list.setObjectName("filterList")
-        for value, n in values:
-            item = QListWidgetItem(f"{value or '(blank)'}   {n}")
-            item.setData(Qt.ItemDataRole.UserRole, value)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Unchecked if value in excluded
-                               else Qt.CheckState.Checked)
-            self.list.addItem(item)
-        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.list.setTextElideMode(Qt.TextElideMode.ElideMiddle)
-        self.list.setMinimumWidth(min(440, max(260, self.list.sizeHintForColumn(0) + 36)))
-        row_h = self.list.sizeHintForRow(0) if values else 0
-        self.list.setFixedHeight(min(320, max(row_h, 26) * max(3, len(values)) + 2 * theme.SP_XS))
-        self.list.itemChanged.connect(lambda _: self._emit())
-        lay.addWidget(self.list)
-        clear = QPushButton("Clear filter")
-        clear.setObjectName("small")
-        clear.clicked.connect(self.clear)
-        lay.addWidget(clear, 0, Qt.AlignmentFlag.AlignRight)
-        action = QWidgetAction(self)
-        action.setDefaultWidget(box)
-        self.addAction(action)
-        self._sync_all()
+        col.addWidget(head)
+        search = QLineEdit()
+        search.setPlaceholderText("Search")
+        search.setClearButtonEnabled(True)
+        col.addWidget(search)
+        lst = QListWidget()
+        lst.setObjectName("filterList")
+        lst.setFixedSize(width, 280)
+        lst.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        lst.itemChanged.connect(toggled)
+        search.textChanged.connect(lambda text, lst=lst: self._search(lst, text))
+        col.addWidget(lst, 1)
+        return col, search, lst
 
-    def items(self) -> list[QListWidgetItem]:
-        return [self.list.item(i) for i in range(self.list.count())]
+    # ---- state ---------------------------------------------------------------------
 
-    def _shown(self) -> list[QListWidgetItem]:
-        return [it for it in self.items() if not it.isHidden()]
+    def checked_keys(self) -> frozenset[str]:
+        return frozenset(self._keys)
 
-    def _search(self, text: str) -> None:
-        words = text.casefold().split()
-        for it in self.items():
-            hay = (it.data(Qt.ItemDataRole.UserRole) or "").casefold()
-            it.setHidden(not all(w in hay for w in words))
-        self._sync_all()
+    def checked_modifiers(self) -> frozenset[str]:
+        return frozenset(self._mods)
 
-    def _select_all(self, on: bool) -> None:
-        self._set_checks(self._shown(), on)
+    def set_checked(self, keys, modifiers) -> None:
+        """Check exactly these keys and modifier names; does not emit ``changed``."""
+        self._keys = set(keys)
+        self._mods = {m.casefold() for m in modifiers}
+        self._show_checks()
 
     def clear(self) -> None:
-        """Drop the whole column filter, values other filters keep out of the list too."""
-        self._excluded = frozenset()
-        self.search.clear()
-        self._set_checks(self.items(), True)
-
-    def _set_checks(self, items, on: bool) -> None:
-        self.list.blockSignals(True)
-        for it in items:
-            it.setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
-        self.list.blockSignals(False)
+        """Uncheck everything and emit ``changed``."""
+        self.set_checked((), ())
         self._emit()
 
-    def _sync_all(self) -> None:
-        shown = self._shown()
-        self.all_box.setChecked(bool(shown) and all(
-            it.checkState() == Qt.CheckState.Checked for it in shown))
+    def set_counts(self, keys, modifiers) -> None:
+        """List these (label, count) entries, plus checked keys that have none, at 0."""
+        listed = {k for k, _ in keys}
+        keys = list(keys) + [(k, 0) for k in sorted(self._keys - listed, key=str.casefold)]
+        self._fill(self.key_list, keys, self._keys, self.key_search.text())
+        self._fill(self.modifier_list, modifiers, self._mods, self.modifier_search.text())
 
-    def excluded(self) -> frozenset:
-        unchecked = {it.data(Qt.ItemDataRole.UserRole) for it in self.items()
-                     if it.checkState() != Qt.CheckState.Checked}
-        # Values another filter keeps out of the list stay excluded.
-        return frozenset((self._excluded - self._listed) | unchecked)
+    def _fill(self, lst: QListWidget, entries, checked, search: str) -> None:
+        lst.blockSignals(True)
+        labels = [lst.item(i).data(Qt.ItemDataRole.UserRole) for i in range(lst.count())]
+        if labels != [label for label, _ in entries]:
+            lst.clear()
+            for label, _ in entries:
+                item = QListWidgetItem()
+                item.setData(Qt.ItemDataRole.UserRole, label)
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                lst.addItem(item)
+        for i, (label, n) in enumerate(entries):
+            item = lst.item(i)
+            item.setText(f"{label}   {n}")
+            on = (label in checked) if lst is self.key_list else (label.casefold() in checked)
+            item.setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
+        lst.blockSignals(False)
+        self._search(lst, search)
+
+    def _show_checks(self) -> None:
+        for lst, checked in ((self.key_list, self._keys), (self.modifier_list, self._mods)):
+            lst.blockSignals(True)
+            for i in range(lst.count()):
+                label = lst.item(i).data(Qt.ItemDataRole.UserRole)
+                on = (label in checked) if lst is self.key_list else (label.casefold() in checked)
+                lst.item(i).setCheckState(Qt.CheckState.Checked if on
+                                          else Qt.CheckState.Unchecked)
+            lst.blockSignals(False)
+
+    @staticmethod
+    def _search(lst: QListWidget, text: str) -> None:
+        """Hide the entries without ``text`` in them; checks are untouched."""
+        needle = text.strip().casefold()
+        for i in range(lst.count()):
+            item = lst.item(i)
+            item.setHidden(needle not in item.data(Qt.ItemDataRole.UserRole).casefold())
+
+    # ---- user input ----------------------------------------------------------------
+
+    def _key_toggled(self, item: QListWidgetItem) -> None:
+        label = item.data(Qt.ItemDataRole.UserRole)
+        if item.checkState() == Qt.CheckState.Checked:
+            self._keys.add(label)
+        else:
+            self._keys.discard(label)
+        self._emit()
+
+    def _modifier_toggled(self, item: QListWidgetItem) -> None:
+        name = item.data(Qt.ItemDataRole.UserRole).casefold()
+        if item.checkState() == Qt.CheckState.Checked:
+            # None stands alone: it clears the others, and any other clears None.
+            self._mods = {name} if name == "none" else (self._mods - {"none"}) | {name}
+        else:
+            self._mods.discard(name)
+        self._show_checks()
+        self._emit()
 
     def _emit(self) -> None:
-        self._sync_all()
-        self.changed.emit(self.excluded())
+        self.changed.emit(self.checked_keys(), self.checked_modifiers())
