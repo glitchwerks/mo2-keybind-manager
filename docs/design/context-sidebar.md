@@ -37,7 +37,7 @@ These are decided by the user. The builder does not revisit them.
 - Badge counting: a context's badge counts conflicts involving its own binds, including conflicts against Global binds, consistent with `tab_conflicts()` counting Global binds in a tab today. The Global row's badge counts conflicts involving Global binds. A Global-versus-context collision is therefore counted on both rows.
 - Footer: shows the selection summary, for example "Showing 7 · Gameplay (all mods) · RaceMenu: SKSE", and "N contexts hidden".
 - Header pills (binds, conflicts, sources) recount over the visible, non-hidden contexts. "Conflicts only" and the other controls are unchanged.
-- Visual: matches the dark/gold theme in `keybind_manager/ui/theme.py`. The sidebar is about 190px wide with the `panel` background, the selection bar uses `gold`, and the conflict badge uses the ember palette (`ember`, `ember_bg`). The eye icons are Tabler-style, drawn through `make_icon` in `keybind_manager/ui/paint.py`; add `eye` and `eye_off` there.
+- Visual: matches the dark/gold theme in `keybind_manager/ui/theme.py`. The sidebar is 190px wide by default (resizable, see Left to the builder) with the `panel` background, the selection bar uses `gold`, and the conflict badge uses the ember palette (`ember`, `ember_bg`). The eye icons are Tabler-style, drawn through `make_icon` in `keybind_manager/ui/paint.py`; add `eye` and `eye_off` there.
 
 ## Goals
 
@@ -50,7 +50,7 @@ These are decided by the user. The builder does not revisit them.
 
 - No change to parsers, the conflict engine (`keybind_manager/conflicts.py`) or the detail pane.
 - No new grouping field in `keybind_manager/rules/contexts.json`. Category grouping ("In the world", "Menus") was considered and deferred.
-- No multi-level resizing of the sidebar beyond a fixed or splitter width chosen by the builder.
+- The sidebar is resizable and collapsible (#20) but its width and collapsed state are not saved between sessions.
 
 ## Approaches considered
 
@@ -121,7 +121,7 @@ This is today's `in_tab` behaviour (a context's binds plus the Global ones) carr
 ## Left to the builder
 
 - Widget: `QTreeView` with a model, or `QTreeWidget`. The recommendation is `QTreeView` with a small model and one painting delegate, matching how `bind_model.py` works for the table, because the eye icon, badge and partial bar all need custom paint.
-- Fixed width or a `QSplitter`. About 190px is the target either way.
+- Width: a `QSplitter` between the sidebar and the table (#20), 140 to 400px, 190px by default, double-click the handle to reset. The sidebar can be hidden with a slim arrow handle (a textless tool button at the left edge of the body, outside the splitter, visible whether the sidebar is open or collapsed) or Ctrl+B, and returns at its last width. The arrow points left to hide and right to show, and the tooltip says "Hide contexts" or "Show contexts".
 - Keyboard navigation: arrow keys, space to toggle, enter to select. Match platform tree conventions.
 - The key that operates the eye toggle from the keyboard (for example `H` on a focused context row). That it is keyboard-operable is a requirement, not a choice; see Decisions.
 - The exact order of mods under a context (name, or conflict count first).

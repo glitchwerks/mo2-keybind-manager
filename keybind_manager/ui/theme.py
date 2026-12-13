@@ -24,7 +24,6 @@ CONTROL_H = 32              # every toolbar control and secondary button, border
 RADIUS = 4                  # the one corner radius
 BORDER = 1                  # the one border weight; dividers are BORDER px of "line"
 FOCUS_W = 2                 # focus ring width; the ring replaces the border inside the same box
-SIDEBAR_W = 190             # the context sidebar's fixed width
 
 # Type scale (px). Nothing is drawn smaller than FS_XS.
 FS_XS, FS_SM, FS_MD, FS_LG, FS_XL, FS_TITLE = 12, 13, 14, 16, 18, 24
@@ -210,6 +209,11 @@ QLabel#selectionText {{ color: {soft}; font-size: {fs_sm}px; }}
 QLabel#footerText {{ color: {dim}; font-size: {fs_sm}px; }}
 QLabel#empty {{ color: {mute}; font-size: {fs_md}px; }}
 QSplitter::handle {{ background: {line}; }}
+QToolButton#sidebarToggle {{ background: {panel}; border: 0; border-right: {border}px solid {line};
+  border-radius: 0; padding: 0; }}
+QToolButton#sidebarToggle:hover {{ background: {hover}; }}
+QToolButton#sidebarToggle:pressed {{ background: {well}; }}
+QToolButton#sidebarToggle:focus {{ border: {focus_w}px solid {gold_hi}; }}
 QScrollArea {{ border: 0; background: transparent; }}
 QScrollArea > QWidget > QWidget {{ background: transparent; }}
 QScrollBar:vertical {{ background: {ground}; width: {scrollbar}px; margin: 0; }}

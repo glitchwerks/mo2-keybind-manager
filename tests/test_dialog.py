@@ -9,7 +9,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     from PyQt6.QtCore import QModelIndex, QPoint, Qt
     from PyQt6.QtTest import QTest
-    from PyQt6.QtWidgets import QApplication, QPlainTextEdit, QPushButton, QTabBar
+    from PyQt6.QtWidgets import (QAbstractButton, QApplication, QPlainTextEdit, QPushButton,
+                                 QSplitter, QTabBar)
 
     from keybind_manager.ui.bind_model import ID_ROLE, KIND_ROLE
     from keybind_manager.ui.dialog import KeybindDialog, show_once
@@ -317,6 +318,204 @@ class TestDialog(unittest.TestCase):
         d.set_hidden({"Global"})
         self.click_row(d, self.GAMEPLAY)
         self.assertNotIn("+ Global", d.selection_text.text())
+
+    # ---- resizing, hiding and tooltips (#20) -----------------------------------
+
+    def wide(self, dialog):
+        dialog.resize(1400, 700)
+        return self.shown(dialog)
+
+    def set_sidebar_px(self, dialog, px):
+        total = sum(dialog.splitter.sizes())
+        dialog.splitter.setSizes([px, max(total - px, 1)])
+        self.app.processEvents()
+
+    def test_the_sidebar_sits_in_a_splitter_with_the_table_area(self):
+        d = self.wide(self.open())
+        self.assertIsInstance(d.splitter, QSplitter)
+        self.assertIs(d.splitter.widget(0), d.sidebar)
+        self.assertTrue(d.splitter.isAncestorOf(d.stack))
+
+    def test_the_sidebar_starts_at_the_default_width_and_is_not_fixed(self):
+        d = self.wide(self.open())
+        self.assertEqual(d.splitter.sizes()[0], view.SIDEBAR_DEFAULT)
+        self.assertEqual(d.sidebar.width(), 190)
+        self.assertNotEqual(d.sidebar.minimumWidth(), d.sidebar.maximumWidth())
+
+    def test_the_table_side_stretches_and_the_sidebar_does_not(self):
+        d = self.wide(self.open())
+        self.assertEqual(d.splitter.widget(0).sizePolicy().horizontalStretch(), 0)
+        self.assertGreater(d.splitter.widget(1).sizePolicy().horizontalStretch(), 0)
+        d.resize(1700, 700)
+        self.app.processEvents()
+        self.assertEqual(d.splitter.sizes()[0], 190)
+
+    def test_a_width_inside_the_range_is_kept(self):
+        d = self.wide(self.open())
+        self.set_sidebar_px(d, 260)
+        self.assertEqual(d.splitter.sizes()[0], 260)
+        self.assertEqual(d.sidebar.width(), 260)
+
+    def test_a_width_below_the_minimum_is_clamped_up(self):
+        d = self.wide(self.open())
+        self.set_sidebar_px(d, 50)
+        self.assertEqual(d.splitter.sizes()[0], view.SIDEBAR_MIN)
+
+    def test_a_width_above_the_maximum_is_clamped_down(self):
+        d = self.wide(self.open())
+        self.set_sidebar_px(d, 900)
+        self.assertEqual(d.splitter.sizes()[0], view.SIDEBAR_MAX)
+
+    def test_reset_restores_the_default_width(self):
+        d = self.wide(self.open())
+        self.set_sidebar_px(d, 330)
+        d.reset_sidebar_width()
+        self.app.processEvents()
+        self.assertEqual(d.splitter.sizes()[0], 190)
+
+    def test_the_sidebar_starts_expanded_with_a_visible_toggle(self):
+        d = self.wide(self.open())
+        self.assertFalse(d.sidebar_collapsed)
+        self.assertIsInstance(d.sidebar_toggle, QAbstractButton)
+        self.assertTrue(d.sidebar_toggle.isVisible())
+        self.assertTrue(d.sidebar.isVisible())
+
+    def test_collapsing_hides_the_sidebar_and_gives_it_no_width(self):
+        d = self.wide(self.open())
+        d.set_sidebar_collapsed(True)
+        self.app.processEvents()
+        self.assertTrue(d.sidebar_collapsed)
+        self.assertFalse(d.sidebar.isVisible())
+        self.assertEqual(d.splitter.sizes()[0], 0)
+        self.assertTrue(d.sidebar_toggle.isVisible())
+        d.set_sidebar_collapsed(False)
+        self.app.processEvents()
+        self.assertFalse(d.sidebar_collapsed)
+        self.assertTrue(d.sidebar.isVisible())
+        self.assertTrue(d.sidebar_toggle.isVisible())
+
+    def test_the_toggle_button_collapses_and_restores(self):
+        d = self.wide(self.open())
+        d.sidebar_toggle.click()
+        self.app.processEvents()
+        self.assertTrue(d.sidebar_collapsed)
+        d.sidebar_toggle.click()
+        self.app.processEvents()
+        self.assertFalse(d.sidebar_collapsed)
+
+    def test_the_toggle_is_a_slim_textless_handle(self):
+        d = self.wide(self.open())
+        self.assertEqual(d.sidebar_toggle.text(), "")
+        self.assertLessEqual(d.sidebar_toggle.maximumWidth(), 16)
+
+    def test_the_controls_row_has_no_contexts_button(self):
+        d = self.wide(self.open())
+        texts = [b.text() for b in d.findChildren(QAbstractButton)]
+        self.assertNotIn("Contexts", texts)
+
+    def test_the_handle_sits_in_the_body_beside_the_splitter(self):
+        d = self.wide(self.open())
+        body = d.splitter.parentWidget()
+        self.assertTrue(body.isAncestorOf(d.sidebar_toggle))
+        self.assertFalse(d.splitter.isAncestorOf(d.sidebar_toggle))
+        for collapsed in (False, True, False):
+            d.set_sidebar_collapsed(collapsed)
+            self.app.processEvents()
+            self.assertTrue(d.sidebar_toggle.isVisible())
+            top = d.sidebar_toggle.mapTo(body, QPoint(0, 0)).y()
+            bottom = top + d.sidebar_toggle.height()
+            s_top = d.splitter.mapTo(body, QPoint(0, 0)).y()
+            s_bottom = s_top + d.splitter.height()
+            self.assertLess(top, s_bottom)
+            self.assertGreater(bottom, s_top)
+
+    def test_the_handle_tooltip_arrow_and_name_follow_the_state(self):
+        d = self.wide(self.open())
+        for collapsed in (False, True, False):
+            d.set_sidebar_collapsed(collapsed)
+            self.app.processEvents()
+            tip = view.sidebar_toggle_tip(collapsed)
+            self.assertEqual(d.sidebar_toggle.toolTip(), tip)
+            self.assertEqual(d.sidebar_toggle.accessibleName(), tip)
+            self.assertEqual(d.sidebar_toggle.property("arrow"),
+                             view.sidebar_toggle_arrow(collapsed))
+
+    def test_clicking_the_handle_updates_its_arrow_and_tooltip(self):
+        d = self.wide(self.open())
+        d.sidebar_toggle.click()
+        self.app.processEvents()
+        self.assertEqual(d.sidebar_toggle.property("arrow"), "right")
+        self.assertEqual(d.sidebar_toggle.toolTip(), "Show contexts")
+        d.sidebar_toggle.click()
+        self.app.processEvents()
+        self.assertEqual(d.sidebar_toggle.property("arrow"), "left")
+        self.assertEqual(d.sidebar_toggle.toolTip(), "Hide contexts")
+
+    def test_ctrl_b_toggles_the_sidebar(self):
+        d = self.wide(self.open())
+        d.activateWindow()
+        self.app.processEvents()
+        QTest.keyClick(d, Qt.Key.Key_B, Qt.KeyboardModifier.ControlModifier)
+        self.assertTrue(d.sidebar_collapsed)
+        QTest.keyClick(d, Qt.Key.Key_B, Qt.KeyboardModifier.ControlModifier)
+        self.assertFalse(d.sidebar_collapsed)
+
+    def test_selection_hidden_set_table_and_footer_survive_hide_and_show(self):
+        d = self.wide(self.open())
+        self.click_row(d, self.MENU)
+        d.set_hidden({"Gameplay"})
+        before = (d.sidebar.selection, set(d._hidden), self.rows(d), d.selection_text.text())
+        self.assertTrue(before[3])
+        d.set_sidebar_collapsed(True)
+        self.app.processEvents()
+        self.assertEqual((d.sidebar.selection, set(d._hidden), self.rows(d),
+                          d.selection_text.text()), before)
+        d.set_sidebar_collapsed(False)
+        self.app.processEvents()
+        self.assertEqual((d.sidebar.selection, set(d._hidden), self.rows(d),
+                          d.selection_text.text()), before)
+
+    def test_showing_again_restores_the_width_the_user_last_set(self):
+        d = self.wide(self.open())
+        self.set_sidebar_px(d, 280)
+        d.set_sidebar_collapsed(True)
+        self.app.processEvents()
+        d.set_sidebar_collapsed(False)
+        self.app.processEvents()
+        self.assertEqual(d.splitter.sizes()[0], 280)
+
+    def test_a_restored_width_stays_within_the_limits(self):
+        d = self.wide(self.open())
+        self.set_sidebar_px(d, 900)
+        d.set_sidebar_collapsed(True)
+        self.app.processEvents()
+        d.set_sidebar_collapsed(False)
+        self.app.processEvents()
+        self.assertEqual(d.splitter.sizes()[0], view.SIDEBAR_MAX)
+
+    def tip(self, dialog, key):
+        return self.index_of(dialog, key).data(Qt.ItemDataRole.ToolTipRole)
+
+    def test_a_context_row_tooltip_has_its_full_name(self):
+        d = self.open()
+        self.assertIn("Menu Mode", self.tip(d, self.MENU))
+        self.assertIn("Gameplay", self.tip(d, self.GAMEPLAY))
+
+    def test_a_mod_row_tooltip_is_the_mod_and_its_context(self):
+        d = self.open()
+        self.assertEqual(self.tip(d, self.MENU_MOD), "Better Control Map (Menu Mode)")
+
+    def test_the_all_row_has_a_short_tooltip(self):
+        d = self.open()
+        self.assertEqual(self.tip(d, view.ALL_KEY), "All binds")
+
+    def test_every_row_has_a_tooltip_even_when_the_name_is_short(self):
+        d = self.wide(self.open())
+        self.set_sidebar_px(d, view.SIDEBAR_MAX)          # nothing truncates here
+        for i in d.sidebar._indexes():
+            r = i.data(ROW_ROLE)
+            want = r.mod if r.kind == "mod" else r.context
+            self.assertIn(want, i.data(Qt.ItemDataRole.ToolTipRole) or "", r.key)
 
     def test_every_sidebar_row_has_an_accessible_name(self):
         d = self.shown(self.open())

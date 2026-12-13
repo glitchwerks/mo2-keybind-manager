@@ -86,6 +86,8 @@ def paint_icon(p: QPainter, rect: QRectF, name: str, color: QColor) -> None:
             line((4, 4), (20, 20))
     elif name == "chevron_down":
         line((6, 9), (12, 15), (18, 9))
+    elif name == "chevron_left":
+        line((15, 6), (9, 12), (15, 18))
     elif name == "chevron_right":
         line((9, 6), (15, 12), (9, 18))
     elif name in ("funnel", "funnel_on"):
