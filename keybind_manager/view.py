@@ -39,6 +39,16 @@ def clamp_sidebar_width(width: int) -> int:
     return max(SIDEBAR_MIN, min(SIDEBAR_MAX, width))
 
 
+def sidebar_toggle_arrow(collapsed: bool) -> str:
+    """Which way the sidebar handle's arrow points: where a click moves the edge."""
+    return "right" if collapsed else "left"
+
+
+def sidebar_toggle_tip(collapsed: bool) -> str:
+    """The sidebar handle's tooltip and accessible name: what a click does."""
+    return "Show contexts" if collapsed else "Hide contexts"
+
+
 @dataclass(frozen=True)
 class TreeRow:
     """One row of the context sidebar: the All row, a context, or a mod under one."""

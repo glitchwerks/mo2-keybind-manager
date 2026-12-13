@@ -121,7 +121,7 @@ This is today's `in_tab` behaviour (a context's binds plus the Global ones) carr
 ## Left to the builder
 
 - Widget: `QTreeView` with a model, or `QTreeWidget`. The recommendation is `QTreeView` with a small model and one painting delegate, matching how `bind_model.py` works for the table, because the eye icon, badge and partial bar all need custom paint.
-- Width: a `QSplitter` between the sidebar and the table (#20), 140 to 400px, 190px by default, double-click the handle to reset. The sidebar can be hidden with the Contexts toolbar button or Ctrl+B and returns at its last width.
+- Width: a `QSplitter` between the sidebar and the table (#20), 140 to 400px, 190px by default, double-click the handle to reset. The sidebar can be hidden with a slim arrow handle (a textless tool button at the left edge of the body, outside the splitter, visible whether the sidebar is open or collapsed) or Ctrl+B, and returns at its last width. The arrow points left to hide and right to show, and the tooltip says "Hide contexts" or "Show contexts".
 - Keyboard navigation: arrow keys, space to toggle, enter to select. Match platform tree conventions.
 - The key that operates the eye toggle from the keyboard (for example `H` on a focused context row). That it is keyboard-operable is a requirement, not a choice; see Decisions.
 - The exact order of mods under a context (name, or conflict count first).

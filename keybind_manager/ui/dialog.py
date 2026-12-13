@@ -11,13 +11,15 @@ import subprocess
 import sys
 from typing import Callable
 
-from PyQt6.QtCore import (QByteArray, QEvent, QModelIndex, QPoint, Qt, QThread, QTimer, QUrl,
+from PyQt6.QtCore import (QByteArray, QEvent, QModelIndex, QPoint, QSize, Qt, QThread, QTimer, QUrl,
                           pyqtSignal)
-from PyQt6.QtGui import QDesktopServices, QFont, QGuiApplication, QKeySequence, QShortcut
+from PyQt6.QtGui import (QDesktopServices, QFont, QGuiApplication, QIcon, QKeySequence,
+                         QShortcut)
 from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QFrame,
                              QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox,
                              QPlainTextEdit,
-                             QPushButton, QSizePolicy, QSplitter, QStackedWidget, QTreeView,
+                             QPushButton, QSizePolicy, QSplitter, QStackedWidget, QToolButton,
+                             QTreeView,
                              QVBoxLayout,
                              QWidget)
 
@@ -154,13 +156,6 @@ class KeybindDialog(QDialog):
 
         controls = QHBoxLayout()
         controls.setSpacing(theme.SP_M)
-        # Lives outside the sidebar so it stays reachable when the sidebar is hidden.
-        self.sidebar_toggle = QPushButton("Contexts")
-        self.sidebar_toggle.setCheckable(True)
-        self.sidebar_toggle.setToolTip("Show or hide the context sidebar (Ctrl+B)")
-        self.sidebar_toggle.clicked.connect(lambda: self.set_sidebar_collapsed(
-            self.sidebar_toggle.isChecked()))
-        controls.addWidget(self.sidebar_toggle)
         self.filter_box = QLineEdit()
         self.filter_box.setPlaceholderText(
             "Filter by key, modifier, mod or action… e.g. shift g (space = AND)")
@@ -191,6 +186,20 @@ class KeybindDialog(QDialog):
         lay = QHBoxLayout(body)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
+
+        # A slim arrow strip outside the splitter, so it stays reachable (and sits at
+        # the dialog edge) when the sidebar is hidden. Ctrl+B does the same.
+        self.sidebar_toggle = QToolButton()
+        self.sidebar_toggle.setObjectName("sidebarToggle")
+        self.sidebar_toggle.setFixedWidth(theme.SP_L)
+        self.sidebar_toggle.setSizePolicy(QSizePolicy.Policy.Fixed,
+                                          QSizePolicy.Policy.Expanding)
+        self.sidebar_toggle.setIconSize(QSize(14, 14))
+        self.sidebar_toggle.setAutoRaise(True)
+        self.sidebar_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.sidebar_toggle.clicked.connect(self._toggle_sidebar)
+        lay.addWidget(self.sidebar_toggle)
+        self._update_sidebar_toggle()
 
         self.model = BindModel(self)
         self.tree = QTreeView()
@@ -290,7 +299,21 @@ class KeybindDialog(QDialog):
         self.sidebar.setVisible(not collapsed)
         if not collapsed:
             self._set_sidebar_width(self._sidebar_width)
-        self.sidebar_toggle.setChecked(collapsed)
+        self._update_sidebar_toggle()
+
+    def _update_sidebar_toggle(self) -> None:
+        """Point the handle's arrow, tooltip and name at what a click does now."""
+        state = self.sidebar_collapsed
+        arrow = view.sidebar_toggle_arrow(state)
+        tip = view.sidebar_toggle_tip(state)
+        icon = QIcon()
+        for mode, tone in ((QIcon.Mode.Normal, "mute"), (QIcon.Mode.Active, "gold_hi")):
+            icon.addPixmap(make_icon(f"chevron_{arrow}", theme.color(tone), 16).pixmap(16, 16),
+                           mode)
+        self.sidebar_toggle.setIcon(icon)
+        self.sidebar_toggle.setToolTip(tip)
+        self.sidebar_toggle.setAccessibleName(tip)
+        self.sidebar_toggle.setProperty("arrow", arrow)
 
     def _toggle_sidebar(self) -> None:
         self.set_sidebar_collapsed(not self.sidebar_collapsed)
