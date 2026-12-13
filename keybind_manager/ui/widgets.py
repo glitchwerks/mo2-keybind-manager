@@ -3,15 +3,15 @@ from __future__ import annotations
 
 from PyQt6.QtCore import QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QPainter, QPen
-from PyQt6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QGridLayout, QHBoxLayout,
-                             QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
-                             QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
-                             QWidgetAction)
+from PyQt6.QtWidgets import (QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel,
+                             QLineEdit, QPushButton, QScrollArea, QSizePolicy,
+                             QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+                             QWidget)
 
 from .. import view
 from ..model import Severity
 from . import theme
-from .paint import paint_chord, paint_icon
+from .paint import paint_chord
 
 
 class DiamondDivider(QWidget):
@@ -310,151 +310,241 @@ def _esc(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-class FilterHeader(QHeaderView):
-    """Table header with a funnel on each filterable column; the funnel fills when active.
+class KeysPopup(QFrame):
+    """The Keys button's popup: a searchable tree of key groups over a row of modifier buttons.
 
-    Clicking the funnel emits ``filter_clicked(column)``; clicking elsewhere sorts as before.
+    Ticking a box or a button applies at once and the popup stays open. ``changed`` carries the
+    checked key labels, the checked modifier names ("shift", "ctrl", "alt", "none") and
+    the checked group names. The checks live in ``_keys``, ``_mods`` and ``_groups``, not
+    in the items, so a check survives a rebuilt tree and a key the scan no longer has
+    (listed under Other with count 0, still filtering). A checked group shows all its
+    keys checked; unchecking one of them turns the group off and keeps the others.
     """
 
-    filter_clicked = pyqtSignal(int)
-    ICON = 12
+    changed = pyqtSignal(frozenset, frozenset, frozenset)
 
-    def __init__(self, filterable, parent=None):
-        super().__init__(Qt.Orientation.Horizontal, parent)
-        self.filterable = set(filterable)
-        self.active: set[int] = set()
+    KEY_W, LIST_H = 340, 280
+    MIN_W, MIN_H, MARGIN = 100, 120, 24
 
-    def funnel_rect(self, col: int) -> QRect:
-        x = self.sectionViewportPosition(col) + self.sectionSize(col) - self.ICON - 8
-        return QRect(x, (self.height() - self.ICON) // 2, self.ICON, self.ICON)
+    def __init__(self, parent=None):
+        super().__init__(parent, Qt.WindowType.Popup)
+        self.setObjectName("keysPopup")
+        self._keys: set[str] = set()
+        self._mods: set[str] = set()
+        self._groups: set[str] = set()
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(theme.SP_M, theme.SP_M, theme.SP_M, theme.SP_M)
+        outer.setSpacing(theme.SP_M)
+        outer.addWidget(self._heading("Keys"))
+        self.key_search = QLineEdit()
+        self.key_search.setPlaceholderText("Search")
+        self.key_search.setClearButtonEnabled(True)
+        self.key_search.textChanged.connect(self._search_keys)
+        outer.addWidget(self.key_search)
+        self.key_tree = QTreeWidget()
+        self.key_tree.setObjectName("filterList")
+        self.key_tree.setHeaderHidden(True)
+        self.key_tree.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.key_tree.itemChanged.connect(self._tree_toggled)
+        self.key_tree.setFixedSize(self.KEY_W, self.LIST_H)
+        outer.addWidget(self.key_tree)
+        head = QHBoxLayout()
+        head.addWidget(self._heading("Modifiers"), 1)
+        self.clear_button = QPushButton("Clear")
+        self.clear_button.setObjectName("small")
+        self.clear_button.clicked.connect(self.clear)
+        head.addWidget(self.clear_button)
+        outer.addLayout(head)
+        row = QHBoxLayout()
+        row.setSpacing(theme.SP_S)
+        self.modifier_buttons: dict[str, QPushButton] = {}
+        for name in view.MODIFIER_CHOICES:
+            button = QPushButton(name)
+            button.setObjectName("modifierButton")
+            button.setCheckable(True)
+            # Ignored: the keys tree sets the popup width, so the row never widens it.
+            button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            button.toggled.connect(lambda on, n=name: self._modifier_toggled(n, on))
+            row.addWidget(button, 1)
+            self.modifier_buttons[name] = button
+        outer.addLayout(row)
+        self.set_counts([], [(m, 0) for m in view.MODIFIER_CHOICES])
 
-    def set_active(self, cols) -> None:
-        self.active = set(cols)
-        self.viewport().update()
-
-    def paintSection(self, p, rect, col):
-        p.save()
-        super().paintSection(p, rect, col)
-        p.restore()
-        if col in self.filterable:
-            on = col in self.active
-            r = QRectF(rect.right() - self.ICON - 7, rect.top() + (rect.height() - self.ICON) / 2,
-                       self.ICON, self.ICON)
-            paint_icon(p, r, "funnel_on" if on else "funnel",
-                       theme.color("gold" if on else "mute"))
-
-    def mousePressEvent(self, e):
-        col = self.logicalIndexAt(e.position().toPoint())
-        if col in self.filterable and self.funnel_rect(col).adjusted(-4, -6, 4, 6).contains(
-                e.position().toPoint()):
-            self.filter_clicked.emit(col)
-            return
-        super().mousePressEvent(e)
-
-    def mouseReleaseEvent(self, e):
-        col = self.logicalIndexAt(e.position().toPoint())
-        if col in self.filterable and self.funnel_rect(col).adjusted(-4, -6, 4, 6).contains(
-                e.position().toPoint()):
-            return                      # the press opened the filter; don't sort too
-        super().mouseReleaseEvent(e)
-
-
-class ColumnFilterMenu(QMenu):
-    """Excel-style list for one column: search box, Select all, a checkbox per value.
-
-    Changes apply as they are made; ``changed`` carries the column's new excluded set.
-    """
-
-    changed = pyqtSignal(frozenset)
-
-    def __init__(self, title: str, values: list[tuple[str, int]], excluded: frozenset,
-                 parent=None):
-        super().__init__(parent)
-        self.setObjectName("contextMenu")
-        self._excluded = frozenset(excluded)
-        self._listed = {v for v, _ in values}
-        box = QWidget()
-        box.setObjectName("filterBox")
-        lay = QVBoxLayout(box)
-        lay.setContentsMargins(theme.SP_M, theme.SP_S, theme.SP_M, theme.SP_S)
-        lay.setSpacing(theme.SP_S)
-        head = QLabel(f"Filter {title}")
+    @staticmethod
+    def _heading(title: str) -> QLabel:
+        head = QLabel(title)
         head.setObjectName("jumpHead")
-        lay.addWidget(head)
-        self.search = QLineEdit()
-        self.search.setPlaceholderText("Search values")
-        self.search.setClearButtonEnabled(True)
-        self.search.textChanged.connect(self._search)
-        lay.addWidget(self.search)
-        self.all_box = QCheckBox("Select all")
-        self.all_box.setObjectName("contextBox")
-        self.all_box.clicked.connect(self._select_all)
-        lay.addWidget(self.all_box)
-        self.list = QListWidget()
-        self.list.setObjectName("filterList")
-        for value, n in values:
-            item = QListWidgetItem(f"{value or '(blank)'}   {n}")
-            item.setData(Qt.ItemDataRole.UserRole, value)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Unchecked if value in excluded
-                               else Qt.CheckState.Checked)
-            self.list.addItem(item)
-        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.list.setTextElideMode(Qt.TextElideMode.ElideMiddle)
-        self.list.setMinimumWidth(min(440, max(260, self.list.sizeHintForColumn(0) + 36)))
-        row_h = self.list.sizeHintForRow(0) if values else 0
-        self.list.setFixedHeight(min(320, max(row_h, 26) * max(3, len(values)) + 2 * theme.SP_XS))
-        self.list.itemChanged.connect(lambda _: self._emit())
-        lay.addWidget(self.list)
-        clear = QPushButton("Clear filter")
-        clear.setObjectName("small")
-        clear.clicked.connect(self.clear)
-        lay.addWidget(clear, 0, Qt.AlignmentFlag.AlignRight)
-        action = QWidgetAction(self)
-        action.setDefaultWidget(box)
-        self.addAction(action)
-        self._sync_all()
+        return head
 
-    def items(self) -> list[QListWidgetItem]:
-        return [self.list.item(i) for i in range(self.list.count())]
+    def fit_to(self, available: QRect) -> None:
+        """Shrink the keys tree so the popup fits ``available``; it never grows past its base.
 
-    def _shown(self) -> list[QListWidgetItem]:
-        return [it for it in self.items() if not it.isHidden()]
+        The tree is 120-280 px tall and at least 100 px wide; a longer list scrolls.
+        """
+        self.ensurePolished()           # the dialog's stylesheet changes the chrome's size
+        hint = self.sizeHint()
+        cur_h = self.key_tree.height()
+        cur_w = self.key_tree.width()
+        room_h = available.height() - self.MARGIN - (hint.height() - cur_h)
+        room_w = available.width() - self.MARGIN - (hint.width() - cur_w)
+        scale = min(1.0, room_w / self.KEY_W)
+        self.key_tree.setFixedSize(
+            max(self.MIN_W, int(self.KEY_W * scale)), max(self.MIN_H, min(self.LIST_H, room_h)))
+        self.layout().invalidate()
+        self.layout().activate()
+        self.resize(self.sizeHint())
 
-    def _search(self, text: str) -> None:
-        words = text.casefold().split()
-        for it in self.items():
-            hay = (it.data(Qt.ItemDataRole.UserRole) or "").casefold()
-            it.setHidden(not all(w in hay for w in words))
-        self._sync_all()
+    # ---- state ---------------------------------------------------------------------
 
-    def _select_all(self, on: bool) -> None:
-        self._set_checks(self._shown(), on)
+    def checked_keys(self) -> frozenset[str]:
+        return frozenset(self._keys)
+
+    def checked_modifiers(self) -> frozenset[str]:
+        return frozenset(self._mods)
+
+    def checked_groups(self) -> frozenset[str]:
+        return frozenset(self._groups)
+
+    def set_checked(self, keys, modifiers, groups) -> None:
+        """Check exactly these keys, modifier names and groups; does not emit ``changed``."""
+        self._keys = set(keys)
+        self._mods = {m.casefold() for m in modifiers}
+        self._groups = set(groups)
+        self._show_checks()
 
     def clear(self) -> None:
-        """Drop the whole column filter, values other filters keep out of the list too."""
-        self._excluded = frozenset()
-        self.search.clear()
-        self._set_checks(self.items(), True)
-
-    def _set_checks(self, items, on: bool) -> None:
-        self.list.blockSignals(True)
-        for it in items:
-            it.setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
-        self.list.blockSignals(False)
+        """Uncheck everything and emit ``changed``."""
+        self.set_checked((), (), ())
         self._emit()
 
-    def _sync_all(self) -> None:
-        shown = self._shown()
-        self.all_box.setChecked(bool(shown) and all(
-            it.checkState() == Qt.CheckState.Checked for it in shown))
+    def set_counts(self, groups, modifiers) -> None:
+        """List groups as [(name, count, [(key label, count), ...])] and the modifiers.
 
-    def excluded(self) -> frozenset:
-        unchecked = {it.data(Qt.ItemDataRole.UserRole) for it in self.items()
-                     if it.checkState() != Qt.CheckState.Checked}
-        # Values another filter keeps out of the list stay excluded.
-        return frozenset((self._excluded - self._listed) | unchecked)
+        Checked keys the groups lack are added under Other at 0.
+        """
+        groups = [(g, n, list(kids)) for g, n, kids in groups]
+        listed = {k for _, _, kids in groups for k, _ in kids}
+        missing = [(k, 0) for k in sorted(self._keys - listed, key=str.casefold)]
+        if missing:
+            other = next((g for g in groups if g[0] == "Other"), None)
+            if other is None:
+                groups.append(("Other", 0, missing))
+            else:
+                other[2].extend(missing)
+        self._fill_tree(groups)
+        self._fill_modifiers(modifiers)
+
+    def _fill_tree(self, groups) -> None:
+        tree = self.key_tree
+        tree.blockSignals(True)
+        shape = [(g, [k for k, _ in kids]) for g, _, kids in groups]
+        have = [(self._role(tree.topLevelItem(i)),
+                 [self._role(tree.topLevelItem(i).child(j))
+                  for j in range(tree.topLevelItem(i).childCount())])
+                for i in range(tree.topLevelItemCount())]
+        if shape != have:                       # same shape keeps the scroll position
+            open_groups = {self._role(tree.topLevelItem(i))
+                           for i in range(tree.topLevelItemCount())
+                           if tree.topLevelItem(i).isExpanded()}
+            tree.clear()
+            for name, _, kids in groups:
+                top = self._item(name)
+                tree.addTopLevelItem(top)
+                top.setExpanded(name in open_groups)
+                for label, _n in kids:
+                    top.addChild(self._item(label))
+        for i, (name, n, kids) in enumerate(groups):
+            top = tree.topLevelItem(i)
+            top.setText(0, f"{name}   {n}")
+            for j, (label, count) in enumerate(kids):
+                top.child(j).setText(0, f"{label}   {count}")
+        tree.blockSignals(False)
+        self._show_checks()
+        self._search_keys(self.key_search.text())
+
+    @staticmethod
+    def _item(role: str) -> QTreeWidgetItem:
+        item = QTreeWidgetItem()
+        item.setData(0, Qt.ItemDataRole.UserRole, role)
+        item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+        return item
+
+    @staticmethod
+    def _role(item) -> str:
+        return item.data(0, Qt.ItemDataRole.UserRole)
+
+    def _fill_modifiers(self, entries) -> None:
+        for label, n in entries:
+            self.modifier_buttons[label].setText(f"{label}  {n}")
+
+    def _show_checks(self) -> None:
+        """Paint the check boxes from the three sets, without emitting."""
+        def state(on: bool) -> Qt.CheckState:
+            return Qt.CheckState.Checked if on else Qt.CheckState.Unchecked
+
+        tree = self.key_tree
+        tree.blockSignals(True)
+        for i in range(tree.topLevelItemCount()):
+            top = tree.topLevelItem(i)
+            group_on = self._role(top) in self._groups
+            kids = [top.child(j) for j in range(top.childCount())]
+            for kid in kids:
+                kid.setCheckState(0, state(group_on or self._role(kid) in self._keys))
+            some = any(k.checkState(0) == Qt.CheckState.Checked for k in kids)
+            top.setCheckState(0, state(True) if group_on else
+                              Qt.CheckState.PartiallyChecked if some else state(False))
+        tree.blockSignals(False)
+        for name, button in self.modifier_buttons.items():
+            button.blockSignals(True)
+            button.setChecked(name.casefold() in self._mods)
+            button.blockSignals(False)
+
+    def _search_keys(self, text: str) -> None:
+        """Show the keys with ``text`` in them and expand their groups; checks are untouched."""
+        needle = text.strip().casefold()
+        tree = self.key_tree
+        for i in range(tree.topLevelItemCount()):
+            top = tree.topLevelItem(i)
+            hits = 0
+            for j in range(top.childCount()):
+                kid = top.child(j)
+                hit = needle in self._role(kid).casefold()
+                kid.setHidden(not hit)
+                hits += hit
+            top.setHidden(bool(needle) and not hits)
+            if needle and hits:
+                top.setExpanded(True)
+
+    # ---- user input ----------------------------------------------------------------
+
+    def _tree_toggled(self, item: QTreeWidgetItem, _column: int) -> None:
+        role = self._role(item)
+        on = item.checkState(0) == Qt.CheckState.Checked
+        parent = item.parent()
+        if parent is None:                      # a whole group; its own keys fold into it
+            self._keys -= {self._role(item.child(j)) for j in range(item.childCount())}
+            (self._groups.add if on else self._groups.discard)(role)
+        elif on:
+            self._keys.add(role)
+        elif self._role(parent) in self._groups:
+            # One key out of a checked group: the group goes off, the others stay as keys.
+            self._groups.discard(self._role(parent))
+            self._keys |= {self._role(parent.child(j)) for j in range(parent.childCount())}
+            self._keys.discard(role)
+        else:
+            self._keys.discard(role)
+        self._show_checks()
+        self._emit()
+
+    def _modifier_toggled(self, label: str, on: bool) -> None:
+        name = label.casefold()
+        if on:
+            # None stands alone: it clears the others, and any other clears None.
+            self._mods = {name} if name == "none" else (self._mods - {"none"}) | {name}
+        else:
+            self._mods.discard(name)
+        self._show_checks()
+        self._emit()
 
     def _emit(self) -> None:
-        self._sync_all()
-        self.changed.emit(self.excluded())
+        self.changed.emit(self.checked_keys(), self.checked_modifiers(), self.checked_groups())

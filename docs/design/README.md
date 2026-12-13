@@ -6,5 +6,5 @@
   https://claude.ai/artifact/EcPLwRpcWcsgb1gsJHYdkE
 - [Context sidebar](context-sidebar.md): replaces the Contexts button and tab strip with a
   context/mod tree (issue #17).
-- [Key filtering](key-filtering.md): field and boolean queries in the filter box, bare-key Key
-  list and a Modifiers menu (issue #23).
+- [Key filtering](key-filtering.md): field and boolean queries in the filter box, a Keys popup
+  for bare keys and modifiers, and removal of the table header filters (issue #23).

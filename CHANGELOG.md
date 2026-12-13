@@ -14,6 +14,15 @@ All notable changes to this project are documented here. This project adheres to
 
 - **Resizable, collapsible sidebar:** drag the splitter between the sidebar and the table to resize it (140 to 400 px, default 190; double-click the handle to reset). A slim arrow handle on the left edge of the body (or Ctrl+B) hides and restores it at its last width; the arrow points the way a click moves the edge. Every sidebar row has a tooltip with its full name. Width and collapsed state last for the session only.
 
+- **Filter query language:** the filter box takes `key:`, `modifier:`, `mod:` and `action:` terms, quoted phrases, `OR`, `NOT` and parentheses; plain words still match anywhere and space still means AND. A mistake outlines the box in red with the reason in its tooltip, and the table keeps the last valid filter.
+- **Keys popup:** a Keys button next to the device switch opens a checkbox list of bare keys (`D`, `F5`, `Mouse 4`, each with a bind count) with a search box, a row of Shift, Ctrl, Alt and None toggle buttons with counts, and a Clear button. It stays open while you tick, and the table follows at once. Any checked key passes; checked modifiers must all be held, and None stands alone. The counts follow the filter box, device, Conflicts only and the sidebar. The button reads `Keys: D, F5 + Shift` while something is checked, and the choice is kept between sessions.
+- **Key groups, label cap and popup size cap:** the Keys list is a tree of key groups (Letters, Numbers, Symbols, Function, Navigation, Editing, Numpad, Modifier keys, Media & system, Mouse, Gamepad, Other), each with a tri-state box and a rolled-up count; checking a group filters to the whole group, including keys not in the current scan, and it is kept between sessions as `key_groups`. Unchecking one key of a checked group turns the group off and keeps the others. Searching expands the groups with matches. The Keys button names at most three groups and keys, then `+N more`, has a fixed width so it never squeezes the filter box, and its tooltip lists everything. The popup's lists shrink to fit the screen (120 to 280 px tall) and scroll instead of growing.
+- **Modifier buttons:** the Keys popup shows its modifiers as a row of four toggle buttons (Shift, Ctrl, Alt, None, each with a count) under a full-width Keys list, replacing the Modifiers list and its search box. A checked button is filled gold; None still stands alone, and the popup is no wider than before.
+
+### Removed
+
+- **Column filters:** the funnels on the table header and their value lists are gone, since long lists were hard to use. Filter by mod or action with `mod:` and `action:` in the filter box, by context in the sidebar, and by key in the Keys popup. Clicking a column header still sorts.
+
 ### Changed
 
 - **Dialog polish:** one 4px spacing scale, a shared left edge, equal-height toolbar controls, a readable type scale (nothing under 12px), text contrast of at least 4.5:1, consistent hover, pressed, focus (gold ring), selected and disabled states, and a clearer selected row. No behavior change.

@@ -10,12 +10,14 @@ import dataclasses
 from collections import Counter
 from dataclasses import dataclass, field
 
-from . import conflicts
+from . import conflicts, query
 from .keycodes import label
 from .model import GAMEPLAY, GLOBAL, BindStatus, Finding, Keybind, ScanResult, Severity
 
 DEVICES = ("All", "Keyboard", "Mouse", "Gamepad")
 GROUPINGS = ("Key", "Mod", "None")
+MODIFIER_CHOICES = ("Shift", "Ctrl", "Alt", "None")
+KEYS_LABEL_MAX_KEYS = 3         # groups and keys named on the Keys button, then "+N more"
 COLUMNS = ("", "Key", "Mod", "Action", "Context", "Source", "Set in", "")
 SORTABLE = {1: "key", 2: "mod", 3: "action", 4: "context", 5: "source", 6: "set_in"}
 
@@ -312,6 +314,41 @@ def key_parts(b: Keybind) -> tuple[list[str], str]:
     return [], "—"
 
 
+def _spans(*pairs: tuple[int, int]) -> list[int]:
+    return [c for lo, hi in pairs for c in range(lo, hi + 1)]
+
+
+# Key group of each code (DIK scan codes, then mouse and gamepad), by code, never by label:
+# printable labels depend on the keyboard layout and a gamepad A shares the letter's label.
+_GROUP_CODES = {
+    "Letters": _spans((0x10, 0x19), (0x1E, 0x26), (0x2C, 0x32)),
+    "Numbers": _spans((0x02, 0x0B)),
+    "Symbols": _spans((0x0C, 0x0D), (0x1A, 0x1B), (0x27, 0x29), (0x2B, 0x2B), (0x33, 0x35),
+                      (0x56, 0x56), (0x7D, 0x7D), (0x91, 0x93)),
+    "Function": _spans((0x3B, 0x44), (0x57, 0x58), (0x64, 0x66)),
+    "Navigation": _spans((0xC7, 0xC9), (0xCB, 0xCB), (0xCD, 0xCD), (0xCF, 0xD3)),
+    "Editing": [0x01, 0x0E, 0x0F, 0x1C, 0x39, 0x3A],
+    "Numpad": _spans((0x37, 0x37), (0x45, 0x45), (0x47, 0x53), (0x8D, 0x8D), (0x9C, 0x9C),
+                     (0xB3, 0xB3), (0xB5, 0xB5)),
+    "Modifier keys": [0x1D, 0x2A, 0x36, 0x38, 0x9D, 0xB8, 0xDB, 0xDC],
+    "Media & system": _spans((0x46, 0x46), (0x90, 0x90), (0x95, 0x95), (0x99, 0x99),
+                             (0xA0, 0xA2), (0xA4, 0xA4), (0xAE, 0xAE), (0xB0, 0xB0),
+                             (0xB2, 0xB2), (0xB7, 0xB7), (0xC5, 0xC5), (0xDD, 0xDF),
+                             (0xE3, 0xE3), (0xE5, 0xED)),
+    "Mouse": _spans((256, 265)),
+    "Gamepad": _spans((266, 281)),
+}
+KEY_GROUPS = (*_GROUP_CODES, "Other")
+_CODE_GROUP = {code: g for g, codes in _GROUP_CODES.items() for code in codes}
+
+
+def key_group(b: Keybind) -> str:
+    """The Keys popup group of a bind's key; an unpaired modifier is a Modifier key."""
+    if b.chord is not None:
+        return _CODE_GROUP.get(b.chord.code, "Other")
+    return "Modifier keys" if b.unpaired_modifier is not None else "Other"
+
+
 def key_text(b: Keybind) -> str:
     mods, key = key_parts(b)
     return " + ".join(mods + [key])
@@ -382,12 +419,22 @@ def modifier_tip(b: Keybind, result: ScanResult) -> str:
     return "Also the modifier in:\n" + "\n".join(user_line(o) for o in users)
 
 
+def modifier_names(b: Keybind) -> frozenset[str]:
+    """The bind's modifiers as "shift", "ctrl", "alt"; left and right fold together."""
+    return frozenset(query.modifier_name(m) for m in key_parts(b)[0])
+
+
+def query_fields(b: Keybind) -> query.Fields:
+    mods, key = key_parts(b)
+    return query.Fields(key, tuple(mods), b.mod, b.action, search_text(b))
+
+
 def search_text(b: Keybind) -> str:
     return " ".join((key_text(b), b.mod, b.action)).casefold()
 
 
 def cell_text(b: Keybind, column: str) -> str:
-    """A column's text for a bind, as the table shows it; header filters match on it."""
+    """A column's text for a bind, as the table shows it."""
     if column == "key":
         return key_text(b)
     if column == "mod":
@@ -401,33 +448,129 @@ def cell_text(b: Keybind, column: str) -> str:
     return set_in_text(b)
 
 
-def column_values(binds, column: str) -> list[tuple[str, int]]:
-    """Distinct cell texts in a column with their row counts, for a header filter's list."""
-    counts: dict[str, int] = {}
-    for b in binds:
-        t = cell_text(b, column)
-        counts[t] = counts.get(t, 0) + 1
-    return sorted(counts.items(), key=lambda kv: kv[0].casefold())
-
-
 @dataclass(frozen=True)
 class Filter:
     text: str = ""
     device: str = "All"
     conflicts_only: bool = False
-    # Header filters: column name (as in SORTABLE) -> cell texts unchecked in its list.
-    # Hidden rather than shown values, so a rescan's new values stay visible.
-    excluded: dict[str, frozenset[str]] = field(default_factory=dict)
+    # Keys popup: modifiers are all required ("none" alone means no modifier); keys are
+    # bare key labels as key_parts returns them, any one of which passes.
+    modifiers: frozenset[str] = frozenset()
+    keys: frozenset[str] = frozenset()
+    # Key group names (KEY_GROUPS); a bind in any checked group passes, ORed with ``keys``.
+    key_groups: frozenset[str] = frozenset()
+    # ``text`` parsed once here, not per bind; a bad one is in ``error`` and accepts all.
+    parsed: query.Query = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "parsed", query.parse(self.text))
+
+    @property
+    def error(self) -> query.ParseError | None:
+        return self.parsed.error
 
     def accepts(self, b: Keybind, result: ScanResult) -> bool:
         if self.device != "All" and device(b) != self.device:
             return False
-        if any(cell_text(b, c) in vals for c, vals in self.excluded.items()):
+        if (self.keys or self.key_groups) and key_parts(b)[1] not in self.keys \
+                and key_group(b) not in self.key_groups:
             return False
         if self.conflicts_only and row_severity(b, result) not in WARNINGS:
             return False
-        hay = search_text(b)
-        return all(t in hay for t in self.text.casefold().split())
+        if self.modifiers:
+            want = {m.casefold() for m in self.modifiers}
+            have = modifier_names(b)
+            if not (not have if query.NONE in want else want <= have):
+                return False
+        return not self.parsed.active or self.parsed.matches(query_fields(b))
+
+
+def key_counts(binds, flt: Filter, result: ScanResult) -> list[tuple[str, int]]:
+    """Bare key labels with bind counts for the Keys list, by label.
+
+    Counts what ``flt`` passes with its own keys left out, so checking D does not
+    zero the other keys. Checked keys nothing matches are listed with 0.
+    """
+    others = dataclasses.replace(flt, keys=frozenset(), key_groups=frozenset())
+    counts = Counter(key_parts(b)[1] for b in binds if others.accepts(b, result))
+    for k in flt.keys:
+        counts.setdefault(k, 0)
+    return sorted(counts.items(), key=lambda kv: kv[0].casefold())
+
+
+def group_counts(binds, flt: Filter, result: ScanResult) -> list[tuple[str, int]]:
+    """Key groups with bind counts, in KEY_GROUPS order; empty groups are left out.
+
+    Counts like ``key_counts`` (the keys and groups selection is ignored); a checked
+    group nothing matches is listed with 0.
+    """
+    others = dataclasses.replace(flt, keys=frozenset(), key_groups=frozenset())
+    counts = Counter(key_group(b) for b in binds if others.accepts(b, result))
+    return [(g, counts[g]) for g in KEY_GROUPS if counts[g] or g in flt.key_groups]
+
+
+def grouped_key_counts(binds, flt: Filter, result: ScanResult
+                       ) -> list[tuple[str, int, list[tuple[str, int]]]]:
+    """``group_counts`` with each group's key labels and counts, for the Keys tree.
+
+    Keys are counted per (group, label), since one label can sit in two groups (the
+    keyboard A and the gamepad A). Checked keys that no group lists, such as ones
+    gone from the scan, are put under Other with 0.
+    """
+    others = dataclasses.replace(flt, keys=frozenset(), key_groups=frozenset())
+    counts = Counter((key_group(b), key_parts(b)[1])
+                     for b in binds if others.accepts(b, result))
+    tree = [(g, n, {k: c for (kg, k), c in counts.items() if kg == g})
+            for g, n in group_counts(binds, flt, result)]
+    listed = {k for _, _, kids in tree for k in kids}
+    stale = {k: 0 for k in flt.keys - listed}
+    if stale:
+        if tree and tree[-1][0] == "Other":
+            tree[-1][2].update(stale)
+        else:
+            tree.append(("Other", 0, stale))
+    return [(g, n, sorted(kids.items(), key=lambda kv: kv[0].casefold()))
+            for g, n, kids in tree]
+
+
+def keys_button_text(keys, modifiers, groups=frozenset()) -> str:
+    """The Keys button label: at most KEYS_LABEL_MAX_KEYS groups and keys, then modifiers."""
+    picked = _picked(keys, groups)
+    shown = ", ".join(picked[:KEYS_LABEL_MAX_KEYS])
+    if len(picked) > KEYS_LABEL_MAX_KEYS:
+        shown += f" +{len(picked) - KEYS_LABEL_MAX_KEYS} more"
+    mods = ", ".join(_picked_modifiers(modifiers))
+    text = shown + (" + " if shown and mods else "") + mods
+    return f"Keys: {text}" if text else "Keys"
+
+
+def keys_button_tip(keys, modifiers, groups=frozenset()) -> str:
+    """The whole selection, one line for groups and keys and one for modifiers."""
+    lines = []
+    if keys or groups:
+        lines.append("Keys: " + ", ".join(_picked(keys, groups)))
+    if modifiers:
+        lines.append("Modifiers: " + ", ".join(_picked_modifiers(modifiers)))
+    return "\n".join(lines)
+
+
+def _picked(keys, groups) -> list[str]:
+    """Checked groups in table order, then keys without regard to case."""
+    return ([g for g in KEY_GROUPS if g in groups] + sorted(keys, key=str.casefold))
+
+
+def _picked_modifiers(modifiers) -> list[str]:
+    return [m for m in MODIFIER_CHOICES if m.casefold() in modifiers]
+
+
+def modifier_counts(binds, flt: Filter, result: ScanResult) -> list[tuple[str, int]]:
+    """Each of MODIFIER_CHOICES with its bind count, ignoring ``flt``'s own modifiers."""
+    others = dataclasses.replace(flt, modifiers=frozenset())
+    counts: Counter[str] = Counter()
+    for b in binds:
+        if others.accepts(b, result):
+            counts.update(modifier_names(b) or {query.NONE})
+    return [(m, counts[m.casefold()]) for m in MODIFIER_CHOICES]
 
 
 def sort_key(b: Keybind, column: str):

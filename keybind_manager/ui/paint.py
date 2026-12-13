@@ -90,14 +90,6 @@ def paint_icon(p: QPainter, rect: QRectF, name: str, color: QColor) -> None:
         line((15, 6), (9, 12), (15, 18))
     elif name == "chevron_right":
         line((9, 6), (15, 12), (9, 18))
-    elif name in ("funnel", "funnel_on"):
-        path = QPainterPath(QPointF(3, 4))
-        for pt in ((21, 4), (14, 12.5), (14, 20), (10, 18), (10, 12.5)):
-            path.lineTo(QPointF(*pt))
-        path.closeSubpath()
-        if name == "funnel_on":
-            p.setBrush(color)
-        p.drawPath(path)
     p.restore()
 
 
