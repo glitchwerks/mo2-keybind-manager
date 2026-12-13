@@ -10,12 +10,13 @@ import dataclasses
 from collections import Counter
 from dataclasses import dataclass, field
 
-from . import conflicts
+from . import conflicts, query
 from .keycodes import label
 from .model import GAMEPLAY, GLOBAL, BindStatus, Finding, Keybind, ScanResult, Severity
 
 DEVICES = ("All", "Keyboard", "Mouse", "Gamepad")
 GROUPINGS = ("Key", "Mod", "None")
+MODIFIER_CHOICES = ("Shift", "Ctrl", "Alt", "None")
 COLUMNS = ("", "Key", "Mod", "Action", "Context", "Source", "Set in", "")
 SORTABLE = {1: "key", 2: "mod", 3: "action", 4: "context", 5: "source", 6: "set_in"}
 
@@ -382,6 +383,16 @@ def modifier_tip(b: Keybind, result: ScanResult) -> str:
     return "Also the modifier in:\n" + "\n".join(user_line(o) for o in users)
 
 
+def modifier_names(b: Keybind) -> frozenset[str]:
+    """The bind's modifiers as "shift", "ctrl", "alt"; left and right fold together."""
+    return frozenset(query.modifier_name(m) for m in key_parts(b)[0])
+
+
+def query_fields(b: Keybind) -> query.Fields:
+    mods, key = key_parts(b)
+    return query.Fields(key, tuple(mods), b.mod, b.action, search_text(b))
+
+
 def search_text(b: Keybind) -> str:
     return " ".join((key_text(b), b.mod, b.action)).casefold()
 
@@ -402,10 +413,13 @@ def cell_text(b: Keybind, column: str) -> str:
 
 
 def column_values(binds, column: str) -> list[tuple[str, int]]:
-    """Distinct cell texts in a column with their row counts, for a header filter's list."""
+    """Distinct cell texts in a column with their row counts, for a header filter's list.
+
+    The Key column lists bare keys ("D", not "Shift + D").
+    """
     counts: dict[str, int] = {}
     for b in binds:
-        t = cell_text(b, column)
+        t = key_parts(b)[1] if column == "key" else cell_text(b, column)
         counts[t] = counts.get(t, 0) + 1
     return sorted(counts.items(), key=lambda kv: kv[0].casefold())
 
@@ -417,17 +431,34 @@ class Filter:
     conflicts_only: bool = False
     # Header filters: column name (as in SORTABLE) -> cell texts unchecked in its list.
     # Hidden rather than shown values, so a rescan's new values stay visible.
+    # For the key column the values are bare key labels, as in column_values.
     excluded: dict[str, frozenset[str]] = field(default_factory=dict)
+    # Modifiers menu: all of these are required; "none" alone means no modifier.
+    modifiers: frozenset[str] = frozenset()
+    # ``text`` parsed once here, not per bind; a bad one is in ``error`` and accepts all.
+    parsed: query.Query = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "parsed", query.parse(self.text))
+
+    @property
+    def error(self) -> query.ParseError | None:
+        return self.parsed.error
 
     def accepts(self, b: Keybind, result: ScanResult) -> bool:
         if self.device != "All" and device(b) != self.device:
             return False
-        if any(cell_text(b, c) in vals for c, vals in self.excluded.items()):
-            return False
+        for c, vals in self.excluded.items():
+            if (key_parts(b)[1] if c == "key" else cell_text(b, c)) in vals:
+                return False
         if self.conflicts_only and row_severity(b, result) not in WARNINGS:
             return False
-        hay = search_text(b)
-        return all(t in hay for t in self.text.casefold().split())
+        if self.modifiers:
+            want = {m.casefold() for m in self.modifiers}
+            have = modifier_names(b)
+            if not (not have if query.NONE in want else want <= have):
+                return False
+        return not self.parsed.active or self.parsed.matches(query_fields(b))
 
 
 def sort_key(b: Keybind, column: str):
