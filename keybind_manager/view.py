@@ -119,7 +119,8 @@ def click(selection: Selection, anchor: Key | None, clicked: Key, tree, *,
     if any(r.hidden and r.context == ctx for r in tree):
         return selection, anchor
     if shift and anchor is not None:
-        rows = _visible_order(tree, set(collapsed))
+        collapsed = set(collapsed)
+        rows = _visible_order(tree, collapsed)
         keys = [r.key for r in rows]
         if anchor in keys and clicked in keys:
             lo, hi = sorted((keys.index(anchor), keys.index(clicked)))
@@ -127,7 +128,7 @@ def click(selection: Selection, anchor: Key | None, clicked: Key, tree, *,
             for r in rows[lo:hi + 1]:
                 if r.kind == "mod":
                     picked.add((r.context, r.mod))
-                else:
+                elif r.context not in collapsed:     # a collapsed group's mods are skipped
                     picked.update((r.context, m) for m in _mods_of(tree, r.context))
             return Selection(frozenset(), frozenset(picked)), anchor
     if ctrl:
@@ -196,7 +197,12 @@ def in_selection(b: Keybind, selection: Selection, hidden) -> bool:
         return True
     if b.context in selection.wholes or (b.context, b.mod) in selection.mods:
         return True
-    if b.context != GLOBAL or GLOBAL in set(hidden):
+    return b.context == GLOBAL and adds_global(selection, hidden)
+
+
+def adds_global(selection: Selection, hidden) -> bool:
+    """Whether Global binds join the table beyond what the selection itself picks."""
+    if GLOBAL in set(hidden):
         return False
     return (any(c != GLOBAL for c in selection.wholes)
             or any(c != GLOBAL for c, _ in selection.mods))
@@ -205,8 +211,11 @@ def in_selection(b: Keybind, selection: Selection, hidden) -> bool:
 SUMMARY_ITEMS = 3
 
 
-def selection_summary(selection: Selection, shown: int, tree) -> str:
-    """"Showing 7 · Gameplay (all mods) · Menu Mode: Alpha, Zed" for the footer."""
+def selection_summary(selection: Selection, shown: int, tree, global_added: bool = False) -> str:
+    """"Showing 7 · Gameplay (all mods) · Menu Mode: Alpha, Zed" for the footer.
+
+    global_added appends "+ Global", never folded into "+N more".
+    """
     if not selection.wholes and not selection.mods:
         return f"Showing {_plural(shown, 'bind')}"
     items = []
@@ -224,6 +233,8 @@ def selection_summary(selection: Selection, shown: int, tree) -> str:
                 items.append(f"{r.context}: {', '.join(names)}")
     if len(items) > SUMMARY_ITEMS:
         items = items[:SUMMARY_ITEMS] + [f"+{len(items) - SUMMARY_ITEMS} more"]
+    if global_added:
+        items.append("+ Global")
     return " · ".join([f"Showing {shown}"] + items)
 
 

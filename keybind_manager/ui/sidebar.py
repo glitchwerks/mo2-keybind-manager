@@ -186,6 +186,7 @@ class ContextSidebar(QTreeView):
         for r in rows:
             item = QStandardItem()
             item.setData(r, ROW_ROLE)
+            item.setText(r.mod if r.kind == "mod" else r.context)   # accessible name; the delegate paints its own
             item.setFlags(Qt.ItemFlag.ItemIsEnabled)
             if r.kind == "context":
                 item.setToolTip(f"{r.context}: click the eye to "
@@ -257,14 +258,15 @@ class ContextSidebar(QTreeView):
         self.mousePressEvent(e)           # a fast second click on the eye must still count
 
     def keyPressEvent(self, e) -> None:
-        """Arrows move; Enter or Space selects; H toggles the eye of the row's context."""
+        """Arrows move; Enter selects, Space toggles; H toggles the eye of the row's context."""
         row = self.currentIndex().data(ROW_ROLE) if self.currentIndex().isValid() else None
         if row is not None and e.key() == Qt.Key.Key_H and row.kind != "all":
             self.hide_requested.emit(row.context)
         elif row is not None and e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter,
                                              Qt.Key.Key_Space):
             mods = e.modifiers()
-            self.select(row.key, ctrl=bool(mods & Qt.KeyboardModifier.ControlModifier),
+            space = e.key() == Qt.Key.Key_Space      # Space toggles, Enter replaces
+            self.select(row.key, ctrl=space or bool(mods & Qt.KeyboardModifier.ControlModifier),
                         shift=bool(mods & Qt.KeyboardModifier.ShiftModifier))
         else:
             super().keyPressEvent(e)

@@ -427,7 +427,10 @@ class KeybindDialog(QDialog):
     def _set_selection_text(self, shown: int) -> None:
         """Footer line: what the sidebar selection shows, and how many contexts are hidden."""
         n_hidden = sum(r.hidden for r in self.sidebar.rows if r.kind == "context")
-        parts = [view.selection_summary(self.sidebar.selection, shown, self.sidebar.rows),
+        has_global = any(r.kind == "context" and r.context == view.GLOBAL and r.binds
+                         for r in self.sidebar.rows)
+        added = has_global and view.adds_global(self.sidebar.selection, self._hidden)
+        parts = [view.selection_summary(self.sidebar.selection, shown, self.sidebar.rows, added),
                  view.hidden_text(n_hidden)]
         self.selection_text.setText(" · ".join(p for p in parts if p))
 
