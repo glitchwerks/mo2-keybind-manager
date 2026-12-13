@@ -231,16 +231,14 @@ class TestShiftClick(unittest.TestCase):
     def test_collapsed_groups_are_skipped_in_the_range(self):
         got, _ = view.click(sel(mods={(GLOBAL, "ENB")}), (GLOBAL, "ENB"), (CREATIONS, "Beta"),
                             self.tree, shift=True, collapsed={GAMEPLAY})
-        want = {(GLOBAL, "ENB"), (GLOBAL, "ReShade"), (CREATIONS, "Beta")} | {
-            (GAMEPLAY, m) for m in ("ModA", "ModB", "ModC")}
+        want = {(GLOBAL, "ENB"), (GLOBAL, "ReShade"), (CREATIONS, "Beta")}
         self.assertEqual(got.mods, want)
         self.assertEqual(got.wholes, frozenset())
 
     def test_range_between_context_rows_with_the_first_collapsed(self):
         got, _ = view.click(sel(), (GLOBAL, None), (GAMEPLAY, None), self.tree, shift=True,
                             collapsed={GLOBAL})
-        self.assertEqual(got.mods, {(GLOBAL, "ENB"), (GLOBAL, "ReShade"),
-                                    (GAMEPLAY, "ModA"), (GAMEPLAY, "ModB"), (GAMEPLAY, "ModC")})
+        self.assertEqual(got.mods, {(GAMEPLAY, "ModA"), (GAMEPLAY, "ModB"), (GAMEPLAY, "ModC")})
 
     def test_without_an_anchor_shift_acts_as_a_plain_click(self):
         got, _ = view.click(sel(wholes={MENU}), None, (GAMEPLAY, "ModB"), self.tree, shift=True)

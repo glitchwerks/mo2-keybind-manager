@@ -1,4 +1,5 @@
 """The dialog offscreen over the golden fixture; skipped without PyQt6."""
+import dataclasses
 import os
 import time
 import unittest
@@ -19,7 +20,7 @@ except ImportError:          # no PyQt6, or no Qt platform libraries
         raise
     QApplication = None
 
-from keybind_manager import view
+from keybind_manager import conflicts, view
 from keybind_manager.scanner import scan
 from keybind_manager.vfs import DirVfs
 
@@ -248,6 +249,86 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(d.sidebar.selection.wholes, {"Gameplay"})
         QTest.keyClick(d.sidebar, Qt.Key.Key_Left)                       # collapse
         self.assertEqual(d.sidebar.folded, {"Gameplay"})
+
+    def gameplay_mods(self, dialog):
+        return [r.key for r in dialog.sidebar.rows if r.kind == "mod" and r.context == "Gameplay"]
+
+    def focus_row(self, dialog, key):
+        dialog.sidebar.setFocus()
+        dialog.sidebar.setCurrentIndex(self.index_of(dialog, key))
+
+    def test_space_toggles_the_focused_row_like_ctrl_click(self):
+        d = self.shown(self.open())
+        a, b = self.gameplay_mods(d)[:2]
+        self.click_row(d, a)
+        self.click_row(d, b, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(d.sidebar.selection.mods, {a, b})
+        self.focus_row(d, a)
+        QTest.keyClick(d.sidebar, Qt.Key.Key_Space)
+        self.assertEqual(d.sidebar.selection.mods, {b})
+        QTest.keyClick(d.sidebar, Qt.Key.Key_Space)
+        self.assertEqual(d.sidebar.selection.mods, {a, b})
+
+    def test_shift_space_extends_as_a_shift_range(self):
+        d = self.shown(self.open())
+        mods = self.gameplay_mods(d)
+        self.click_row(d, mods[0])
+        self.focus_row(d, mods[2])
+        QTest.keyClick(d.sidebar, Qt.Key.Key_Space, Qt.KeyboardModifier.ShiftModifier)
+        self.assertEqual(d.sidebar.selection.mods, set(mods[:3]))
+
+    def test_enter_replaces_the_selection_with_the_focused_row(self):
+        d = self.shown(self.open())
+        a, b = self.gameplay_mods(d)[:2]
+        self.click_row(d, a)
+        self.click_row(d, b, Qt.KeyboardModifier.ControlModifier)
+        self.focus_row(d, a)
+        QTest.keyClick(d.sidebar, Qt.Key.Key_Return)
+        self.assertEqual(d.sidebar.selection, view.Selection(frozenset(), frozenset({a})))
+
+    def with_global_bind(self, dialog):
+        """Rescan result with one Global bind added, as ENB or ReShade would give."""
+        full = dialog._full
+        src = next(b for b in full.binds if b.context == "Gameplay")
+        extra = dataclasses.replace(src, id=max(b.id for b in full.binds) + 1,
+                                    context="Global", mod="ENB")
+        binds = [*full.binds, extra]
+        findings = conflicts.find(binds)
+        dialog._scanned(dataclasses.replace(full, binds=binds, findings=findings,
+                                            by_bind=conflicts.by_bind(findings)))
+
+    def test_footer_labels_the_global_binds_added_to_a_context(self):
+        d = self.shown(self.open())
+        self.with_global_bind(d)
+        self.click_row(d, self.GAMEPLAY)
+        self.assertIn("+ Global", d.selection_text.text())
+        self.click_row(d, view.ALL_KEY)
+        self.assertNotIn("+ Global", d.selection_text.text())
+
+    def test_footer_has_no_global_label_for_the_global_row_alone(self):
+        d = self.shown(self.open())
+        self.with_global_bind(d)
+        self.click_row(d, ("Global", None))
+        self.assertNotIn("+ Global", d.selection_text.text())
+
+    def test_footer_has_no_global_label_while_global_is_hidden(self):
+        d = self.shown(self.open())
+        self.with_global_bind(d)
+        d.set_hidden({"Global"})
+        self.click_row(d, self.GAMEPLAY)
+        self.assertNotIn("+ Global", d.selection_text.text())
+
+    def test_every_sidebar_row_has_an_accessible_name(self):
+        d = self.shown(self.open())
+        self.with_global_bind(d)
+        indexes = list(d.sidebar._indexes())
+        self.assertGreater(len(indexes), 4)
+        for i in indexes:
+            r = i.data(ROW_ROLE)
+            want = r.mod if r.kind == "mod" else r.context
+            name = i.data(Qt.ItemDataRole.AccessibleTextRole) or i.data(Qt.ItemDataRole.DisplayRole)
+            self.assertTrue(name, r.key)
+            self.assertIn(want, str(name), r.key)
 
     def test_selection_survives_a_rescan(self):
         d = self.open()
