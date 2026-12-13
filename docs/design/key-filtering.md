@@ -15,7 +15,8 @@ These are decided by the user. The builder does not revisit them.
 
 ### Text-box fields
 
-- `key:d` matches the bare key exactly, case-insensitive, with any modifiers. It also takes `f5` and `mouse4`. The comparison is against the key label from `view.key_parts` (the second item), not the whole `key_text`.
+- `key:d` matches the bare key exactly, with any modifiers. It also takes `f5` and `mouse4`. The comparison is against the key label from `view.key_parts` (the second item), not the whole `key_text`.
+- Both sides are normalized by casefolding and removing all whitespace before the exact comparison. `keycodes.label(259)` is `Mouse 4`, so `key:mouse4`, `key:"mouse 4"` and `key:Mouse4` all match it. `key:d` still matches only `D`, never `Dpad` or `Down`.
 - `modifier:shift` matches binds whose chord includes Shift; other modifiers are allowed. `modifier:none` matches binds with no modifier. Other values: `ctrl`, `alt`.
 - `mod:` and `action:` are substring matches on those columns (`b.mod`, `b.action`), case-insensitive. `mod:` is the mod name, which is why modifier keys use `modifier:`.
 - Plain words keep today's behavior: each word is a substring of `search_text` (key, mod and action).
@@ -72,7 +73,7 @@ Parsing runs on the debounced text change (`_filter_timer`, started from `filter
 
 ### Evaluation
 
-- `key:` compares the casefolded bare key label to the value.
+- `key:` compares the bare key label (`key_parts(b)[1]`) to the value for equality after normalizing both sides: casefold, then remove all whitespace. The label is not stored normalized; the header list still shows it as-is (`Mouse 4`).
 - `modifier:` tests the modifier labels from `key_parts(b)[0]`; `none` means that list is empty.
 - `mod:` and `action:` test substring on `b.mod` and `b.action`.
 - A plain word tests substring on `search_text(b)`.
@@ -106,6 +107,7 @@ In `tests/test_view.py` (or `tests/test_query.py` if the parser is its own modul
 
 - Parser: precedence of NOT, AND and OR; parentheses; `NOT` and `-`; implicit AND; capitals-only operators (lowercase `or` is a word); quoted values; bad syntax messages and positions (unbalanced parenthesis, trailing `OR`, unknown field).
 - `Filter` with `key:`, `modifier:`, `mod:` and `action:`, including `modifier:none`, repeated `modifier:` as all-of, and `key:d` not matching an action containing "d".
+- `key:` normalization: `key:mouse4`, `key:"mouse 4"` and `key:Mouse4` each match a bind on `Mouse 4`; `key:d` matches `D` but not `Dpad` or `Down`.
 - Bare-key list values and counts from `column_values`, and the excluded set on bare keys.
 - Modifiers menu: all-of, and None standing alone.
 - Menus ANDed with the text box.
