@@ -833,6 +833,215 @@ class TestDialog(unittest.TestCase):
 
 
 @unittest.skipIf(QApplication is None, "PyQt6 not available")
+class TestKeyFilterDialog(unittest.TestCase):
+    """The filter-box query syntax, the Modifiers menu and the bare-key Key list (#23)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    open = TestDialog.open
+    rows = TestDialog.rows
+
+    def binds(self, dialog):
+        """Actions of the bind rows shown, top to bottom."""
+        action = {b.id: b.action for b in dialog.result.binds}
+        out = []
+
+        def walk(parent):
+            for r in range(dialog.model.rowCount(parent)):
+                idx = dialog.model.index(r, 0, parent)
+                if idx.data(KIND_ROLE) == "bind":
+                    out.append(action[idx.data(ID_ROLE)])
+                walk(idx)
+
+        walk(QModelIndex())
+        return out
+
+    def filtered(self, dialog, text):
+        dialog.filter_box.setText(text)
+        dialog._refresh()
+        return self.binds(dialog)
+
+    def with_shift_ctrl_bind(self, dialog):
+        """Rescan result where the Shift+G bind also needs Ctrl."""
+        full = dialog._full
+        src = next(b for b in full.binds if b.action == "Toggle UI")
+        both = dataclasses.replace(
+            src, chord=dataclasses.replace(src.chord, modifiers=frozenset({42, 29})))
+        binds = [both if b.id == src.id else b for b in full.binds]
+        findings = conflicts.find(binds)
+        dialog._scanned(dataclasses.replace(full, binds=binds, findings=findings,
+                                            by_bind=conflicts.by_bind(findings)))
+
+    def checked(self, dialog, name):
+        action = next(a for a in dialog.modifiers_button.menu().actions() if a.text() == name)
+        return action
+
+    # ---- Modifiers menu ----------------------------------------------------------
+
+    def test_the_modifiers_menu_offers_the_four_choices_as_checkable_actions(self):
+        d = self.open()
+        self.assertTrue(d.modifiers_button.text().startswith("Modifiers"))
+        actions = d.modifiers_button.menu().actions()
+        self.assertEqual([a.text() for a in actions], list(view.MODIFIER_CHOICES))
+        self.assertTrue(all(a.isCheckable() for a in actions))
+        self.assertEqual(d.modifiers, frozenset())
+
+    def test_set_modifiers_filters_the_table_and_labels_the_button(self):
+        d = self.open()
+        d.grouping.buttons["None"].click()
+        d.set_modifiers(["shift"])
+        self.assertEqual(d.modifiers, frozenset({"shift"}))
+        self.assertEqual(self.binds(d), ["Toggle UI"])
+        self.assertIn("Shift", d.modifiers_button.text())
+        self.assertTrue(self.checked(d, "Shift").isChecked())
+        d.set_modifiers([])
+        self.assertEqual(len(self.binds(d)), 19)
+        self.assertEqual(d.modifiers_button.text(), "Modifiers")
+
+    def test_checking_a_menu_entry_filters_the_table(self):
+        d = self.open()
+        self.checked(d, "Alt").trigger()
+        self.assertEqual(d.modifiers, frozenset({"alt"}))
+        self.assertEqual(sorted(self.binds(d)), ["Open UI", "Toggle on-screen display"])
+
+    def test_several_checked_modifiers_require_all_of_them(self):
+        d = self.open()
+        self.with_shift_ctrl_bind(d)
+        d.set_modifiers({"shift", "ctrl"})
+        self.assertEqual(self.binds(d), ["Toggle UI"])
+        self.assertIn("Shift", d.modifiers_button.text())
+        self.assertIn("Ctrl", d.modifiers_button.text())
+        d.set_modifiers({"shift"})
+        self.assertEqual(self.binds(d), ["Toggle UI"])
+        d.set_modifiers({"ctrl"})
+        self.assertEqual(sorted(self.binds(d)), ["Parry", "Toggle UI", "Toggle head tracking"])
+
+    def test_none_selects_binds_without_modifiers(self):
+        d = self.open()
+        d.set_modifiers(["none"])
+        shown = self.binds(d)
+        self.assertEqual(len(shown), 19 - 5)
+        self.assertNotIn("Toggle UI", shown)
+
+    def test_checking_none_unchecks_the_others_and_checking_another_unchecks_none(self):
+        d = self.open()
+        self.checked(d, "Shift").trigger()
+        self.checked(d, "Ctrl").trigger()
+        self.assertEqual(d.modifiers, frozenset({"shift", "ctrl"}))
+        self.checked(d, "None").trigger()
+        self.assertEqual(d.modifiers, frozenset({"none"}))
+        self.assertFalse(self.checked(d, "Shift").isChecked())
+        self.assertFalse(self.checked(d, "Ctrl").isChecked())
+        self.checked(d, "Alt").trigger()
+        self.assertEqual(d.modifiers, frozenset({"alt"}))
+        self.assertFalse(self.checked(d, "None").isChecked())
+
+    def test_filter_passes_the_modifiers_and_ands_with_the_text_box(self):
+        d = self.open()
+        d.set_modifiers(["alt"])
+        self.assertEqual(d.current_filter().modifiers, frozenset({"alt"}))
+        self.assertEqual(self.filtered(d, "open"), ["Open UI"])
+        self.assertEqual(self.filtered(d, "key:g"), [])
+        self.assertEqual(sorted(self.filtered(d, "")), ["Open UI", "Toggle on-screen display"])
+
+    def test_clear_via_jump_also_clears_the_modifiers(self):
+        d = self.open()
+        target = next(b for b in d.result.binds if b.action == "Activate")
+        d.set_modifiers(["alt"])
+        d.jump_to(target.id)
+        self.assertEqual(d.modifiers, frozenset())
+        self.assertEqual(d.modifiers_button.text(), "Modifiers")
+
+    def test_the_modifiers_persist_and_are_restored(self):
+        store = MemoryStore()
+        d = self.open(store)
+        d.set_modifiers(["shift", "ctrl"])
+        d.accept()
+        self.assertIn("modifiers", store.data)
+        again = self.open(store)
+        self.assertEqual(again.modifiers, frozenset({"shift", "ctrl"}))
+        self.assertTrue(self.checked(again, "Shift").isChecked())
+        self.assertEqual(len(self.binds(again)), 0)
+
+    # ---- bad syntax --------------------------------------------------------------
+
+    def test_bad_syntax_outlines_the_box_and_keeps_the_last_valid_rows(self):
+        d = self.open()
+        good = self.filtered(d, "key:d OR key:g")
+        self.assertTrue(good)
+        self.assertFalse(d.filter_box.property("queryError"))
+        self.assertEqual(self.filtered(d, "key:g OR"), good)
+        self.assertTrue(d.filter_box.property("queryError"))
+        self.assertTrue(d.filter_box.toolTip())
+
+    def test_the_tooltip_carries_the_parse_message(self):
+        d = self.open()
+        self.filtered(d, "key:g OR")
+        self.assertIn(view.Filter("key:g OR").error.message, d.filter_box.toolTip())
+
+    def test_the_header_lists_keep_using_the_last_valid_filter(self):
+        d = self.open()
+        self.filtered(d, "key:g")
+        self.filtered(d, "key:g (")
+        keys = [i.data(Qt.ItemDataRole.UserRole) for i in d.column_filter_menu(1).items()]
+        self.assertEqual(keys, ["G"])
+
+    def test_fixing_the_text_clears_the_error_and_applies_the_new_filter(self):
+        d = self.open()
+        before = self.filtered(d, "key:g")
+        self.filtered(d, "key:g OR")
+        self.assertTrue(d.filter_box.property("queryError"))
+        fixed = self.filtered(d, "key:g OR key:m")
+        self.assertFalse(d.filter_box.property("queryError"))
+        self.assertEqual(d.filter_box.toolTip(), "")
+        self.assertGreater(len(fixed), len(before))
+
+    def test_clearing_the_box_clears_the_error_and_shows_everything(self):
+        d = self.open()
+        self.filtered(d, "bogus:x")
+        self.assertTrue(d.filter_box.property("queryError"))
+        self.assertEqual(len(self.filtered(d, "")), 19)
+        self.assertFalse(d.filter_box.property("queryError"))
+        self.assertEqual(d.filter_box.toolTip(), "")
+
+    def test_the_footer_still_renders_with_a_filter_active(self):
+        d = self.open()
+        self.filtered(d, "key:g")
+        self.assertIn("3", d.selection_text.text())
+
+    def test_the_placeholder_describes_the_syntax(self):
+        d = self.open()
+        hint = d.filter_box.placeholderText()
+        for word in ("key:", "modifier:", "OR"):
+            self.assertIn(word, hint)
+
+    # ---- the Key header list -----------------------------------------------------
+
+    def test_the_key_list_has_bare_keys_with_counts_only(self):
+        d = self.open()
+        menu = d.column_filter_menu(1)
+        values = [i.data(Qt.ItemDataRole.UserRole) for i in menu.items()]
+        self.assertTrue(values)
+        self.assertFalse([v for v in values if " + " in v])
+        self.assertIn("G", values)
+        self.assertEqual(len(values), len(set(values)))
+        g = next(i for i in menu.items() if i.data(Qt.ItemDataRole.UserRole) == "G")
+        self.assertIn("3", g.text())
+
+    def test_excluding_a_bare_key_hides_its_modifier_variants(self):
+        d = self.open()
+        d.grouping.buttons["None"].click()
+        self.assertIn("Toggle UI", self.binds(d))              # Shift + G
+        d.set_column_filter("key", frozenset({"G"}))
+        shown = self.binds(d)
+        self.assertEqual(len(shown), 16)
+        self.assertNotIn("Toggle UI", shown)
+        self.assertNotIn("Target lock", shown)
+
+
+@unittest.skipIf(QApplication is None, "PyQt6 not available")
 class TestDialogTitle(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
