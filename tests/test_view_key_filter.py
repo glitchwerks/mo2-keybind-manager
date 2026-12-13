@@ -576,5 +576,83 @@ class TestKeysButtonTextWithGroups(unittest.TestCase):
         self.assertEqual(view.keys_button_tip(frozenset(), frozenset(), frozenset()), "")
 
 
+class TestGroupedKeyCounts(unittest.TestCase):
+    """Per-key entries are counted per (group, label): A is both a letter and a gamepad button."""
+
+    A_KB, A_PAD, G_KB = 0x1E, 276, 0x22
+    KB = bind(21, 0x1E, mod="Alpha", action="Kb A")           # keyboard first
+    PAD = bind(22, 276, mod="Beta", action="Pad A")
+    SHIFT_KB = bind(23, 0x1E, mods={LSHIFT}, mod="Beta", action="Kb Shift A")
+    GKB = bind(24, 0x22, mod="Alpha", action="Kb G")
+    SAME = [KB, PAD, GKB]
+
+    def grouped(self, flt=None, binds=None):
+        return view.grouped_key_counts(self.SAME if binds is None else binds,
+                                       flt or view.Filter(), EMPTY)
+
+    def test_a_shared_label_is_listed_under_both_groups(self):
+        self.assertEqual(self.grouped(), [("Letters", 2, [("A", 1), ("G", 1)]),
+                                          ("Gamepad", 1, [("A", 1)])])
+
+    def test_counts_are_per_group(self):
+        binds = [self.KB, self.SHIFT_KB, self.PAD]
+        self.assertEqual(self.grouped(binds=binds),
+                         [("Letters", 2, [("A", 2)]), ("Gamepad", 1, [("A", 1)])])
+
+    def test_device_filter_keeps_the_label_under_the_matching_group_only(self):
+        got = self.grouped(view.Filter(device="Gamepad"))
+        self.assertEqual(got, [("Gamepad", 1, [("A", 1)])])
+
+    def test_keyboard_device_drops_the_gamepad_group(self):
+        got = self.grouped(view.Filter(device="Keyboard"))
+        self.assertEqual(got, [("Letters", 2, [("A", 1), ("G", 1)])])
+
+    def test_text_filter_excluding_the_keyboard_bind(self):
+        got = self.grouped(view.Filter("Pad"))
+        self.assertEqual(got, [("Gamepad", 1, [("A", 1)])])
+
+    def test_modifier_filter_excluding_the_keyboard_bind(self):
+        binds = [self.KB, self.SHIFT_KB, self.PAD]
+        got = self.grouped(view.Filter(modifiers=frozenset({"shift"})), binds)
+        self.assertEqual(got, [("Letters", 1, [("A", 1)])])
+
+    def test_a_unique_label_stays_under_its_group(self):
+        got = dict((g, kids) for g, _, kids in self.grouped())
+        self.assertIn(("G", 1), got["Letters"])
+        self.assertNotIn(("G", 1), got["Gamepad"])
+
+    def test_group_counts_match_group_counts(self):
+        flt = view.Filter(device="Keyboard")
+        got = [(g, n) for g, n, _ in self.grouped(flt)]
+        self.assertEqual(got, view.group_counts(self.SAME, flt, EMPTY))
+
+    def test_the_keys_and_groups_selection_is_ignored(self):
+        plain = self.grouped()
+        flt = view.Filter(keys=frozenset({"A"}), key_groups=frozenset({"Letters"}))
+        self.assertEqual(self.grouped(flt), plain)
+
+    def test_a_checked_group_with_no_match_is_listed_with_zero(self):
+        flt = view.Filter(device="Gamepad", key_groups=frozenset({"Letters"}))
+        self.assertEqual(self.grouped(flt),
+                         [("Letters", 0, []), ("Gamepad", 1, [("A", 1)])])
+
+    def test_a_checked_stale_key_is_listed_under_other_with_zero(self):
+        flt = view.Filter(keys=frozenset({"Nope"}))
+        got = self.grouped(flt)
+        self.assertEqual(got[-1], ("Other", 0, [("Nope", 0)]))
+        self.assertEqual(got[:-1], self.grouped())
+
+    def test_a_checked_key_already_listed_is_not_repeated_under_other(self):
+        flt = view.Filter(device="Gamepad", keys=frozenset({"A"}))
+        self.assertEqual(self.grouped(flt), [("Gamepad", 1, [("A", 1)])])
+
+    def test_keys_sort_casefold(self):
+        binds = [bind(31, 0x30, action="b"), bind(32, 0x1E, action="a"),
+                 bind(33, 0x2E, action="c")]
+        got = self.grouped(binds=binds)
+        labels = [k for k, _ in got[0][2]]
+        self.assertEqual(labels, sorted(labels, key=str.casefold))
+
+
 if __name__ == "__main__":
     unittest.main()

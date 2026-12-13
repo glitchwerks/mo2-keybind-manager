@@ -1649,6 +1649,52 @@ class TestKeyFilterDialog(unittest.TestCase):
 
 
 @unittest.skipIf(QApplication is None, "PyQt6 not available")
+class TestSharedKeyLabelPopup(unittest.TestCase):
+    """A label shared by two key groups (keyboard A, gamepad A) is listed under both (#23)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    open = TestDialog.open
+
+    def shared_dialog(self):
+        from .helpers import bind
+        dialog = self.open()
+        binds = [bind(901, 0x1E, action="Kb A"), bind(902, 276, action="Pad A"),
+                 bind(903, 0x22, action="Kb G")]
+        findings = conflicts.find(binds)
+        dialog._scanned(dataclasses.replace(
+            dialog._full, binds=binds, findings=findings,
+            by_bind=conflicts.by_bind(findings)))
+        return dialog
+
+    def keys_under(self, dialog):
+        """{group: [labels]} from the popup's key tree."""
+        tree = dialog.keys_popup.key_tree
+        out = {}
+        for i in range(tree.topLevelItemCount()):
+            top = tree.topLevelItem(i)
+            out[top.data(0, Qt.ItemDataRole.UserRole)] = [
+                top.child(j).data(0, Qt.ItemDataRole.UserRole)
+                for j in range(top.childCount())]
+        return out
+
+    def test_all_devices_lists_a_under_letters_and_gamepad(self):
+        under = self.keys_under(self.shared_dialog())
+        self.assertIn("A", under["Letters"])
+        self.assertIn("A", under["Gamepad"])
+
+    def test_gamepad_device_lists_a_under_gamepad_only(self):
+        dialog = self.shared_dialog()
+        dialog.device.set_value("Gamepad")
+        dialog._refresh()
+        under = self.keys_under(dialog)
+        self.assertIn("A", under["Gamepad"])
+        self.assertNotIn("A", under.get("Letters", []))
+
+
+@unittest.skipIf(QApplication is None, "PyQt6 not available")
 class TestKeysButtonFit(unittest.TestCase):
     """The Keys button stays compact and the popup fits the screen (#23)."""
 
