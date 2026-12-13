@@ -1,4 +1,4 @@
-"""Key filtering in view.py: query text, bare-key header list and the Modifiers menu."""
+"""Key filtering in view.py: query text, the Keys popup's keys and modifiers, and their counts."""
 import unittest
 
 from keybind_manager import view
@@ -24,6 +24,9 @@ B_UNPAIRED = bind(10, unpaired=LSHIFT, mod="Alpha", action="Lonely")
 B_ALT_G = bind(11, G, mods={LALT}, mod="Alpha", action="Look")
 BINDS = [B_D, B_SHIFT_D, B_CS_D, B_F, B_SHIFT_F, B_MOUSE4, B_DOWN, B_DPAD, B_NONE,
          B_UNPAIRED, B_ALT_G]
+
+D_LABEL, F_LABEL, G_LABEL = (view.key_parts(b)[1] for b in (B_D, B_F, B_ALT_G))
+DOWN_LABEL, DPAD_LABEL = view.key_parts(B_DOWN)[1], view.key_parts(B_DPAD)[1]
 
 
 def ids(flt, binds=BINDS):
@@ -85,8 +88,8 @@ class TestTextQueryInFilter(unittest.TestCase):
         self.assertEqual(ids(view.Filter("GAMMA attack")), {6})
         self.assertEqual(ids(view.Filter("not now")), set())
 
-    def test_positional_signature_is_unchanged(self):
-        flt = view.Filter("jump", "Keyboard", False, {})
+    def test_leading_positional_signature_is_unchanged(self):
+        flt = view.Filter("jump", "Keyboard", False)
         self.assertEqual(ids(flt), {1})
         self.assertEqual(flt.text, "jump")
 
@@ -114,48 +117,139 @@ class TestParseErrorInFilter(unittest.TestCase):
         self.assertEqual(ids(flt), {1, 4, 6, 7, 8, 9})
 
 
-class TestBareKeyList(unittest.TestCase):
-    def test_values_are_bare_keys_with_counts(self):
-        d, f, g = (view.key_parts(b)[1] for b in (B_D, B_F, B_ALT_G))
-        got = view.column_values(BINDS, "key")
-        self.assertEqual(dict(got), {d: 3, f: 2, g: 1, "Mouse 4": 1,
-                                     view.key_parts(B_DOWN)[1]: 1,
-                                     view.key_parts(B_DPAD)[1]: 1,
-                                     "—": 1, "?": 1})
+class TestFilterKeys(unittest.TestCase):
+    def test_excluded_is_gone(self):
+        with self.assertRaises(TypeError):
+            view.Filter(excluded={"key": frozenset({"D"})})
+        self.assertFalse(hasattr(view.Filter(), "excluded"))
+
+    def test_default_is_no_key_filter(self):
+        self.assertEqual(view.Filter().keys, frozenset())
+        self.assertEqual(ids(view.Filter(keys=frozenset())), {b.id for b in BINDS})
+
+    def test_one_key_shows_it_with_every_modifier(self):
+        self.assertEqual(ids(view.Filter(keys=frozenset({D_LABEL}))), {1, 2, 3})
+
+    def test_checked_keys_are_an_or(self):
+        got = ids(view.Filter(keys=frozenset({D_LABEL, F_LABEL})))
+        self.assertEqual(got, {1, 2, 3, 4, 5})
+
+    def test_unbound_and_unpaired_labels_can_be_checked(self):
+        self.assertEqual(ids(view.Filter(keys=frozenset({"—"}))), {9})
+        self.assertEqual(ids(view.Filter(keys=frozenset({"?"}))), {10})
+
+    def test_labels_compare_exactly(self):
+        self.assertEqual(ids(view.Filter(keys=frozenset({"Mouse 4"}))), {6})
+        self.assertEqual(ids(view.Filter(keys=frozenset({"Mouse4"}))), set())
+        self.assertEqual(ids(view.Filter(keys=frozenset({"mouse 4"}))), set())
+        self.assertEqual(ids(view.Filter(keys=frozenset({"Nope"}))), set())
+
+    def test_combined_text_is_not_a_key_label(self):
+        flt = view.Filter(keys=frozenset({view.key_text(B_SHIFT_D)}))
+        self.assertEqual(ids(flt), set())
+
+    def test_keys_and_modifiers_are_anded(self):
+        d, f = frozenset({D_LABEL}), frozenset({D_LABEL, F_LABEL})
+        shift = frozenset({"shift"})
+        self.assertEqual(ids(view.Filter(modifiers=shift, keys=d)), {2, 3})
+        self.assertEqual(ids(view.Filter(modifiers=shift, keys=f)), {2, 3, 5})
+        self.assertEqual(ids(view.Filter(modifiers=frozenset({"none"}), keys=d)), {1})
+
+    def test_keys_and_text_are_anded(self):
+        flt = view.Filter("modifier:shift", keys=frozenset({D_LABEL}))
+        self.assertEqual(ids(flt), {2, 3})
+
+    def test_keys_still_apply_alongside_a_text_error(self):
+        flt = view.Filter("(", keys=frozenset({F_LABEL}))
+        self.assertEqual(ids(flt), {4, 5})
+
+    def test_keys_are_anded_with_device_and_conflicts_only(self):
+        keys = frozenset({D_LABEL, F_LABEL, "Mouse 4"})
+        self.assertEqual(ids(view.Filter(device="Mouse", keys=keys)), {6})
+        both = ids(view.Filter(conflicts_only=True, keys=keys))
+        self.assertEqual(both, ids(view.Filter(conflicts_only=True)) & ids(view.Filter(keys=keys)))
+
+    def test_all_pieces_together(self):
+        flt = view.Filter("key:d OR key:f", "Keyboard", False,
+                          frozenset({"shift"}), frozenset({D_LABEL}))
+        self.assertEqual(ids(flt), {2, 3})
+        flt = view.Filter("key:d OR key:f", "Keyboard", False,
+                          frozenset({"shift"}), frozenset({F_LABEL}))
+        self.assertEqual(ids(flt), {5})
+
+
+class TestKeyCounts(unittest.TestCase):
+    def test_bare_keys_with_counts_sorted_casefold(self):
+        got = view.key_counts(BINDS, view.Filter(), EMPTY)
+        self.assertEqual(dict(got), {D_LABEL: 3, F_LABEL: 2, G_LABEL: 1, "Mouse 4": 1,
+                                     DOWN_LABEL: 1, DPAD_LABEL: 1, "—": 1, "?": 1})
         self.assertEqual(got, sorted(got, key=lambda kv: kv[0].casefold()))
 
     def test_no_combined_text_entries(self):
-        labels = [v for v, _ in view.column_values(BINDS, "key")]
+        labels = [v for v, _ in view.key_counts(BINDS, view.Filter(), EMPTY)]
         self.assertFalse([v for v in labels if "+" in v])
 
-    def test_other_columns_are_unchanged(self):
-        self.assertEqual(view.column_values(BINDS, "mod"),
-                         [("Alpha", 7), ("Beta", 2), ("Gamma", 2)])
-        self.assertEqual(view.column_values(BINDS, "action")[0], ("Add Item", 1))
+    def test_counts_follow_the_modifiers_filter(self):
+        flt = view.Filter(modifiers=frozenset({"shift"}))
+        got = dict(view.key_counts(BINDS, flt, EMPTY))
+        self.assertEqual(got, {D_LABEL: 2, F_LABEL: 1, "?": 1})
+
+    def test_counts_follow_text_and_device(self):
+        got = dict(view.key_counts(BINDS, view.Filter("key:d"), EMPTY))
+        self.assertEqual(got, {D_LABEL: 3})
+        got = dict(view.key_counts(BINDS, view.Filter(device="Mouse"), EMPTY))
+        self.assertEqual(got, {"Mouse 4": 1})
+
+    def test_the_keys_filter_itself_does_not_change_the_counts(self):
+        plain = view.key_counts(BINDS, view.Filter(), EMPTY)
+        checked = view.key_counts(BINDS, view.Filter(keys=frozenset({D_LABEL})), EMPTY)
+        self.assertEqual(checked, plain)
+
+    def test_checked_key_with_no_match_is_listed_with_zero(self):
+        flt = view.Filter(keys=frozenset({"Nope"}))
+        got = dict(view.key_counts(BINDS, flt, EMPTY))
+        self.assertEqual(got["Nope"], 0)
+        self.assertEqual(got[D_LABEL], 3)
+
+    def test_checked_key_hidden_by_other_filters_is_listed_with_zero(self):
+        flt = view.Filter(device="Mouse", keys=frozenset({D_LABEL}))
+        got = dict(view.key_counts(BINDS, flt, EMPTY))
+        self.assertEqual(got, {"Mouse 4": 1, D_LABEL: 0})
+
+    def test_text_error_filters_nothing_from_the_counts(self):
+        self.assertEqual(view.key_counts(BINDS, view.Filter("("), EMPTY),
+                         view.key_counts(BINDS, view.Filter(), EMPTY))
 
 
-class TestExcludedBareKeys(unittest.TestCase):
-    def test_excluding_a_key_hides_it_with_every_modifier(self):
-        d = view.key_parts(B_D)[1]
-        got = ids(view.Filter(excluded={"key": frozenset({d})}))
-        self.assertEqual(got, {b.id for b in BINDS} - {1, 2, 3})
+class TestModifierCounts(unittest.TestCase):
+    def test_four_entries_in_menu_order(self):
+        got = view.modifier_counts(BINDS, view.Filter(), EMPTY)
+        self.assertEqual(got, [("Shift", 4), ("Ctrl", 1), ("Alt", 1), ("None", 6)])
 
-    def test_excluding_two_keys(self):
-        d, f = view.key_parts(B_D)[1], view.key_parts(B_F)[1]
-        got = ids(view.Filter(excluded={"key": frozenset({d, f})}))
-        self.assertEqual(got, {6, 7, 8, 9, 10, 11})
+    def test_counts_follow_keys_text_and_device(self):
+        flt = view.Filter(keys=frozenset({D_LABEL}))
+        self.assertEqual(view.modifier_counts(BINDS, flt, EMPTY),
+                         [("Shift", 2), ("Ctrl", 1), ("Alt", 0), ("None", 1)])
+        got = view.modifier_counts(BINDS, view.Filter("key:d"), EMPTY)
+        self.assertEqual(got, [("Shift", 2), ("Ctrl", 1), ("Alt", 0), ("None", 1)])
+        got = view.modifier_counts(BINDS, view.Filter(device="Mouse"), EMPTY)
+        self.assertEqual(got, [("Shift", 0), ("Ctrl", 0), ("Alt", 0), ("None", 1)])
 
-    def test_unbound_and_unpaired_labels_can_be_excluded(self):
-        got = ids(view.Filter(excluded={"key": frozenset({"—", "?"})}))
-        self.assertEqual(got, {b.id for b in BINDS} - {9, 10})
+    def test_the_modifiers_filter_itself_does_not_change_the_counts(self):
+        plain = view.modifier_counts(BINDS, view.Filter(), EMPTY)
+        for mods in ({"shift"}, {"shift", "ctrl"}, {"none"}):
+            with self.subTest(mods=mods):
+                flt = view.Filter(modifiers=frozenset(mods))
+                self.assertEqual(view.modifier_counts(BINDS, flt, EMPTY), plain)
 
-    def test_combined_text_no_longer_excludes(self):
-        flt = view.Filter(excluded={"key": frozenset({view.key_text(B_SHIFT_D)})})
-        self.assertEqual(ids(flt), {b.id for b in BINDS})
+    def test_every_entry_is_listed_even_at_zero(self):
+        flt = view.Filter(keys=frozenset({"Nope"}))
+        self.assertEqual(view.modifier_counts(BINDS, flt, EMPTY),
+                         [("Shift", 0), ("Ctrl", 0), ("Alt", 0), ("None", 0)])
 
-    def test_other_columns_still_compare_cell_text(self):
-        got = ids(view.Filter(excluded={"mod": frozenset({"Gamma"})}))
-        self.assertEqual(got, {b.id for b in BINDS} - {5, 6})
+    def test_text_error_filters_nothing_from_the_counts(self):
+        self.assertEqual(view.modifier_counts(BINDS, view.Filter("("), EMPTY),
+                         view.modifier_counts(BINDS, view.Filter(), EMPTY))
 
 
 class TestModifiersMenuInFilter(unittest.TestCase):
@@ -186,18 +280,6 @@ class TestModifiersMenuInFilter(unittest.TestCase):
 class TestPiecesAreAnded(unittest.TestCase):
     def test_text_and_modifiers_menu(self):
         flt = view.Filter("key:d", modifiers=frozenset({"shift"}))
-        self.assertEqual(ids(flt), {2, 3})
-
-    def test_text_and_key_header_list(self):
-        d = view.key_parts(B_D)[1]
-        flt = view.Filter("modifier:shift", excluded={"key": frozenset({d})})
-        # Excluding D drops 1, 2, 3. Bind 10 (unpaired LShift, key label "?") stays:
-        # it matches modifier:shift and its key label is not D.
-        self.assertEqual(ids(flt), {5, 10})
-
-    def test_all_three_with_device_and_header_filters(self):
-        flt = view.Filter("key:d OR key:f", "Keyboard", False,
-                          {"mod": frozenset({"Gamma"})}, frozenset({"shift"}))
         self.assertEqual(ids(flt), {2, 3})
 
 
