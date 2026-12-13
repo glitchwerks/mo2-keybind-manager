@@ -252,12 +252,7 @@ class KeybindDialog(QDialog):
         flt = self.current_filter()
         binds = [b for b in self.result.binds
                  if view.in_selection(b, self.sidebar.selection, self._hidden)]
-        group_of = {}
-        for b in binds:
-            group_of.setdefault(view.key_parts(b)[1], view.key_group(b))
-        keys = view.key_counts(binds, flt, self.result)
-        tree = [(name, n, [(k, c) for k, c in keys if group_of.get(k, "Other") == name])
-                for name, n in view.group_counts(binds, flt, self.result)]
+        tree = view.grouped_key_counts(binds, flt, self.result)
         self.keys_popup.set_counts(tree, view.modifier_counts(binds, flt, self.result))
 
     def _build_body(self) -> QWidget:

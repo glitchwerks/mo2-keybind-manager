@@ -509,6 +509,30 @@ def group_counts(binds, flt: Filter, result: ScanResult) -> list[tuple[str, int]
     return [(g, counts[g]) for g in KEY_GROUPS if counts[g] or g in flt.key_groups]
 
 
+def grouped_key_counts(binds, flt: Filter, result: ScanResult
+                       ) -> list[tuple[str, int, list[tuple[str, int]]]]:
+    """``group_counts`` with each group's key labels and counts, for the Keys tree.
+
+    Keys are counted per (group, label), since one label can sit in two groups (the
+    keyboard A and the gamepad A). Checked keys that no group lists, such as ones
+    gone from the scan, are put under Other with 0.
+    """
+    others = dataclasses.replace(flt, keys=frozenset(), key_groups=frozenset())
+    counts = Counter((key_group(b), key_parts(b)[1])
+                     for b in binds if others.accepts(b, result))
+    tree = [(g, n, {k: c for (kg, k), c in counts.items() if kg == g})
+            for g, n in group_counts(binds, flt, result)]
+    listed = {k for _, _, kids in tree for k in kids}
+    stale = {k: 0 for k in flt.keys - listed}
+    if stale:
+        if tree and tree[-1][0] == "Other":
+            tree[-1][2].update(stale)
+        else:
+            tree.append(("Other", 0, stale))
+    return [(g, n, sorted(kids.items(), key=lambda kv: kv[0].casefold()))
+            for g, n, kids in tree]
+
+
 def keys_button_text(keys, modifiers, groups=frozenset()) -> str:
     """The Keys button label: at most KEYS_LABEL_MAX_KEYS groups and keys, then modifiers."""
     picked = _picked(keys, groups)
