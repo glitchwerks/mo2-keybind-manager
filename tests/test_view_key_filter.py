@@ -1,5 +1,7 @@
 """Key filtering in view.py: query text, the Keys popup's keys and modifiers, and their counts."""
+import dataclasses
 import unittest
+import unittest.mock
 
 from keybind_manager import view
 from keybind_manager.model import ScanResult
@@ -281,6 +283,297 @@ class TestPiecesAreAnded(unittest.TestCase):
     def test_text_and_modifiers_menu(self):
         flt = view.Filter("key:d", modifiers=frozenset({"shift"}))
         self.assertEqual(ids(flt), {2, 3})
+
+
+class TestKeysButtonText(unittest.TestCase):
+    """The Keys button label is bounded; the tip carries the full lists."""
+
+    def test_the_label_shows_at_most_three_keys(self):
+        self.assertEqual(view.KEYS_LABEL_MAX_KEYS, 3)
+
+    def test_nothing_checked_is_plain_keys(self):
+        self.assertEqual(view.keys_button_text(frozenset(), frozenset()), "Keys")
+
+    def test_keys_only(self):
+        self.assertEqual(view.keys_button_text(frozenset({"F5", "D"}), frozenset()),
+                         "Keys: D, F5")
+
+    def test_modifiers_only(self):
+        self.assertEqual(view.keys_button_text(frozenset(), frozenset({"shift"})),
+                         "Keys: Shift")
+
+    def test_keys_and_modifiers_are_joined_with_a_plus(self):
+        got = view.keys_button_text(frozenset({"F5", "D"}), frozenset({"ctrl", "shift"}))
+        self.assertEqual(got, "Keys: D, F5 + Shift, Ctrl")
+
+    def test_keys_sort_without_regard_to_case(self):
+        got = view.keys_button_text(frozenset({"b", "A", "c"}), frozenset())
+        self.assertEqual(got, "Keys: A, b, c")
+
+    def test_three_keys_are_all_shown(self):
+        got = view.keys_button_text(frozenset({"A", "B", "C"}), frozenset())
+        self.assertEqual(got, "Keys: A, B, C")
+
+    def test_a_fourth_key_becomes_plus_one_more(self):
+        got = view.keys_button_text(frozenset({"A", "B", "C", "D"}), frozenset())
+        self.assertEqual(got, "Keys: A, B, C +1 more")
+
+    def test_extra_keys_with_modifiers(self):
+        keys = frozenset({"G", "D", "F5", "A", "B", "C", "H"})
+        got = view.keys_button_text(keys, frozenset({"ctrl", "shift"}))
+        self.assertEqual(got, "Keys: A, B, C +4 more + Shift, Ctrl")
+
+    def test_modifiers_follow_choice_order_and_are_not_truncated(self):
+        got = view.keys_button_text(frozenset(), frozenset({"alt", "ctrl", "shift", "none"}))
+        self.assertEqual(got, "Keys: Shift, Ctrl, Alt, None")
+
+    def test_a_long_key_list_keeps_the_label_short(self):
+        keys = frozenset("Key%02d" % i for i in range(30))
+        self.assertLess(len(view.keys_button_text(keys, frozenset())), 60)
+
+    def test_the_tip_is_empty_when_nothing_is_checked(self):
+        self.assertEqual(view.keys_button_tip(frozenset(), frozenset()), "")
+
+    def test_the_tip_lists_every_key(self):
+        keys = frozenset({"D", "C", "B", "A", "E"})
+        self.assertEqual(view.keys_button_tip(keys, frozenset()), "Keys: A, B, C, D, E")
+
+    def test_the_tip_lists_modifiers_on_their_own_line(self):
+        got = view.keys_button_tip(frozenset({"B", "A", "C", "D"}),
+                                   frozenset({"ctrl", "shift"}))
+        self.assertEqual(got, "Keys: A, B, C, D\nModifiers: Shift, Ctrl")
+
+    def test_the_tip_with_only_modifiers_has_one_line(self):
+        self.assertEqual(view.keys_button_tip(frozenset(), frozenset({"alt"})),
+                         "Modifiers: Alt")
+
+
+def span(lo, hi):
+    return range(lo, hi + 1)
+
+
+# The doc's code-range table, spelled out independently of any implementation.
+GROUP_CODES = {
+    "Letters": [*span(0x10, 0x19), *span(0x1E, 0x26), *span(0x2C, 0x32)],
+    "Numbers": [*span(0x02, 0x0B)],
+    "Symbols": [*span(0x0C, 0x0D), *span(0x1A, 0x1B), *span(0x27, 0x29), 0x2B,
+                *span(0x33, 0x35), 0x56, 0x7D, *span(0x91, 0x93)],
+    "Function": [*span(0x3B, 0x44), *span(0x57, 0x58), *span(0x64, 0x66)],
+    "Navigation": [*span(0xC7, 0xC9), 0xCB, 0xCD, *span(0xCF, 0xD3)],
+    "Editing": [0x01, 0x0E, 0x0F, 0x1C, 0x39, 0x3A],
+    "Numpad": [0x37, 0x45, *span(0x47, 0x53), 0x8D, 0x9C, 0xB3, 0xB5],
+    "Modifier keys": [0x1D, 0x2A, 0x36, 0x38, 0x9D, 0xB8, 0xDB, 0xDC],
+    "Media & system": [0x46, 0x90, 0x95, 0x99, *span(0xA0, 0xA2), 0xA4, 0xAE, 0xB0, 0xB2,
+                       0xB7, 0xC5, *span(0xDD, 0xDF), 0xE3, *span(0xE5, 0xED)],
+    "Mouse": [*span(256, 265)],
+    "Gamepad": [*span(266, 281)],
+}
+GROUP_ORDER = ("Letters", "Numbers", "Symbols", "Function", "Navigation", "Editing",
+               "Numpad", "Modifier keys", "Media & system", "Mouse", "Gamepad", "Other")
+
+
+class TestKeyGroup(unittest.TestCase):
+    def test_the_group_names_are_in_table_order(self):
+        self.assertEqual(tuple(view.KEY_GROUPS), GROUP_ORDER)
+
+    def test_every_listed_code_is_in_its_group(self):
+        n = 0
+        for group, codes in GROUP_CODES.items():
+            for code in codes:
+                n += 1
+                with self.subTest(group=group, code=code):
+                    self.assertEqual(view.key_group(bind(n, code)), group)
+
+    def test_every_other_code_is_other(self):
+        listed = {c for codes in GROUP_CODES.values() for c in codes}
+        for code in range(0, 300):
+            if code not in listed:
+                with self.subTest(code=code):
+                    self.assertEqual(view.key_group(bind(1, code)), "Other")
+
+    def test_the_boundaries(self):
+        cases = {0x19: "Letters", 0x1A: "Symbols", 0x1E: "Letters", 0x26: "Letters",
+                 0x27: "Symbols", 0x44: "Function", 0x45: "Numpad", 0x55: "Other",
+                 0x56: "Symbols", 255: "Other", 256: "Mouse", 265: "Mouse", 266: "Gamepad",
+                 281: "Gamepad", 282: "Other"}
+        for code, group in cases.items():
+            with self.subTest(code=code):
+                self.assertEqual(view.key_group(bind(1, code)), group)
+
+    def test_modifiers_in_the_chord_do_not_change_the_group(self):
+        self.assertEqual(view.key_group(bind(1, D, mods={LSHIFT, LCTRL})), "Letters")
+        self.assertEqual(view.key_group(bind(1, 0x3B, mods={LALT})), "Function")
+
+    def test_the_label_does_not_decide_the_group(self):
+        with unittest.mock.patch.object(view, "label", lambda code: "Z"):
+            self.assertEqual(view.key_group(bind(1, 0x0C)), "Symbols")
+            self.assertEqual(view.key_group(bind(1, 0x3B)), "Function")
+            self.assertEqual(view.key_group(bind(1, 267)), "Gamepad")
+
+    def test_a_gamepad_button_labelled_like_a_letter_is_gamepad(self):
+        from keybind_manager import keycodes
+        code = next(c for c in range(266, 282) if keycodes.label(c) in ("A", "B", "X", "Y"))
+        self.assertEqual(view.key_group(bind(1, code)), "Gamepad")
+
+    def test_an_unpaired_modifier_is_modifier_keys(self):
+        self.assertEqual(view.key_group(B_UNPAIRED), "Modifier keys")
+        self.assertEqual(view.key_group(bind(1, unpaired=0x1D)), "Modifier keys")
+
+    def test_a_bind_with_no_key_is_other(self):
+        self.assertEqual(view.key_group(B_NONE), "Other")
+
+    def test_the_sample_binds(self):
+        got = {b.id: view.key_group(b) for b in BINDS}
+        self.assertEqual(got, {1: "Letters", 2: "Letters", 3: "Letters", 4: "Letters",
+                               5: "Letters", 6: "Mouse", 7: "Navigation", 8: "Gamepad",
+                               9: "Other", 10: "Modifier keys", 11: "Letters"})
+
+
+def groups(*names):
+    return frozenset(names)
+
+
+class TestFilterKeyGroups(unittest.TestCase):
+    LETTERS = {1, 2, 3, 4, 5, 11}
+
+    def test_key_groups_is_the_last_field_and_defaults_empty(self):
+        names = [f.name for f in dataclasses.fields(view.Filter) if f.init]
+        self.assertEqual(names, ["text", "device", "conflicts_only", "modifiers", "keys",
+                                 "key_groups"])
+        self.assertEqual(view.Filter().key_groups, frozenset())
+
+    def test_empty_groups_and_keys_filter_nothing(self):
+        self.assertEqual(ids(view.Filter(key_groups=frozenset())), {b.id for b in BINDS})
+
+    def test_a_group_passes_every_bind_in_it(self):
+        self.assertEqual(ids(view.Filter(key_groups=groups("Letters"))), self.LETTERS)
+        self.assertEqual(ids(view.Filter(key_groups=groups("Mouse"))), {6})
+        self.assertEqual(ids(view.Filter(key_groups=groups("Modifier keys"))), {10})
+        self.assertEqual(ids(view.Filter(key_groups=groups("Other"))), {9})
+
+    def test_groups_are_an_or(self):
+        flt = view.Filter(key_groups=groups("Mouse", "Gamepad"))
+        self.assertEqual(ids(flt), {6, 8})
+
+    def test_groups_and_keys_are_an_or(self):
+        flt = view.Filter(keys=frozenset({DOWN_LABEL}), key_groups=groups("Mouse"))
+        self.assertEqual(ids(flt), {6, 7})
+
+    def test_a_group_with_no_binds_filters_everything_out(self):
+        self.assertEqual(ids(view.Filter(key_groups=groups("Numbers"))), set())
+
+    def test_a_group_is_anded_with_the_other_filters(self):
+        g = groups("Letters")
+        self.assertEqual(ids(view.Filter(key_groups=g, modifiers=frozenset({"shift"}))),
+                         {2, 3, 5})
+        self.assertEqual(ids(view.Filter("key:d", key_groups=g)), {1, 2, 3})
+        self.assertEqual(ids(view.Filter(device="Mouse", key_groups=g)), set())
+        both = ids(view.Filter(conflicts_only=True, key_groups=g))
+        self.assertEqual(both, ids(view.Filter(conflicts_only=True)) & self.LETTERS)
+
+    def test_a_group_still_applies_alongside_a_text_error(self):
+        self.assertEqual(ids(view.Filter("(", key_groups=groups("Mouse"))), {6})
+
+    def test_all_six_fields_positionally(self):
+        flt = view.Filter("", "All", False, frozenset(), frozenset(), groups("Navigation"))
+        self.assertEqual(ids(flt), {7})
+
+
+class TestGroupCounts(unittest.TestCase):
+    def test_groups_in_table_order_with_counts_and_no_empty_ones(self):
+        got = view.group_counts(BINDS, view.Filter(), EMPTY)
+        self.assertEqual(got, [("Letters", 6), ("Navigation", 1), ("Modifier keys", 1),
+                               ("Mouse", 1), ("Gamepad", 1), ("Other", 1)])
+
+    def test_counts_follow_the_other_filters(self):
+        flt = view.Filter(modifiers=frozenset({"shift"}))
+        self.assertEqual(view.group_counts(BINDS, flt, EMPTY),
+                         [("Letters", 3), ("Modifier keys", 1)])
+        self.assertEqual(view.group_counts(BINDS, view.Filter(device="Mouse"), EMPTY),
+                         [("Mouse", 1)])
+        self.assertEqual(view.group_counts(BINDS, view.Filter("key:d"), EMPTY),
+                         [("Letters", 3)])
+
+    def test_the_keys_and_groups_selection_does_not_change_the_counts(self):
+        plain = view.group_counts(BINDS, view.Filter(), EMPTY)
+        for flt in (view.Filter(keys=frozenset({D_LABEL})),
+                    view.Filter(key_groups=groups("Mouse")),
+                    view.Filter(keys=frozenset({D_LABEL}), key_groups=groups("Mouse"))):
+            with self.subTest(flt=flt):
+                self.assertEqual(view.group_counts(BINDS, flt, EMPTY), plain)
+
+    def test_a_checked_group_with_no_binds_is_listed_with_zero_in_order(self):
+        flt = view.Filter(key_groups=groups("Numbers"))
+        got = view.group_counts(BINDS, flt, EMPTY)
+        self.assertEqual([n for n, _ in got],
+                         ["Letters", "Numbers", "Navigation", "Modifier keys", "Mouse",
+                          "Gamepad", "Other"])
+        self.assertEqual(dict(got)["Numbers"], 0)
+
+    def test_a_checked_group_emptied_by_other_filters_is_listed_with_zero(self):
+        flt = view.Filter(device="Mouse", key_groups=groups("Letters"))
+        self.assertEqual(view.group_counts(BINDS, flt, EMPTY),
+                         [("Letters", 0), ("Mouse", 1)])
+
+    def test_a_group_count_is_the_sum_of_its_keys_counts(self):
+        counts = dict(view.key_counts(BINDS, view.Filter(), EMPTY))
+        letters = sum(counts[k] for k in (D_LABEL, F_LABEL, G_LABEL))
+        self.assertEqual(dict(view.group_counts(BINDS, view.Filter(), EMPTY))["Letters"],
+                         letters)
+
+    def test_key_counts_ignore_the_groups_selection(self):
+        plain = view.key_counts(BINDS, view.Filter(), EMPTY)
+        flt = view.Filter(key_groups=groups("Mouse"))
+        self.assertEqual(view.key_counts(BINDS, flt, EMPTY), plain)
+
+    def test_a_text_error_filters_nothing_from_the_counts(self):
+        self.assertEqual(view.group_counts(BINDS, view.Filter("("), EMPTY),
+                         view.group_counts(BINDS, view.Filter(), EMPTY))
+
+
+class TestKeysButtonTextWithGroups(unittest.TestCase):
+    def test_a_group_alone(self):
+        got = view.keys_button_text(frozenset(), frozenset(), frozenset({"Letters"}))
+        self.assertEqual(got, "Keys: Letters")
+
+    def test_groups_follow_table_order_not_alphabetical(self):
+        got = view.keys_button_text(frozenset(), frozenset(),
+                                    frozenset({"Mouse", "Numbers", "Letters"}))
+        self.assertEqual(got, "Keys: Letters, Numbers, Mouse")
+
+    def test_groups_are_named_before_keys_within_the_cap(self):
+        got = view.keys_button_text(frozenset({"F5", "G", "H"}), frozenset(),
+                                    frozenset({"Function", "Letters"}))
+        self.assertEqual(got, "Keys: Letters, Function, F5 +2 more")
+
+    def test_the_cap_counts_groups_and_keys_together(self):
+        got = view.keys_button_text(frozenset({"A"}), frozenset(),
+                                    frozenset({"Letters", "Numbers", "Symbols", "Function"}))
+        self.assertEqual(got, "Keys: Letters, Numbers, Symbols +2 more")
+
+    def test_groups_keys_and_modifiers_together(self):
+        got = view.keys_button_text(frozenset({"F5"}), frozenset({"ctrl", "shift"}),
+                                    frozenset({"Letters"}))
+        self.assertEqual(got, "Keys: Letters, F5 + Shift, Ctrl")
+
+    def test_the_third_argument_is_optional(self):
+        self.assertEqual(view.keys_button_text(frozenset({"D"}), frozenset()), "Keys: D")
+
+    def test_the_tip_names_every_group_before_the_keys(self):
+        tip = view.keys_button_tip(frozenset({"A", "B", "C", "D"}), frozenset({"shift"}),
+                                   frozenset({"Letters", "Function", "Mouse", "Gamepad"}))
+        for name in ("Letters", "Function", "Mouse", "Gamepad", "A", "B", "C", "D", "Shift"):
+            self.assertIn(name, tip)
+        self.assertLess(tip.index("Letters"), tip.index("A, B"))
+        self.assertLess(tip.index("Letters"), tip.index("Function"))
+        self.assertLess(tip.index("Function"), tip.index("Mouse"))
+
+    def test_the_tip_with_only_groups_is_not_empty(self):
+        tip = view.keys_button_tip(frozenset(), frozenset(), frozenset({"Mouse"}))
+        self.assertIn("Mouse", tip)
+
+    def test_the_tip_is_empty_when_nothing_is_checked(self):
+        self.assertEqual(view.keys_button_tip(frozenset(), frozenset(), frozenset()), "")
 
 
 if __name__ == "__main__":
