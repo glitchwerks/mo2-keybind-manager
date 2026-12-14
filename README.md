@@ -9,7 +9,7 @@ conflicts first, a filter box (`key:d`, `modifier:shift`, `action:"open map"`, w
 parentheses), a Keys popup (key groups, bare keys and modifiers), device and group-by switches, a Conflicts only
 box, and a details pane with the file each bind came from.
 
-**Status:** 1.0.0, read-only. Open source file opens that file in VS Code at the
+**Status:** 1.1.0, read-only. Open source file opens that file in VS Code at the
 bind's line; nothing is ever written back to your mods.
 
 ## Why it exists
@@ -132,7 +132,7 @@ Restart MO2 afterwards. Only `plugins/keybind_manager/` is touched; `.env` is gi
 
 Deploy also writes a `BUILD` stamp into the installed folder: the git short SHA of the
 working copy, with `-dirty` appended if tracked files have uncommitted changes. The
-dialog title shows it (for example `Keybind Manager 1.0.0 · abc1234-dirty`), so you can
+dialog title shows it (for example `Keybind Manager 1.1.0 · abc1234-dirty`), so you can
 tell which build MO2 is running. Release zips have no `BUILD` file, so their title shows
 only the version.
 

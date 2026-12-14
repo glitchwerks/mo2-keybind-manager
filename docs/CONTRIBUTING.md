@@ -66,5 +66,3 @@ Versions follow [SemVer](https://semver.org/spec/v2.0.0.html).
 4. Create a GitHub Release for the tag. Paste that version's changelog section as the notes and attach the zip.
 
 Patch releases are another release from `main`; no release branches unless a need appears.
-
-No tag exists yet. `VERSION` is 1.0.0 and the changelog already has a `[1.0.0]` heading, so the first release skips step 1: tag `v1.0.0` on `main` and continue from step 2. Before tagging, confirm `[Unreleased]` holds nothing that belongs in 1.0.0.
