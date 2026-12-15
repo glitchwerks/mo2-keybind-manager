@@ -1,3 +1,11 @@
+<!--
+Per-issue-type templates live in .github/PULL_REQUEST_TEMPLATE/:
+bug_fix.md, feature.md, parser.md, chore.md.
+GitHub has no picker for them. Use one with:
+  gh pr create --template bug_fix.md
+or add ?template=bug_fix.md to the compare URL.
+-->
+
 ## Summary
 
 <!-- What does this change and why? -->
