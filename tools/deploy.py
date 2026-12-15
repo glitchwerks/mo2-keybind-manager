@@ -1,9 +1,10 @@
 """Deploy the Keybind Manager plugin into a local MO2 install.
 
-Reads MO2_DIR from .env in the repo root and replaces
-<MO2_DIR>/plugins/keybind_manager with a fresh copy of keybind_manager/ plus
-the repo LICENSE, skipping caches. Nothing outside that folder is touched.
-Use --dry-run to preview.
+Reads MO2_DIR from .env in the repo root (one MO2 install, or several
+separated by ";") and replaces <MO2_DIR>/plugins/keybind_manager in each with
+a fresh copy of keybind_manager/ plus the repo LICENSE, skipping caches.
+Nothing outside those folders is touched. Every target is validated before
+any is changed. Use --dry-run to preview.
 """
 import argparse
 import os
@@ -75,23 +76,48 @@ def load_env(path):
     return env
 
 
+def _mo2_dir_problem(mo2_dir):
+    """Describe what is wrong with mo2_dir, or return None if it is fine."""
+    if not os.path.isdir(mo2_dir):
+        return f"MO2_DIR is not an existing directory: {mo2_dir}"
+    if not os.path.isdir(os.path.join(mo2_dir, "plugins")):
+        return (f"MO2_DIR has no plugins folder: {mo2_dir}; point it at the "
+                "MO2 install folder.")
+    return None
+
+
 def _check_mo2_dir(mo2_dir):
     """Raise DeployError unless mo2_dir is a directory with plugins/."""
-    if not os.path.isdir(mo2_dir):
-        raise DeployError(f"MO2_DIR is not an existing directory: {mo2_dir}")
-    if not os.path.isdir(os.path.join(mo2_dir, "plugins")):
-        raise DeployError(
-            f"MO2_DIR has no plugins folder: {mo2_dir}; point it at the MO2 "
-            "install folder.")
+    problem = _mo2_dir_problem(mo2_dir)
+    if problem:
+        raise DeployError(problem)
+
+
+def get_mo2_dirs(env_path=DEFAULT_ENV_PATH):
+    """Return the validated, de-duplicated MO2_DIR targets from the .env file.
+
+    MO2_DIR is a ";"-separated list; entries are trimmed, empty ones ignored.
+    Every target is checked; one DeployError names all the bad ones.
+    """
+    raw = load_env(env_path).get("MO2_DIR", "")
+    targets = {}  # normalized path -> first spelling, in order
+    for entry in raw.split(";"):
+        entry = entry.strip()
+        if entry:
+            targets.setdefault(
+                os.path.normcase(os.path.realpath(entry)), entry)
+    if not targets:
+        raise DeployError(f"MO2_DIR is missing or empty in {env_path}")
+    dirs = list(targets.values())
+    problems = [p for p in map(_mo2_dir_problem, dirs) if p]
+    if problems:
+        raise DeployError("\n".join(problems))
+    return dirs
 
 
 def get_mo2_dir(env_path=DEFAULT_ENV_PATH):
-    """Return the validated MO2_DIR from the .env file."""
-    mo2_dir = load_env(env_path).get("MO2_DIR", "")
-    if not mo2_dir:
-        raise DeployError(f"MO2_DIR is missing or empty in {env_path}")
-    _check_mo2_dir(mo2_dir)
-    return mo2_dir
+    """Return the first validated MO2_DIR target (single-target form)."""
+    return get_mo2_dirs(env_path)[0]
 
 
 def _plugin_files(plugin_dir):
@@ -174,14 +200,24 @@ def main(argv=None, env_path=DEFAULT_ENV_PATH):
                         help="show what would be deployed; change nothing")
     args = parser.parse_args(argv)
     try:
-        result = deploy(get_mo2_dir(env_path), dry_run=args.dry_run,
-                        build_id=get_build_id(REPO_ROOT))
+        targets = get_mo2_dirs(env_path)
     except DeployError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
+    build_id = get_build_id(REPO_ROOT)
     verb = "Would deploy" if args.dry_run else "Deployed"
-    print(f"{verb} {result.file_count} files to {result.destination}"
-          + (f" (build {result.build})" if result.build else ""))
+    failed = False
+    for mo2_dir in targets:
+        try:
+            result = deploy(mo2_dir, dry_run=args.dry_run, build_id=build_id)
+        except DeployError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            failed = True
+            continue
+        print(f"{verb} {result.file_count} files to {result.destination}"
+              + (f" (build {result.build})" if result.build else ""))
+    if failed:
+        return 1
     if not args.dry_run:
         print("Restart MO2 to load the updated plugin.")
     return 0

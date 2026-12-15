@@ -130,6 +130,11 @@ python tools/deploy.py --dry-run  # preview only
 
 Restart MO2 afterwards. Only `plugins/keybind_manager/` is touched; `.env` is gitignored.
 
+To deploy to several MO2 installs at once, separate the folders with `;`
+(for example `MO2_DIR=C:/Modding/MO2;D:/Test/MO2`). Every folder is checked first and
+nothing is copied if any is invalid. If a copy to one folder fails, the others are still
+deployed and the script exits 1. `--dry-run` previews every target.
+
 Deploy also writes a `BUILD` stamp into the installed folder: the git short SHA of the
 working copy, with `-dirty` appended if tracked files have uncommitted changes. The
 dialog title shows it (for example `Keybind Manager 1.1.0 · abc1234-dirty`), so you can

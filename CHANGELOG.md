@@ -5,6 +5,10 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- **Deploy script:** `MO2_DIR` in `.env` may list several MO2 install folders separated by `;` (for example `MO2_DIR=C:/Modding/MO2;D:/Test/MO2`), and `python tools/deploy.py` deploys to each. Whitespace around entries is trimmed, empty entries are ignored and duplicates are deployed once. All targets are validated first, and nothing is deployed if any is invalid. If a copy to one target fails, the others are still deployed and the script exits 1. A single path works as before.
+
 ## [1.1.0] - 2026-12-13
 
 ### Added

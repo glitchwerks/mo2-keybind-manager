@@ -14,10 +14,18 @@ sys.path.insert of tools/ -- tools/ has no __init__.py):
         surrounding whitespace and one pair of single/double quotes
         stripped, last duplicate wins, no variable expansion. Missing file
         raises DeployError mentioning ".env".
+    deploy.get_mo2_dirs(env_path) -> list[str]
+        load_env + validation. MO2_DIR is a ';'-separated list of MO2
+        installs (a single path is just a list of one). Entries are
+        whitespace-trimmed, empty entries ignored, duplicates dropped (same
+        os.path.realpath + os.path.normcase; the first is kept), order kept.
+        Missing/empty MO2_DIR (or only separators/whitespace) raises
+        DeployError containing "MO2_DIR". EVERY target is validated (existing
+        directory with a plugins/ subfolder) before returning; if any fail,
+        one DeployError is raised whose message names every bad path.
     deploy.get_mo2_dir(env_path) -> str
-        load_env + validation. Raises DeployError when MO2_DIR is missing or
-        empty (message contains "MO2_DIR"), is not an existing directory, or
-        has no plugins/ subfolder (message contains "plugins").
+        Back-compat single-target form: the sole target for a one-path
+        MO2_DIR, with the same validation errors as get_mo2_dirs.
     deploy.deploy(mo2_dir, plugin_dir=PLUGIN_DIR, dry_run=False,
                   license_path=<REPO_ROOT>/LICENSE) -> result
         Replace <mo2_dir>/plugins/keybind_manager with a copy of plugin_dir
@@ -28,8 +36,14 @@ sys.path.insert of tools/ -- tools/ has no __init__.py):
         deployed tree including LICENSE; the same number is reported by a
         dry run). dry_run=True changes nothing on disk.
     deploy.main(argv=None, env_path=DEFAULT_ENV_PATH) -> int
-        CLI entry; supports --dry-run. Returns 0 on success, nonzero after
-        printing the message to stderr on DeployError.
+        CLI entry; supports --dry-run. Deploys to every target of
+        get_mo2_dirs. If validation fails nothing is deployed anywhere, the
+        message goes to stderr and the return is nonzero. If deploy() raises
+        DeployError for one target, that message goes to stderr, the
+        remaining targets are still deployed, and the return is 1. Returns 0
+        only if every target succeeded. stdout has one "Deployed N files to
+        <dest>" (dry run: "Would deploy ...") line per target; the "Restart
+        MO2" hint prints once, only on a non-dry-run full success.
 """
 
 import contextlib
@@ -722,6 +736,238 @@ class TestMainBuildStamp(_MO2Case):
         self.assertEqual(code, 0)
         self.assertEqual(_snapshot(self.mo2), before)
         self.assertIn("fake123", out)
+
+
+class _MultiCase(_MO2Case):
+    """Adds a second MO2 install (self.mo2b) next to the first."""
+
+    def setUp(self):
+        super().setUp()
+        self.mo2b = os.path.join(self.tmp, "MO2b")
+        os.makedirs(os.path.join(self.mo2b, "plugins"))
+        self.destb = os.path.join(self.mo2b, "plugins", "keybind_manager")
+
+    def env(self, value):
+        path = os.path.join(self.tmp, ".env")
+        _write(path, f"MO2_DIR={value}\n")
+        return path
+
+    def run_main(self, value, argv=()):
+        env_path = self.env(value)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = deploy.main(list(argv), env_path=env_path)
+        return code, out.getvalue(), err.getvalue()
+
+
+class TestGetMo2Dirs(_MultiCase):
+    def _norm(self, paths):
+        return [os.path.normpath(p) for p in paths]
+
+    def test_single_path_returns_list_of_one(self):
+        got = deploy.get_mo2_dirs(self.env(self.mo2))
+        self.assertEqual(self._norm(got), self._norm([self.mo2]))
+
+    def test_semicolon_list_returns_targets_in_order(self):
+        got = deploy.get_mo2_dirs(self.env(f"{self.mo2b};{self.mo2}"))
+        self.assertEqual(self._norm(got), self._norm([self.mo2b, self.mo2]))
+
+    def test_whitespace_around_entries_is_trimmed(self):
+        got = deploy.get_mo2_dirs(
+            self.env(f"  {self.mo2}  ;\t{self.mo2b} "))
+        self.assertEqual(self._norm(got), self._norm([self.mo2, self.mo2b]))
+
+    def test_empty_entries_are_ignored(self):
+        got = deploy.get_mo2_dirs(
+            self.env(f";{self.mo2};; ;{self.mo2b};"))
+        self.assertEqual(self._norm(got), self._norm([self.mo2, self.mo2b]))
+
+    def test_duplicate_paths_are_dropped_keeping_first(self):
+        spellings = [
+            self.mo2,
+            self.mo2 + os.sep,
+            os.path.join(self.mo2, "plugins", ".."),
+            self.mo2b,
+            self.mo2b,
+        ]
+        got = deploy.get_mo2_dirs(self.env(";".join(spellings)))
+        self.assertEqual(len(got), 2)
+        self.assertEqual(os.path.realpath(got[0]), os.path.realpath(self.mo2))
+        self.assertEqual(os.path.realpath(got[1]),
+                         os.path.realpath(self.mo2b))
+
+    @unittest.skipUnless(os.name == "nt", "case-insensitive file system")
+    def test_duplicate_detection_ignores_case_on_windows(self):
+        got = deploy.get_mo2_dirs(
+            self.env(f"{self.mo2};{self.mo2.upper()}"))
+        self.assertEqual(len(got), 1)
+
+    def test_only_separators_and_whitespace_is_an_error(self):
+        for value in (";", " ; ;; ", ";;;"):
+            with self.subTest(value=value):
+                with self.assertRaises(deploy.DeployError) as cm:
+                    deploy.get_mo2_dirs(self.env(value))
+                self.assertIn("MO2_DIR", str(cm.exception))
+
+    def test_missing_mo2_dir_key_is_an_error(self):
+        path = os.path.join(self.tmp, ".env")
+        _write(path, "OTHER=1\n")
+        with self.assertRaises(deploy.DeployError) as cm:
+            deploy.get_mo2_dirs(path)
+        self.assertIn("MO2_DIR", str(cm.exception))
+
+    def test_every_bad_target_is_named_in_one_error(self):
+        missing = os.path.join(self.tmp, "nope")
+        bare = os.path.join(self.tmp, "bare")
+        os.makedirs(bare)
+        afile = os.path.join(self.tmp, "afile")
+        _write(afile)
+        value = ";".join([self.mo2, missing, bare, afile])
+        with self.assertRaises(deploy.DeployError) as cm:
+            deploy.get_mo2_dirs(self.env(value))
+        msg = str(cm.exception)
+        for bad in (missing, bare, afile):
+            self.assertIn(bad, msg)
+
+    def test_good_targets_are_not_blamed(self):
+        missing = os.path.join(self.tmp, "nope")
+        with self.assertRaises(deploy.DeployError) as cm:
+            deploy.get_mo2_dirs(self.env(f"{self.mo2};{missing}"))
+        self.assertNotIn(self.mo2, str(cm.exception))
+        self.assertIn(missing, str(cm.exception))
+
+    def test_bad_target_without_plugins_mentions_plugins(self):
+        bare = os.path.join(self.tmp, "bare")
+        os.makedirs(bare)
+        with self.assertRaises(deploy.DeployError) as cm:
+            deploy.get_mo2_dirs(self.env(f"{self.mo2};{bare}"))
+        self.assertIn("plugins", str(cm.exception))
+
+
+class TestMainMultiTarget(_MultiCase):
+    def _installed(self, dest):
+        return os.path.isfile(os.path.join(dest, "__init__.py"))
+
+    def _flaky(self, bad_dir, message):
+        real = deploy.deploy
+        bad = os.path.realpath(bad_dir)
+
+        def flaky(mo2_dir=None, *a, **kw):
+            if os.path.realpath(mo2_dir) == bad:
+                raise deploy.DeployError(f"{message} {mo2_dir}")
+            return real(mo2_dir, *a, **kw)
+
+        return mock.patch.object(deploy, "deploy", side_effect=flaky)
+
+    def test_two_targets_are_both_deployed(self):
+        code, _out, err = self.run_main(f"{self.mo2};{self.mo2b}")
+        self.assertEqual(code, 0, err)
+        self.assertTrue(self._installed(self.dest))
+        self.assertTrue(self._installed(self.destb))
+        self.assertEqual(_snapshot(self.dest), _snapshot(self.destb))
+
+    def test_one_deployed_line_per_target(self):
+        _code, out, _err = self.run_main(f"{self.mo2};{self.mo2b}")
+        lines = [ln for ln in out.splitlines() if "Deployed" in ln]
+        self.assertEqual(len(lines), 2, out)
+        self.assertIn(os.path.normpath(self.dest), os.path.normpath(lines[0]))
+        self.assertIn(os.path.normpath(self.destb),
+                      os.path.normpath(lines[1]))
+
+    def test_restart_hint_printed_once(self):
+        _code, out, _err = self.run_main(f"{self.mo2};{self.mo2b}")
+        self.assertEqual(out.lower().count("restart mo2"), 1, out)
+
+    def test_single_target_back_compat(self):
+        code, out, _err = self.run_main(self.mo2)
+        self.assertEqual(code, 0)
+        self.assertEqual(out.lower().count("restart mo2"), 1, out)
+        self.assertEqual(len([ln for ln in out.splitlines()
+                              if "Deployed" in ln]), 1, out)
+        self.assertFalse(os.path.exists(self.destb))
+
+    def test_whitespace_and_empty_entries_still_deploy_both(self):
+        code, _out, err = self.run_main(f" ;{self.mo2} ;; {self.mo2b};")
+        self.assertEqual(code, 0, err)
+        self.assertTrue(self._installed(self.dest))
+        self.assertTrue(self._installed(self.destb))
+
+    def test_duplicate_target_is_deployed_once(self):
+        code, out, err = self.run_main(
+            f"{self.mo2};{self.mo2 + os.sep};{self.mo2b}")
+        self.assertEqual(code, 0, err)
+        lines = [ln for ln in out.splitlines() if "Deployed" in ln]
+        self.assertEqual(len(lines), 2, out)
+
+    def test_invalid_target_deploys_nothing_anywhere(self):
+        missing = os.path.join(self.tmp, "nope")
+        before = _snapshot(self.tmp)
+        code, out, err = self.run_main(
+            f"{self.mo2};{missing};{self.mo2b}")
+        self.assertNotEqual(code, 0)
+        self.assertIn(missing, err)
+        self.assertFalse(os.path.exists(self.dest))
+        self.assertFalse(os.path.exists(self.destb))
+        self.assertNotIn("Deployed", out)
+        # Only the .env written by run_main may differ.
+        after = _snapshot(self.tmp)
+        after.pop(".env", None)
+        before.pop(".env", None)
+        self.assertEqual(after, before)
+
+    def test_invalid_targets_are_all_named(self):
+        bad1 = os.path.join(self.tmp, "nope1")
+        bad2 = os.path.join(self.tmp, "nope2")
+        code, _out, err = self.run_main(f"{bad1};{self.mo2};{bad2}")
+        self.assertNotEqual(code, 0)
+        self.assertIn(bad1, err)
+        self.assertIn(bad2, err)
+        self.assertFalse(os.path.exists(self.dest))
+
+    def test_copy_failure_on_first_target_still_deploys_second(self):
+        with self._flaky(self.mo2, "boom copying to"):
+            code, out, err = self.run_main(f"{self.mo2};{self.mo2b}")
+        self.assertEqual(code, 1)
+        self.assertIn("boom copying to", err)
+        self.assertTrue(self._installed(self.destb))
+        self.assertFalse(self._installed(self.dest))
+        self.assertEqual(len([ln for ln in out.splitlines()
+                              if "Deployed" in ln]), 1, out)
+
+    def test_copy_failure_on_last_target_returns_one(self):
+        with self._flaky(self.mo2b, "boom on second"):
+            code, _out, err = self.run_main(f"{self.mo2};{self.mo2b}")
+        self.assertEqual(code, 1)
+        self.assertIn("boom on second", err)
+        self.assertTrue(self._installed(self.dest))
+
+    def test_restart_hint_not_printed_after_a_failure(self):
+        with self._flaky(self.mo2, "boom"):
+            _code, out, _err = self.run_main(f"{self.mo2};{self.mo2b}")
+        self.assertNotIn("restart mo2", out.lower())
+
+    def test_dry_run_across_two_targets_changes_nothing(self):
+        _write(os.path.join(self.dest, "stale.py"), "old")
+        before = _snapshot(self.tmp)
+        code, out, err = self.run_main(
+            f"{self.mo2};{self.mo2b}", ["--dry-run"])
+        self.assertEqual(code, 0, err)
+        before.pop(".env", None)
+        after = _snapshot(self.tmp)
+        after.pop(".env", None)
+        self.assertEqual(after, before)
+        self.assertEqual(
+            len([ln for ln in out.splitlines() if "Would deploy" in ln]),
+            2, out)
+        self.assertNotIn("Deployed", out)
+        self.assertNotIn("restart mo2", out.lower())
+
+    def test_dry_run_with_invalid_target_fails_without_changes(self):
+        missing = os.path.join(self.tmp, "nope")
+        code, _out, err = self.run_main(
+            f"{self.mo2};{missing}", ["--dry-run"])
+        self.assertNotEqual(code, 0)
+        self.assertIn(missing, err)
 
 
 if __name__ == "__main__":
