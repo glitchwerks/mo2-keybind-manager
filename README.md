@@ -67,7 +67,7 @@ virtual file system, so an edit lands in that mod's own file.
 | MCM Helper hotkeys | `MCM/Config/<Mod>/keybinds.json` + `MCM/Settings/keybinds.json` | user keys from Overwrite |
 | MCM Helper keymaps | `MCM/Config/<Mod>/config.json` + `settings.ini` + `MCM/Settings/<Mod>.ini` | user value replaces default; modifiers paired |
 | Vanilla controls | winning `Interface/Controls/PC/controlmap.txt`, else the bundled vanilla table, with `ControlMap_Custom.txt` applied over it | contexts from block order and headers; `!0,Event` references resolved |
-| SKSE plugins | `SKSE/Plugins/*.ini`, `.json`, `.toml` named in `rules/skse_keybinds.json` (18 plugins) | modifiers as a second setting, a value table, on/off flags or combo values like `0x2A+0x2F` |
+| SKSE plugins | `SKSE/Plugins/*.ini`, `.json`, `.toml` named in `rules/skse_keybinds.json` (19 plugins) | modifiers as a second setting, a value table, on/off flags or combo values like `0x2A+0x2F` |
 | ENB | `enblocal.ini` `[INPUT]` in the game folder or a Root Builder `Root/` folder | VK codes; `KeyCombination` held with the keys ENB documents as combinations; Global |
 | ReShade | `ReShade.ini` `[INPUT]`, same folders | `vk,ctrl,shift,alt`; Global |
 | Can't read | plain SkyUI MCMs, `GlobalValue` keymaps | keys live in the save; listed by name |

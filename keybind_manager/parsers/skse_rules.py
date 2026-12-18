@@ -116,6 +116,19 @@ def _code(text: str, codes: str, device: str = "") -> int | None:
     return value if value is not None else (0 if text in ("", "[]") else None)
 
 
+def _name_chord(text: str, device: str, limit) -> tuple[int, frozenset[int]] | None | str:
+    """A chord written as key names, the last one the key; "bad" if a name is unknown."""
+    codes = [name_to_code(part, device) for part in text.split("+")]
+    if None in codes or 0 in codes[:-1]:    # unknown name, or "None" used as a modifier
+        return "bad"
+    key, mods = codes[-1], frozenset(codes[:-1])
+    if is_unbound(key):
+        return "bad" if mods else None      # "CTRL+" has a modifier and no key
+    if limit is not None and key >= limit:
+        return None
+    return (key, mods) if all(map(is_valid_code, {key, *mods})) else "bad"
+
+
 def _chord(text: str, rule: dict) -> tuple[int, frozenset[int]] | None | str:
     """(key, modifiers); None = no key; "bad" = unreadable value."""
     limit = rule.get("unbound_at_or_above")
@@ -124,6 +137,8 @@ def _chord(text: str, rule: dict) -> tuple[int, frozenset[int]] | None | str:
         stripped = _unquote(text)
         if stripped in ("", "[]"):
             return None
+        if codes == "name":     # key names joined by +: CTRL+F12, ALT+Numpad0
+            return _name_chord(stripped, rule.get("device", ""), limit)
         chord = parse_chord(stripped)
         if chord is None:
             return None if all(parse_int(p) is not None for p in
