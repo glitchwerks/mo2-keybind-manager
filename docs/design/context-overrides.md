@@ -12,8 +12,10 @@ The change lets the user set the context themselves, per bind or for a whole mod
 
 These are decided by the user. The builder does not revisit them.
 
-- **Per-bind override.** The detail pane has a Context control to pick a bind's context. "Use detected" clears the override.
-- **Mod-level override.** One stored setting per mod moves all of that mod's binds, including keys a later version of the mod adds. It is an inherited setting, not a one-time bulk apply. The detail pane has an "Apply to all <mod> binds" action that sets or clears it.
+- **Per-bind override.** The detail pane's Context row is a dropdown to pick a bind's context. "Use detected" clears the override. The dropdown sets only the per-bind override.
+- **Mod-level override.** One stored setting per mod moves all of that mod's binds, including keys a later version of the mod adds. It is an inherited setting, not a one-time bulk apply. It is managed in a separate **Mod contexts window**, not in the detail pane (the pane's former "Apply to all <mod> binds" button is gone).
+- **Mod contexts window.** A non-modal tool window listing every mod and, under it, every key with its mod and key state. It sets, shows and clears both kinds of override. Opened by a **Contexts…** button next to Keys and by Ctrl+M. Changes apply live, with no Save or Cancel. Details are in "Mod contexts window" below.
+- **Grouping in the window.** A **Group by** switch (None or Context) groups mods by their mod-level context only. A mod with no mod override whose keys were detected in more than one context goes in its own **Mixed** group. A key's own override never moves its mod. Group by and the Overridden only toggle are remembered between sessions.
 - **Precedence**, highest first: per-bind override, mod override, rules (`rules/contexts.json`, or a `context` in an SKSE rule), assumed Gameplay.
 - **Any bind can be overridden**, including ones a rule already knows.
 - **Conflicts reflect overrides.** An override changes the context the conflict engine sees, not only what is displayed.
@@ -26,8 +28,9 @@ These are decided by the user. The builder does not revisit them.
 
 ## Goals
 
-- A wrong or missing context is fixed in two clicks, for one bind or for a whole mod.
+- A wrong or missing context is fixed in two clicks for one bind (detail pane), or in one dropdown for a whole mod (Mod contexts window).
 - A mod with many keys needs one action, not one per key.
+- The user can see every override, and every mod's state, in one place.
 - Table, pills and conflict marks update as soon as the override changes, with no rescan.
 
 ## Non-goals
@@ -37,6 +40,8 @@ These are decided by the user. The builder does not revisit them.
 - No new custom context names. Choices are Global and the contexts already in the scan.
 - No import or export of overrides.
 - No sidebar right-click shortcut for a mod-level override. It may follow later.
+- No link from the detail pane to the Mod contexts window. The user did not choose one; the toolbar button and Ctrl+M are the ways in.
+- No Save or Cancel in the window; changes are live.
 
 ## Approaches considered
 
@@ -44,7 +49,7 @@ These are decided by the user. The builder does not revisit them.
 - **B. Write the context into the mod's files.** Rejected: v1 is read-only, and these plugins do not read a context setting.
 - **C. Apply overrides inside the scan pipeline.** Chosen. The override step runs after the frameworks and contexts rules and before bind numbering and the conflict engine. When an override changes, only the override step and the conflict engine re-run over the binds already parsed, so no file is re-read. The step is pure, so it is Qt-free and unit-testable.
 
-Granularity: per-mod only cannot express a mod with mixed contexts (Photo Mode, say), and per-bind only is tedious for a mod with many keys. The user chose both. For the mod level, a one-time bulk apply was weighed against a stored inherited setting; the user chose the stored setting.
+Granularity: per-mod only cannot express a mod with mixed contexts (Photo Mode, say), and per-bind only is tedious for a mod with many keys. The user chose both. For the mod level, a one-time bulk apply was weighed against a stored inherited setting; the user chose the stored setting. For where to manage it, mockups were compared: a button in the detail pane (the first design) lost to a separate window that lists every mod and key, because the pane shows one bind and cannot show a mod's overall state.
 
 ## Design
 
@@ -66,21 +71,47 @@ Binds are numbered after the step, as now, so ids stay in order. A re-run renumb
 
 ### Detail pane
 
-`DetailPane` in `ui/widgets.py` gains a Context control below the existing grid, sketched here:
+`DetailPane` in `ui/widgets.py` gains a Context dropdown below the existing grid, sketched here:
 
 ```
-Context   Global (set by you)          detected: Gameplay (assumed)
-          [ Global           v ]       Choices: Global, Gameplay, Favorites menu, ..., Use detected
-          [ Apply to all Skyrim Upscaler binds ]
+Context   [ Global (set by you, mod)  v ]
+          Detected: Gameplay (assumed)
+          Choices: Global, Gameplay, Favorites menu, ..., Use detected
 ```
 
-- Picking a context sets the per-bind override. "Use detected" removes it.
-- "Apply to all <mod> binds" sets the mod override to the control's current choice. When a mod override exists the same button clears it. Exact wording and layout are the builder's.
-- `view.Detail` gains the fields the pane needs (detected context, whether the override is per-bind, whether the mod has one). `view.context_text` returns "(set by you)" for an overridden bind.
+- The dropdown lists Global, the contexts in the scan and "Use detected". Picking a context sets the per-bind override; "Use detected" removes it. It never touches the mod override.
+- Under it: "Detected: <context> (assumed)" or "(by rule)", shown whenever the bind is overridden.
+- When a mod-wide setting is what puts the bind in its context, the dropdown shows the effective context marked "(set by you, mod)". Picking a context then adds a per-bind override on top, which wins.
+- There is no mod-wide button in the pane and no link to the window.
+- `view.Detail` gains the fields the pane needs (detected context, which kind of override applies). `view.context_text` returns "(set by you)" for an overridden bind.
+
+### Mod contexts window
+
+A non-modal tool window on top of the dialog (`ui/mod_contexts.py`), sketched here:
+
+```
+Mod contexts      Group by [None|Context]   [ filter mods or keys ]   [ ] Overridden only
+v  Skyrim Upscaler   6 keys   detected Gameplay   [mod set]        All keys [ Global v ]
+     ACTION            KEY          DETECTED       USE
+     Screenshot        [Ctrl][F12]  Gameplay       Mod setting · Global
+     Toggle menu       [End]        Gameplay       Menu Mode (you)   <- per-key override, gold
+>  Wheeler           2 keys   detected Gameplay                      All keys [ Detected v ]
+N mods and M keys overridden                                  [ Clear all ]  [ Close ]
+```
+
+- **Opening.** The **Contexts…** button in the toolbar controls row next to **Keys**, and **Ctrl+M** anywhere in the dialog. The tooltip names Ctrl+M. The window opens at the top of the list. There is no sidebar right-click entry and no detail-pane link.
+- **Tree.** Each mod is a full-width band that spans every column, open or closed (it does not shrink to the first cell when expanded). The band holds the expand arrow, mod name, key count, "detected <context>" (the detected contexts listed when mixed), a gold "mod set" badge when a mod override exists, and on the right "All keys" with a dropdown (Detected, Global, the scan's contexts) that sets or clears the mod override.
+- **Keys.** Expanding a mod shows its keys in columns ACTION, KEY (key caps), DETECTED, USE. USE is a per-key dropdown. A key that follows the mod setting reads "Mod setting · <context>" (muted). A per-key override reads the context followed by "(you)" in gold. Choosing the mod-setting or detected entry clears the per-key override.
+- **Header.** The **Group by** switch (None or Context), a filter box (matches mod names or keys), and an **Overridden only** toggle (mods with a mod override or a per-key override; for those, the keys shown are the overridden ones, or all of them when the mod itself is overridden).
+- **Group by Context.** Mods are grouped by their mod-level context only: the mod override if set, else the detected context shared by all its keys. A key's own override never moves its mod. A mod with no mod override whose keys were detected in more than one context goes in the **Mixed** group. Group header rows show the name (Cinzel caps, gold) and "N mods · M keys".
+- **Order.** Mods A to Z. With grouping: Global first, then other contexts A to Z, Mixed last.
+- **Footer.** "N mods and M keys overridden" (singular "mod"/"key" at 1), **Clear all** (asks for confirmation, then removes every override, stale entries included), and **Close**.
+- **Live.** Every dropdown change updates the main table, pills and conflict marks at once through the same re-run the detail pane uses. The window repaints from the new scan result and keeps its open mods.
+- **Logic split.** The row model (mod-level context, grouping, counts, filter, overridden-only) is pure and lives in `view.py`; the window only paints it.
 
 ### Dialog
 
-The dialog loads overrides from the store at start, holds them as plain data, and saves on change. After a change it re-runs the second half of the scan and refreshes the table, pills, sidebar and detail pane through the path a rescan already takes. The selected bind stays selected by `stable_key`. Sidebar counts follow, because the sidebar is built from the scan (see [context-sidebar.md](context-sidebar.md)).
+The dialog loads overrides from the store at start, holds them as plain data, and saves on change. After a change from the pane or the window it re-runs the second half of the scan and refreshes the table, pills, sidebar, detail pane and the window through the path a rescan already takes. The selected bind stays selected by `stable_key`. Sidebar counts follow, because the sidebar is built from the scan (see [context-sidebar.md](context-sidebar.md)). The dialog owns one window instance, hidden until opened, with a **Contexts…** button in the controls row and a `Ctrl+M` shortcut beside the existing `Ctrl+B`.
 
 ### Storage
 
@@ -93,9 +124,11 @@ One persistent key, for example `context_overrides`, holds JSON:
 
 The key name and exact format are the builder's call within this shape. A value that is missing, not valid JSON, or the wrong shape is ignored as no overrides and never raises. An entry whose value is not a string is dropped on load.
 
+The window's Group by choice and Overridden only toggle are two more small store entries, saved and restored like the Keys popup choice. A missing or unknown value restores the default (None, off).
+
 ## Left to the builder
 
-- Exact widget layout and wording in the detail pane.
+- Exact widget layout and wording in the detail pane and the window, beyond the strings above.
 - The name of the new model field.
 - Whether the scan is split into two functions or one function takes a parsed-binds argument.
 
@@ -124,10 +157,16 @@ Scanner: a case where moving a mod to Global creates a conflict with another mod
 
 `tests/test_dialog.py` (offscreen PyQt6, skipped without it; CI sets `REQUIRE_QT=1`), with the `MemoryStore` in that file:
 
-- The detail pane Context control sets a per-bind override and the table, pills and conflict marks update without a rescan; "Use detected" reverts it.
-- "Apply to all <mod> binds" moves every bind of that mod and clears on a second use.
+- The detail pane Context dropdown sets a per-bind override and the table, pills and conflict marks update without a rescan; "Use detected" reverts it. It shows "(set by you, mod)" when a mod override applies.
 - "(set by you)" shows in the Context cell and detail pane; the detected context shows in the pane.
-- Persistence round trip: set overrides, close, open a new dialog on the same store, and see the same contexts.
+- The pane has no "Apply to all" button.
+- The Contexts… button and Ctrl+M open the window.
+- The mod dropdown sets and clears a mod override and the main table updates; the per-key dropdown sets and clears a per-key override, and "Mod setting" clears it.
+- Group by Context puts mods in Global, other contexts and Mixed, and a per-key override does not move its mod.
+- Clear all asks first; declining changes nothing, accepting removes every override.
+- Persistence round trip: set overrides, close, open a new dialog on the same store, and see the same contexts; Group by and Overridden only come back too.
+
+The window's row model, in `tests/test_view.py`: mod-level context, Mixed detection, group order (Global, A to Z, Mixed last), counts, text filter, overridden-only, and that a per-key override does not change a mod's group.
 
 Run the full suite from the repo root with `python -m unittest discover -s tests -t . -v`.
 
@@ -136,8 +175,9 @@ Run the full suite from the repo root with `python -m unittest discover -s tests
 - `keybind_manager/scanner.py`: `scan`, `apply_contexts`, `load_contexts`.
 - `keybind_manager/model.py`: `Keybind` (`context`, `context_known`, `stable_key`).
 - `keybind_manager/view.py`: `context_text`, `visible`, `Detail`, `detail`.
-- `keybind_manager/ui/widgets.py`: `DetailPane`. `keybind_manager/ui/bind_model.py`: the Context cell tooltip.
-- `keybind_manager/ui/dialog.py`: `ScanWorker`, `Store`, the `hidden_contexts` read and write.
+- `keybind_manager/ui/widgets.py`: `DetailPane`, `KeysPopup`, `SegmentedControl`, `KeyCaps`. `keybind_manager/ui/bind_model.py`: the Context cell tooltip.
+- `keybind_manager/ui/dialog.py`: `ScanWorker`, `Store`, the `hidden_contexts` and `group_by` read and write, the controls row, the `Ctrl+B` shortcut.
+- `keybind_manager/view.py`: `GROUPINGS`, the Keys popup helpers (the pattern for pure window logic).
 - `keybind_manager/plugin_tools.py`: the persistent store wrapper over `organizer.persistent` / `setPersistent`.
 - `keybind_manager/rules/skse_keybinds.json`: the Skyrim Upscaler rule.
 - `CLAUDE.md` for the invariants and the test command.
