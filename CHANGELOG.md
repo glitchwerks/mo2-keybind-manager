@@ -5,6 +5,8 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-18
+
 ### Added
 
 - **Skyrim Upscaler hotkeys:** the six hotkeys in `SKSE/Plugins/SkyrimUpscaler.ini` (screenshot, frame generation stage capture, toggle FrameWarp, toggle frame generation, toggle DLSS NR, toggle menu) are listed, including chords such as `CTRL+F12`.
