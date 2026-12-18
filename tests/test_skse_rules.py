@@ -4,7 +4,7 @@ import os
 import unittest
 
 from keybind_manager.keycodes import chord_label
-from keybind_manager.model import GAMEPLAY, BindStatus, SetIn
+from keybind_manager.model import GAMEPLAY, GLOBAL, BindStatus, SetIn
 from keybind_manager.parsers.skse_rules import RULES, SkseRulesParser
 from keybind_manager.vfs import DirVfs
 
@@ -280,6 +280,12 @@ class TestBehaviour(unittest.TestCase):
 
     def upscaler(self, hotkeys, **kw):
         return self.parse({UPSCALER: f"[Hotkeys]\n{hotkeys}\n"}, **kw)[0]
+
+    def test_upscaler_binds_are_global(self):
+        r = self.upscaler("mScreenshot = CTRL+F12\nmToggleMenu = End")
+        self.assertEqual(len(r.binds), 2)
+        for b in r.binds:
+            self.assertEqual((b.context, b.context_known), (GLOBAL, True), b.action)
 
     def test_upscaler_empty_and_none_are_unbound(self):
         for value in ("", "None"):

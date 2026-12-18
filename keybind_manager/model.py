@@ -86,6 +86,9 @@ class Keybind:
     layers: tuple[SourceRef, ...] = ()        # overridden copies / defaults
     unpaired_modifier: int | None = None      # set only for Unpaired rows
     can_store_modifier: bool = False          # False for MCM hotkeys and controlmap
+    override: str = ""               # "" | "bind" | "mod": who set the context, when the user did
+    detected_context: str = ""       # the context before the override (only when override is set)
+    detected_known: bool = False     # whether that context was known (only when override is set)
 
     @property
     def stable_key(self) -> str:

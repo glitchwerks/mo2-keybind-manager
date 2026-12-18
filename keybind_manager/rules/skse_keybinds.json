@@ -129,15 +129,15 @@
       "name": "Skyrim Upscaler",
       "files": ["SKSE/Plugins/SkyrimUpscaler.ini"],
       "binds": [
-        {"action": "Screenshot", "key": "Hotkeys:mScreenshot", "codes": "name", "combo": true},
+        {"action": "Screenshot", "key": "Hotkeys:mScreenshot", "codes": "name", "combo": true, "context": "Global"},
         {"action": "Frame generation stage capture", "key": "Hotkeys:mFGStageCapture",
-         "codes": "name", "combo": true},
+         "codes": "name", "combo": true, "context": "Global"},
         {"action": "Toggle FrameWarp", "key": "Hotkeys:mTogglePDFrameWarp",
-         "codes": "name", "combo": true},
+         "codes": "name", "combo": true, "context": "Global"},
         {"action": "Toggle frame generation", "key": "Hotkeys:mToggleFrameGen",
-         "codes": "name", "combo": true},
-        {"action": "Toggle DLSS NR", "key": "Hotkeys:mToggleDLSSNR", "codes": "name", "combo": true},
-        {"action": "Toggle menu", "key": "Hotkeys:mToggleMenu", "codes": "name", "combo": true}
+         "codes": "name", "combo": true, "context": "Global"},
+        {"action": "Toggle DLSS NR", "key": "Hotkeys:mToggleDLSSNR", "codes": "name", "combo": true, "context": "Global"},
+        {"action": "Toggle menu", "key": "Hotkeys:mToggleMenu", "codes": "name", "combo": true, "context": "Global"}
       ]
     },
     {
