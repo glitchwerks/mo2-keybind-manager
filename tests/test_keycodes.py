@@ -105,6 +105,33 @@ class TestNames(unittest.TestCase):
         self.assertEqual(name_to_code("Start", "gamepad"), 270)
         self.assertEqual(name_to_code("F10", "gamepad"), 0x44)
 
+    def test_generic_modifier_names_are_the_left_keys(self):
+        from keybind_manager.keycodes import name_to_code
+        self.assertEqual(name_to_code("CTRL"), 0x1D)
+        self.assertEqual(name_to_code("SHIFT"), 0x2A)
+        self.assertEqual(name_to_code("ALT"), 0x38)
+        self.assertEqual(name_to_code("ctrl"), 0x1D)
+        self.assertEqual(name_to_code("LCtrl"), 0x1D)
+
+    def test_numpad_digit_names(self):
+        from keybind_manager.keycodes import name_to_code
+        want = [0x52, 0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49]
+        for digit, code in enumerate(want):
+            self.assertEqual(name_to_code(f"Numpad{digit}"), code, digit)
+
+    def test_numpad_operator_names(self):
+        from keybind_manager.keycodes import name_to_code
+        want = {"NumpadAdd": 0x4E, "NumpadSubtract": 0x4A,
+                "NumpadMultiply": 0x37, "NumpadDivide": 0xB5,
+                "NumpadDecimal": 0x53, "NumpadEnter": 0x9C}
+        for name, code in want.items():
+            self.assertEqual(name_to_code(name), code, name)
+
+    def test_existing_names_unchanged_by_numpad_names(self):
+        from keybind_manager.keycodes import name_to_code
+        self.assertEqual(name_to_code("End"), 0xCF)
+        self.assertEqual(name_to_code("0"), 0x0B)
+
 
 if __name__ == "__main__":
     unittest.main()

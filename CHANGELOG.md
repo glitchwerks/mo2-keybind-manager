@@ -7,6 +7,8 @@ All notable changes to this project are documented here. This project adheres to
 
 ### Added
 
+- **Skyrim Upscaler hotkeys:** the six hotkeys in `SKSE/Plugins/SkyrimUpscaler.ini` (screenshot, frame generation stage capture, toggle FrameWarp, toggle frame generation, toggle DLSS NR, toggle menu) are listed, including chords such as `CTRL+F12`.
+- **Name-based chords:** an SKSE rule with `"codes": "name"` and `"combo": true` reads key names joined by `+`. `CTRL`, `SHIFT` and `ALT` are accepted as the left keys, as are `Numpad0` to `Numpad9`, `NumpadAdd`, `NumpadSubtract`, `NumpadMultiply`, `NumpadDivide`, `NumpadDecimal` and `NumpadEnter`. An empty value is unbound; a trailing `+` or a name with no key code is reported as a warning.
 - **Deploy script:** `MO2_DIR` in `.env` may list several MO2 install folders separated by `;` (for example `MO2_DIR=C:/Modding/MO2;D:/Test/MO2`), and `python tools/deploy.py` deploys to each. Whitespace around entries is trimmed, empty entries are ignored and duplicates are deployed once. All targets are validated first, and nothing is deployed if any is invalid. If a copy to one target fails, the others are still deployed and the script exits 1. A single path works as before.
 
 ## [1.1.0] - 2026-12-13

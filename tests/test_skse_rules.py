@@ -12,6 +12,19 @@ from .helpers import TempTree
 
 P = "SKSE/Plugins"
 
+UPSCALER_INI = (
+    "[Frame Generation]\nmEnable = true\n\n"
+    "[Hotkeys]\nmScreenshot = CTRL+F12\nmFGStageCapture = CTRL+SHIFT+F11\n\n\n"
+    "#Toggle FrameWarp.\nmTogglePDFrameWarp = NumpadAdd\n\n"
+    "#Toggle frame generation.\nmToggleFrameGen = NumpadMultiply\n\n"
+    "#Toggle DLSS NR.\nmToggleDLSSNR = NumpadSubtract\n\n"
+    "# Key names, not key codes. Example: CTRL+F1, ALT+Numpad0, CTRL+SHIFT+End.\n"
+    "# Empty value or None disables a shortcut.\n"
+    "mToggleMenu = End\n\n"
+    "[Menu]\nmFontSize = 24\n"
+)
+UPSCALER = f"mods/Skyrim Upscaler/{P}/SkyrimUpscaler.ini"
+
 # (mod folder, file, content, {action: expected key label or status})
 CASES = [
     ("SSE Display Tweaks", "SSEDisplayTweaks.ini",
@@ -78,6 +91,13 @@ CASES = [
                  "toggleUserDefinedOffsetGroupKey": -1}, indent=4),
      {"Toggle SmoothCam": "RAlt", "Swap shoulder": "V", "Next preset": BindStatus.UNBOUND,
       "Apply Z offset": BindStatus.UNBOUND, "Toggle user offset group": BindStatus.UNBOUND}),
+    ("Skyrim Upscaler", "SkyrimUpscaler.ini", UPSCALER_INI,
+     {"Screenshot": chord_label(0x58, {0x1D}),
+      "Frame generation stage capture": chord_label(0x57, {0x1D, 0x2A}),
+      "Toggle FrameWarp": chord_label(0x4E, set()),
+      "Toggle frame generation": chord_label(0x37, set()),
+      "Toggle DLSS NR": chord_label(0x4A, set()),
+      "Toggle menu": chord_label(0xCF, set())}),
 ]
 
 
@@ -257,6 +277,44 @@ class TestBehaviour(unittest.TestCase):
             r = SkseRulesParser(os.path.join(root, "rules.json")).parse(DirVfs(root))
         self.assertEqual(r.warnings, [])
         self.assertEqual([outcome(b) for b in r.binds], ["LAlt + M", "F10"])
+
+    def upscaler(self, hotkeys, **kw):
+        return self.parse({UPSCALER: f"[Hotkeys]\n{hotkeys}\n"}, **kw)[0]
+
+    def test_upscaler_empty_and_none_are_unbound(self):
+        for value in ("", "None"):
+            r = self.upscaler(f"mScreenshot = {value}")
+            self.assertEqual([(b.action, b.status) for b in r.binds],
+                             [("Screenshot", BindStatus.UNBOUND)], value)
+            self.assertEqual(r.warnings, [], value)
+
+    def test_upscaler_modifier_without_key_warns(self):
+        r = self.upscaler("mScreenshot = CTRL+")
+        self.assertEqual([b for b in r.binds if b.chord], [])
+        self.assertEqual(len(r.warnings), 1)
+        self.assertIn("mScreenshot", r.warnings[0])
+
+    def test_upscaler_key_without_directinput_code_warns(self):
+        r = self.upscaler("mScreenshot = CTRL+F20")
+        self.assertEqual([b for b in r.binds if b.chord], [])
+        self.assertEqual(len(r.warnings), 1)
+        self.assertIn("mScreenshot", r.warnings[0])
+
+    def test_upscaler_names_ignore_case(self):
+        r = self.upscaler("mFGStageCapture = ctrl+shift+f11")
+        self.assertEqual([outcome(b) for b in r.binds],
+                         [chord_label(0x57, {0x1D, 0x2A})])
+        self.assertEqual(r.warnings, [])
+
+    def test_upscaler_overwrite_wins_owner_stays(self):
+        r, _ = self.parse({
+            UPSCALER: "[Hotkeys]\nmScreenshot = CTRL+F12\n",
+            f"overwrite/{P}/SkyrimUpscaler.ini": "[Hotkeys]\nmScreenshot = ALT+F9\n",
+        })
+        b = r.binds[0]
+        self.assertEqual(b.mod, "Skyrim Upscaler")
+        self.assertEqual(outcome(b), chord_label(0x43, {0x38}))
+        self.assertEqual(b.source.set_in, SetIn.OVERWRITE)
 
 
 if __name__ == "__main__":

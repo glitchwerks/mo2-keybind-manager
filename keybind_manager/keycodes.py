@@ -174,6 +174,11 @@ NAME_ALIASES = {
     "pageup": 0xC9, "pagedown": 0xD1, "pgup": 0xC9, "pgdn": 0xD1, "del": 0xD3, "ins": 0xD2,
     "tilde": 0x29, "grave": 0x29, "printscreen": 0xB7, "lb": 274, "rb": 275,
     "lt": 280, "rt": 281, "start": 270, "back": 271, "select": 271,
+    "ctrl": 0x1D, "shift": 0x2A, "alt": 0x38,       # the generic names mean the left key
+    "numpad0": 0x52, "numpad1": 0x4F, "numpad2": 0x50, "numpad3": 0x51, "numpad4": 0x4B,
+    "numpad5": 0x4C, "numpad6": 0x4D, "numpad7": 0x47, "numpad8": 0x48, "numpad9": 0x49,
+    "numpadadd": 0x4E, "numpadsubtract": 0x4A, "numpadmultiply": 0x37, "numpaddivide": 0xB5,
+    "numpaddecimal": 0x53, "numpadenter": 0x9C,
 }
 UNBOUND_NAMES = frozenset({"", "none", "off", "disabled", "-1"})   # "0" is the 0 key
 
