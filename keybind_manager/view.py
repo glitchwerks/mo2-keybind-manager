@@ -379,7 +379,40 @@ def set_in_text(b: Keybind) -> str:
 
 
 def context_text(b: Keybind) -> str:
+    if b.override:
+        return f"{b.context} (set by you)"
     return b.context if b.context_known else f"{b.context} (assumed)"
+
+
+def detected_label(b: Keybind) -> str:
+    """The context the rules found for the bind, ignoring any override."""
+    context, known = (b.detected_context, b.detected_known) if b.override         else (b.context, b.context_known)
+    return context if known else f"{context} (assumed)"
+
+
+def detected_text(b: Keybind) -> str:
+    """The detected context of an overridden bind, else empty."""
+    return detected_label(b) if b.override else ""
+
+
+def override_label(b: Keybind) -> str:
+    """The detail pane dropdown's current text; empty when not overridden."""
+    if b.override == "mod":
+        return f"{b.context} (set by you, mod)"
+    return b.context if b.override else ""
+
+
+def context_tip(b: Keybind) -> str:
+    """Tooltip of the Context cell."""
+    if b.override:
+        return f"Set by you. Detected: {detected_label(b)}."
+    return "" if b.context_known else         "Mod files don't record where a key works; Gameplay is assumed."
+
+
+def context_choices(binds: list[Keybind]) -> list[str]:
+    """Global first, then every context in the scan (detected or set) A to Z."""
+    found = {c for b in binds for c in (b.context, b.detected_context) if c}
+    return ["Global"] + sorted(found - {"Global"}, key=str.casefold)
 
 
 def modifier_note(b: Keybind, result: ScanResult) -> str:
@@ -680,6 +713,8 @@ class Detail:
     layers: list[str]
     path: str
     line: int | None
+    detected: str               # the detected context when overridden, else ""
+    override: str               # "", "bind" or "mod"
 
 
 def fold_by_mod(binds: list[Keybind]) -> list[str]:
@@ -737,7 +772,8 @@ def detail(b: Keybind, result: ScanResult) -> Detail:
               + (f" · {r.raw_value}" if r.raw_value else "")
               + (f" · line {r.line}" if r.line else "") for r in b.layers]
     return Detail(mods, key, b.action, b.mod, fold_by_mod(conflicting), overlaps, notes,
-                  modifier_of, grid, layers, src.real_path, src.line)
+                  modifier_of, grid, layers, src.real_path, src.line,
+                  detected_text(b), b.override)
 
 
 LIMITS = ("Binds stored in save games (plain SkyUI MCM, MCM Helper GlobalValue keymaps) "

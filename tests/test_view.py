@@ -1,8 +1,9 @@
 """What the dialog shows, checked on the golden scan without Qt."""
 import os
 import unittest
+from dataclasses import replace
 
-from keybind_manager import conflicts, view
+from keybind_manager import conflicts, scanner, view
 from keybind_manager.model import GLOBAL, ScanResult, Severity
 from keybind_manager.scanner import scan
 from keybind_manager.vfs import DirVfs
@@ -183,6 +184,69 @@ class TestDetail(unittest.TestCase):
         unbound = find("SmoothCam", "Toggle SmoothCam")
         self.assertEqual(view.key_text(unbound), "—")
         self.assertEqual(view.set_in_text(unbound), "Unbound")
+
+
+
+class TestOverrideText(unittest.TestCase):
+    NONE = {"binds": {}, "mods": {}}
+
+    def overridden(self, b, scope="binds", context="Global"):
+        key = b.stable_key if scope == "binds" else b.mod
+        o = {"binds": {}, "mods": {}}
+        o[scope][key] = context
+        return scanner.apply_overrides(b, o)
+
+    def test_context_text_for_an_override(self):
+        plain = bind(1)
+        self.assertEqual(view.context_text(self.overridden(plain)), "Global (set by you)")
+        self.assertEqual(view.context_text(plain), "Gameplay (assumed)")
+        known = replace(bind(2), context="Photo Mode", context_known=True)
+        self.assertEqual(view.context_text(known), "Photo Mode")
+
+    def test_detected_text_and_tip(self):
+        plain = bind(1)
+        b = self.overridden(plain)
+        self.assertEqual(view.detected_text(b), "Gameplay (assumed)")
+        self.assertEqual(view.context_tip(b), "Set by you. Detected: Gameplay (assumed).")
+        self.assertEqual(view.detected_text(plain), "")
+        self.assertEqual(view.context_tip(plain),
+                         "Mod files don't record where a key works; Gameplay is assumed.")
+        known = replace(bind(2), context="Photo Mode", context_known=True)
+        self.assertEqual(view.context_tip(known), "")
+
+    def test_detail_carries_the_override(self):
+        plain = bind(1)
+        b = self.overridden(plain)
+        d = view.detail(b, ScanResult([b], [], {}))
+        self.assertEqual((d.detected, d.override), ("Gameplay (assumed)", "bind"))
+        self.assertIn(("Context", "Global (set by you)"), d.grid)
+        p = view.detail(plain, ScanResult([plain], [], {}))
+        self.assertEqual((p.detected, p.override), ("", ""))
+
+    def test_detected_label_and_override_label(self):
+        plain = bind(1)
+        by_bind = self.overridden(plain)
+        by_mod = self.overridden(plain, "mods")
+        self.assertEqual(view.detected_label(by_bind), "Gameplay (assumed)")
+        self.assertEqual(view.override_label(by_bind), "Global")
+        self.assertEqual(view.override_label(by_mod), "Global (set by you, mod)")
+        self.assertEqual(view.override_label(plain), "")
+        self.assertEqual(view.detected_label(plain), "Gameplay (assumed)")
+        known = replace(bind(2), context="Photo Mode", context_known=True)
+        self.assertEqual(view.detected_label(known), "Photo Mode")
+        self.assertEqual(view.detected_label(self.overridden(known)), "Photo Mode")
+
+    def test_context_choices(self):
+        photo = replace(bind(3), context="Photo Mode", context_known=True)
+        binds = [bind(1), bind(2, context="Menu Mode"), self.overridden(photo)]
+        self.assertEqual(view.context_choices(binds),
+                         ["Global", "Gameplay", "Menu Mode", "Photo Mode"])
+        self.assertEqual(view.context_choices([bind(1), bind(2, context="Menu Mode")])[0],
+                         "Global")
+
+    def test_context_choices_keep_a_stored_context_no_bind_has(self):
+        b = self.overridden(bind(1), context="Gone Mode")
+        self.assertIn("Gone Mode", view.context_choices([b]))
 
 
 if __name__ == "__main__":

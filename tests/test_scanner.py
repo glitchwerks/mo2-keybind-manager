@@ -1,6 +1,7 @@
 """End-to-end scan of the synthetic modlist in tests/fixtures/modlist."""
 import copy
 import dataclasses
+import json
 import unittest
 
 from keybind_manager import scanner
@@ -195,6 +196,43 @@ class TestOverrides(unittest.TestCase):
             ScanResult([bind(1, mod="Up"), bind(2, 40, mod="Up", action="Added")], [], {}), o)
         self.assertEqual([b.context for b in first.binds], ["Global"])
         self.assertEqual([b.context for b in later.binds], ["Global", "Global"])
+
+
+
+class TestOverrideStorage(unittest.TestCase):
+    """The stored override string: tolerant loading, stable dumping."""
+
+    EMPTY = {"binds": {}, "mods": {}}
+
+    def test_load_valid(self):
+        raw = '{"binds": {"A|x": "Global"}, "mods": {"A": "Menu Mode"}}'
+        self.assertEqual(scanner.load_overrides(raw),
+                         {"binds": {"A|x": "Global"}, "mods": {"A": "Menu Mode"}})
+
+    def test_load_bad_input_is_no_overrides(self):
+        for raw in (None, "", "not json", "[1]", "3", '{"binds": 3}', '{"mods": ["a"]}', 7):
+            with self.subTest(raw=raw):
+                self.assertEqual(scanner.load_overrides(raw), self.EMPTY)
+
+    def test_load_drops_bad_entries(self):
+        raw = '{"binds": {"a": 1, "b": "Global", "c": ""}, "mods": {"m": null}}'
+        self.assertEqual(scanner.load_overrides(raw),
+                         {"binds": {"b": "Global"}, "mods": {}})
+
+    def test_dump_round_trip(self):
+        o = {"binds": {"A|x": "Global"}, "mods": {"B": "Menu Mode"}}
+        self.assertEqual(scanner.load_overrides(scanner.dump_overrides(o)), o)
+        self.assertEqual(set(json.loads(scanner.dump_overrides(o))), {"binds", "mods"})
+
+    def test_with_override(self):
+        o = {"binds": {"A|x": "Global"}, "mods": {}}
+        before = copy.deepcopy(o)
+        added = scanner.with_override(o, "mods", "B", "Menu Mode")
+        self.assertEqual(added, {"binds": {"A|x": "Global"}, "mods": {"B": "Menu Mode"}})
+        self.assertEqual(o, before)
+        removed = scanner.with_override(added, "binds", "A|x", None)
+        self.assertEqual(removed, {"binds": {}, "mods": {"B": "Menu Mode"}})
+        self.assertEqual(scanner.with_override(removed, "binds", "Missing|y", None), removed)
 
 
 if __name__ == "__main__":
