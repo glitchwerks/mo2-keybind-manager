@@ -9,9 +9,10 @@ import unittest.mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     from PyQt6.QtCore import QModelIndex, QPoint, QRect, Qt
+    from PyQt6.QtGui import QKeySequence, QShortcut
     from PyQt6.QtTest import QTest
-    from PyQt6.QtWidgets import (QAbstractButton, QApplication, QLabel, QPlainTextEdit,
-                                 QPushButton, QSplitter, QTabBar)
+    from PyQt6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QLabel, QLayout,
+                                 QMessageBox, QPlainTextEdit, QPushButton, QSplitter, QTabBar)
 
     from keybind_manager.ui.bind_model import ID_ROLE, KIND_ROLE
     from keybind_manager.ui.dialog import KeybindDialog, show_once
@@ -23,7 +24,7 @@ except ImportError:          # no PyQt6, or no Qt platform libraries
     QApplication = None
 
 from keybind_manager import conflicts, view
-from keybind_manager.scanner import scan
+from keybind_manager.scanner import apply_overrides, scan
 from keybind_manager.vfs import DirVfs
 
 from .helpers import FIXTURES
@@ -2000,6 +2001,335 @@ class TestContextOverridesDialog(unittest.TestCase):
         d.clear_overrides()
         self.assertEqual(d._overrides, self.EMPTY)
         self.assertEqual(self.pills(d), ("4 conflicts · 9 binds", "19 binds"))
+
+
+@unittest.skipIf(QApplication is None, "PyQt6 not available")
+class TestModContextsWindow(unittest.TestCase):
+    """The non-modal Mod contexts window and its dialog entry points (issue #34)."""
+
+    EMPTY = {"binds": {}, "mods": {}}
+    TDM = "True Directional Movement"
+    CONTEXTS = {"Global", "Gameplay", "Menu Mode", "Mixed"}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def open(self, store=None):
+        dialog = KeybindDialog(lambda: DirVfs(GOLDEN), "Test profile", store or MemoryStore())
+        self.addCleanup(dialog.deleteLater)
+        self.addCleanup(dialog.reject)
+        deadline = time.monotonic() + 10
+        while dialog.result is None and time.monotonic() < deadline:
+            self.app.processEvents()
+            if dialog._worker is not None:
+                dialog._worker.wait(50)
+        self.assertIsNotNone(dialog.result)
+        return dialog
+
+    def settle(self):
+        for _ in range(3):        # the tree is rebuilt from a zero-delay timer
+            self.app.processEvents()
+
+    def open_window(self, d):
+        d.show()
+        d.open_contexts()
+        self.settle()
+        return d.contexts_window
+
+    def bind(self, d, bind_id):
+        return next(b for b in d._full.binds if b.id == bind_id)
+
+    def pills(self, d):
+        return d.pills["conflicts"].text(), d.pills["binds"].text()
+
+    def choose(self, combo, text):
+        """Pick the item named text (or "text · ..." for the Mod setting entry)."""
+        items = [combo.itemText(i) for i in range(combo.count())]
+        index = next((i for i, t in enumerate(items) if t == text), None)
+        if index is None:
+            index = next((i for i, t in enumerate(items) if t.startswith(text + " ·")), None)
+        self.assertIsNotNone(index, f"{text!r} not in {items}")
+        combo.setCurrentIndex(index)
+        combo.activated.emit(index)
+        self.settle()
+
+    def items(self, w):
+        out = []
+
+        def walk(item):
+            out.append(item)
+            for i in range(item.childCount()):
+                walk(item.child(i))
+
+        for i in range(w.tree.topLevelItemCount()):
+            walk(w.tree.topLevelItem(i))
+        return out
+
+    def texts(self, w, item):
+        found = [item.text(c) for c in range(w.tree.columnCount())]
+        for c in range(w.tree.columnCount()):
+            widget = w.tree.itemWidget(item, c)
+            if widget is not None:
+                found += [label.text() for label in widget.findChildren(QLabel)]
+        return found
+
+    def mod_items(self, w, known):
+        """[(name, item)] for the mod bands, top to bottom."""
+        out = []
+        for item in self.items(w):
+            names = known & set(self.texts(w, item))
+            if names:
+                out.append((next(iter(names)), item))
+        return out
+
+    def mod_names(self, d):
+        known = {b.mod for b in d._full.binds}
+        return [name for name, _ in self.mod_items(d.contexts_window, known)]
+
+    def group_names(self, w):
+        names = []
+        for i in range(w.tree.topLevelItemCount()):
+            found = [t for t in self.texts(w, w.tree.topLevelItem(i)) if t in self.CONTEXTS]
+            if found:
+                names.append(found[0])
+        return names
+
+    def mods_under(self, w, group, known):
+        for i in range(w.tree.topLevelItemCount()):
+            item = w.tree.topLevelItem(i)
+            if group in self.texts(w, item):
+                return [n for n, _ in self.mod_items_in(w, item, known)]
+        return None
+
+    def mod_items_in(self, w, group_item, known):
+        out = []
+        for i in range(group_item.childCount()):
+            child = group_item.child(i)
+            names = known & set(self.texts(w, child))
+            if names:
+                out.append((next(iter(names)), child))
+        return out
+
+    def mod_item(self, d, mod):
+        known = {b.mod for b in d._full.binds}
+        return next(i for n, i in self.mod_items(d.contexts_window, known) if n == mod)
+
+    def expand(self, d, mod):
+        d.contexts_window.tree.expandItem(self.mod_item(d, mod))
+        self.settle()
+
+    def use_text(self, d, stable_key):
+        return d.contexts_window.key_combo(stable_key).currentText()
+
+    # ---- entry points ----------------------------------------------------------
+
+    def test_the_button_and_ctrl_m_open_the_window(self):
+        d = self.open()
+        d.show()
+        self.assertEqual(d.contexts_button.text(), "Contexts…")
+        self.assertIn("Ctrl+M", d.contexts_button.toolTip())
+        self.assertFalse(d.contexts_window.isVisible())
+        d.contexts_button.click()
+        self.settle()
+        self.assertTrue(d.contexts_window.isVisible())
+        d.contexts_window.hide()
+        shortcut = next(s for s in d.findChildren(QShortcut)
+                        if s.key() == QKeySequence("Ctrl+M"))
+        shortcut.activated.emit()
+        self.settle()
+        self.assertTrue(d.contexts_window.isVisible())
+        row = next(lay for lay in d.findChildren(QLayout) if lay.indexOf(d.keys_button) >= 0)
+        self.assertIs(row.itemAt(row.indexOf(d.keys_button) + 1).widget(), d.contexts_button)
+
+    def test_it_is_a_non_modal_tool_window_at_the_top(self):
+        d = self.open()
+        w = self.open_window(d)
+        self.assertFalse(w.isModal())
+        flags = w.windowFlags() & Qt.WindowType.WindowType_Mask
+        self.assertEqual(flags, Qt.WindowType.Tool)
+        w.resize(520, 160)
+        w.tree.expandAll()
+        self.settle()
+        bar = w.tree.verticalScrollBar()
+        self.assertGreater(bar.maximum(), 0)
+        bar.setValue(bar.maximum())
+        d.open_contexts()
+        self.settle()
+        self.assertEqual(bar.value(), 0)
+
+    def test_every_mod_is_a_full_width_band(self):
+        d = self.open()
+        w = self.open_window(d)
+        known = {b.mod for b in d._full.binds}
+        bands = self.mod_items(w, known)
+        names = [n for n, _ in bands]
+        self.assertEqual(names, sorted(known, key=str.casefold))
+        for _, item in bands:
+            self.assertTrue(item.isFirstColumnSpanned())
+        w.tree.expandAll()
+        self.settle()
+        for _, item in self.mod_items(w, known):
+            self.assertTrue(item.isFirstColumnSpanned())
+
+    # ---- the dropdowns ---------------------------------------------------------
+
+    def test_the_mod_dropdown_sets_and_clears_a_mod_override(self):
+        d = self.open()
+        w = self.open_window(d)
+        self.choose(w.mod_combo(self.TDM), "Menu Mode")
+        self.assertEqual(d._overrides["mods"], {self.TDM: "Menu Mode"})
+        for bind_id in (5, 6):
+            self.assertEqual(view.context_text(self.bind(d, bind_id)), "Menu Mode (set by you)")
+        self.assertEqual(self.pills(d), ("3 conflicts · 7 binds", "19 binds"))
+        self.assertIn("mod set", [t.lower() for t in self.texts(w, self.mod_item(d, self.TDM))])
+        self.assertEqual(w.summary.text(), "1 mod and 0 keys overridden")
+        self.choose(w.mod_combo(self.TDM), "Detected")
+        self.assertEqual(d._overrides, self.EMPTY)
+        self.assertEqual(self.pills(d), ("4 conflicts · 9 binds", "19 binds"))
+        self.assertNotIn("mod set", [t.lower() for t in self.texts(w, self.mod_item(d, self.TDM))])
+
+    def test_the_key_dropdown(self):
+        d = self.open()
+        w = self.open_window(d)
+        self.expand(d, self.TDM)
+        key = self.bind(d, 6).stable_key
+        self.assertEqual(self.use_text(d, key), "Mod setting · Gameplay")
+        self.choose(w.key_combo(key), "Global")
+        self.assertEqual(d._overrides["binds"], {key: "Global"})
+        self.assertEqual(self.use_text(d, key), "Global (you)")
+        self.assertEqual(view.context_text(self.bind(d, 6)), "Global (set by you)")
+        self.choose(w.key_combo(key), "Mod setting")
+        self.assertEqual(d._overrides["binds"], {})
+        # with a mod override, one key's choice leaves its sibling on the mod setting
+        d.set_mod_override(self.TDM, "Menu Mode")
+        self.settle()
+        self.expand(d, self.TDM)
+        sibling = self.bind(d, 5).stable_key
+        self.assertEqual(self.use_text(d, sibling), "Mod setting · Menu Mode")
+        self.choose(w.key_combo(key), "Global")
+        self.assertEqual(self.use_text(d, key), "Global (you)")
+        self.assertEqual(self.use_text(d, sibling), "Mod setting · Menu Mode")
+
+    def test_open_mods_stay_open_after_a_change(self):
+        d = self.open()
+        w = self.open_window(d)
+        self.expand(d, self.TDM)
+        self.assertTrue(self.mod_item(d, self.TDM).isExpanded())
+        self.choose(w.mod_combo(self.TDM), "Menu Mode")
+        self.assertTrue(self.mod_item(d, self.TDM).isExpanded())
+        self.assertFalse(self.mod_item(d, "Wheeler").isExpanded())
+
+    # ---- grouping, filtering, clearing -----------------------------------------
+
+    def test_group_by_context_with_mixed(self):
+        from keybind_manager.ui.mod_contexts import ModContextsWindow
+        from .helpers import bind
+
+        binds = [
+            bind(1, 10, mod="Mod G", context="Global"),
+            bind(2, 11, mod="Mod P", context="Gameplay", action="Open"),
+            bind(3, 12, mod="Mod P", context="Gameplay", action="Close"),
+            bind(4, 13, mod="Mod Q", context="Gameplay"),
+            bind(5, 14, mod="Mod Q", context="Menu Mode"),
+            bind(6, 15, mod="Mod R", context="Gameplay"),
+            bind(7, 16, mod="Mod R", context="Menu Mode"),
+        ]
+        overrides = {"binds": {}, "mods": {"Mod R": "Global"}}
+        binds = [apply_overrides(b, overrides) for b in binds]
+        choices = ["Global", "Gameplay", "Menu Mode"]
+        known = {b.mod for b in binds}
+        w = ModContextsWindow(None, "None", False)
+        self.addCleanup(w.deleteLater)
+        w.set_binds(binds, overrides, choices)
+        w.grouping.set_value("Context")
+        w.set_binds(binds, overrides, choices)
+        self.settle()
+        self.assertEqual(self.group_names(w), ["Global", "Gameplay", "Mixed"])
+        self.assertEqual(self.mods_under(w, "Global", known), ["Mod G", "Mod R"])
+        self.assertEqual(self.mods_under(w, "Mixed", known), ["Mod Q"])
+        groups = view.group_mods(view.mod_rows(binds, overrides), "Context")
+        top = {t for i in range(w.tree.topLevelItemCount())
+               for t in self.texts(w, w.tree.topLevelItem(i))}
+        self.assertIn(view.group_label(groups[0]), top)      # "2 mods · 2 keys"-style
+        # a per-key override never moves a mod
+        own = {"binds": {binds[1].stable_key: "Global"}, "mods": {"Mod R": "Global"}}
+        binds = [apply_overrides(b, own) for b in binds]
+        w.set_binds(binds, own, choices)
+        self.settle()
+        self.assertEqual(self.mods_under(w, "Gameplay", known), ["Mod P"])
+
+    def test_overridden_only_and_filter(self):
+        d = self.open()
+        w = self.open_window(d)
+        everything = self.mod_names(d)
+        d.set_mod_override(self.TDM, "Menu Mode")
+        d.set_bind_override(self.bind(d, 7).stable_key, "Global")
+        self.settle()
+        w.overridden_only.setChecked(True)
+        self.settle()
+        self.assertEqual(self.mod_names(d), sorted([self.TDM, "Wheeler"], key=str.casefold))
+        w.overridden_only.setChecked(False)
+        self.settle()
+        self.assertEqual(self.mod_names(d), everything)
+        w.filter_box.setText("toggle")
+        self.settle()
+        rows = view.mod_rows(d._full.binds, d._overrides, "toggle")
+        self.assertEqual(self.mod_names(d), [r.mod for r in rows])
+        self.assertTrue(0 < len(rows) < len(everything))
+        for row in rows:
+            self.expand(d, row.mod)
+            self.assertEqual(self.mod_item(d, row.mod).childCount(), len(row.keys))
+        w.filter_box.setText("")
+        self.settle()
+        self.assertEqual(self.mod_names(d), everything)
+
+    def test_clear_all_asks_first(self):
+        raw = '{"binds": {"Gone|x": "Global"}, "mods": {"Gone Mod": "Menu Mode"}}'
+        d = self.open(MemoryStore({"context_overrides": raw}))
+        w = self.open_window(d)
+        d.set_mod_override(self.TDM, "Menu Mode")
+        self.settle()
+        before = json.loads(json.dumps(d._overrides))
+        pills = self.pills(d)
+        with unittest.mock.patch.object(QMessageBox, "question",
+                                        return_value=QMessageBox.StandardButton.No):
+            w.clear_button.click()
+        self.settle()
+        self.assertEqual(d._overrides, before)
+        self.assertEqual(self.pills(d), pills)
+        with unittest.mock.patch.object(QMessageBox, "question",
+                                        return_value=QMessageBox.StandardButton.Yes):
+            w.clear_button.click()
+        self.settle()
+        self.assertEqual(d._overrides, self.EMPTY)
+        self.assertEqual(self.pills(d), ("4 conflicts · 9 binds", "19 binds"))
+        self.assertEqual(w.summary.text(), "0 mods and 0 keys overridden")
+
+    def test_close_hides_the_window(self):
+        d = self.open()
+        w = self.open_window(d)
+        self.assertTrue(w.isVisible())
+        w.close_button.click()
+        self.settle()
+        self.assertFalse(w.isVisible())
+        self.assertTrue(d.isVisible())
+
+    def test_group_by_and_overridden_only_persist(self):
+        store = MemoryStore()
+        d = self.open(store)
+        w = d.contexts_window
+        w.grouping.set_value("Context")
+        w.overridden_only.setChecked(True)
+        d.accept()
+        self.assertEqual(store.data["contexts_group"], "Context")
+        self.assertEqual(store.data["contexts_overridden_only"], "1")
+        again = self.open(store)
+        self.assertEqual(again.contexts_window.grouping.value(), "Context")
+        self.assertTrue(again.contexts_window.overridden_only.isChecked())
+        bogus = self.open(MemoryStore({"contexts_group": "Bogus"}))
+        self.assertEqual(bogus.contexts_window.grouping.value(), "None")
+        self.assertFalse(bogus.contexts_window.overridden_only.isChecked())
 
 
 if __name__ == "__main__":

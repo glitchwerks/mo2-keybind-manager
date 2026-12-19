@@ -95,7 +95,9 @@ def load_fonts() -> None:
 # darker fill, focus = a FOCUS_W gold ring (replaces the border; padding gives the
 # difference back so nothing shifts), disabled = muted text on a plain fill.
 QSS = """
-QDialog#KeybindDialog, QDialog#detailsBox {{ background: {ground}; }}
+QDialog#KeybindDialog, QDialog#detailsBox, QDialog#modContexts {{ background: {ground}; }}
+QLabel#modBadge {{ background: {badge_gold}; color: {gold_hi}; border-radius: {radius}px;
+  padding: 0 {sp_s}px; font-size: {fs_xs}px; }}
 QWidget {{ color: {bone}; }}
 QLabel {{ background: transparent; }}
 QLabel#title {{ font-family: "{heading}", serif; font-size: {fs_title}px; font-weight: 700;

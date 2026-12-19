@@ -33,6 +33,7 @@ from ..snapshot import capture
 from ..vfs import Vfs
 from . import theme
 from .bind_model import COL_KEY, COL_OPEN, ID_ROLE, KIND_ROLE, BindDelegate, BindModel
+from .mod_contexts import ModContextsWindow
 from .paint import make_icon
 from .sidebar import ContextSidebar
 from .widgets import DetailPane, DiamondDivider, KeysPopup, SegmentedControl
@@ -72,6 +73,7 @@ class Store:
 
 
 KEYS_BUTTON_W = 260
+CONTEXTS_BUTTON_W = 120
 
 
 class KeybindDialog(QDialog):
@@ -116,6 +118,8 @@ class KeybindDialog(QDialog):
         self._filter_timer.timeout.connect(self._refresh)
         QShortcut(QKeySequence.StandardKey.Find, self, self.filter_box.setFocus)
         QShortcut(QKeySequence("Ctrl+B"), self, self._toggle_sidebar)
+        QShortcut(QKeySequence("Ctrl+M"), self, self.open_contexts)
+        self._build_contexts_window()
         self._restore()
         QTimer.singleShot(0, self.rescan)
 
@@ -174,6 +178,11 @@ class KeybindDialog(QDialog):
         self.device.changed.connect(lambda _: self._refresh())
         controls.addWidget(self.device)
         controls.addWidget(self._build_keys_button())
+        self.contexts_button = QPushButton("Contexts…")
+        self.contexts_button.setToolTip("Set where a mod's keys work (Ctrl+M)")
+        self.contexts_button.setFixedWidth(CONTEXTS_BUTTON_W)
+        self.contexts_button.clicked.connect(self.open_contexts)
+        controls.addWidget(self.contexts_button)
         group_label = QLabel("Group by")
         group_label.setObjectName("muted")
         controls.addWidget(group_label)
@@ -468,6 +477,34 @@ class KeybindDialog(QDialog):
         if b is not None:
             self.set_bind_override(b.stable_key, context or None)
 
+    def _build_contexts_window(self) -> None:
+        """The hidden Mod contexts window, with the group and filter the store remembers."""
+        group = self._store.get("contexts_group", "None")
+        only = self._store.get("contexts_overridden_only", "") == "1"
+        w = ModContextsWindow(self, group if group in view.MOD_GROUPINGS else "None", only)
+        # A dropdown's signal makes a rebuild that destroys that dropdown, so apply it after
+        # the signal returns.
+        w.mod_chosen.connect(lambda mod, context: QTimer.singleShot(
+            0, lambda: self.set_mod_override(mod, context or None)))
+        w.key_chosen.connect(lambda key, context: QTimer.singleShot(
+            0, lambda: self.set_bind_override(key, context or None)))
+        w.clear_confirmed.connect(self.clear_overrides)
+        self.contexts_window = w
+
+    def open_contexts(self) -> None:
+        """Show the Mod contexts window, up to date and scrolled to the top."""
+        w = self.contexts_window
+        self._update_contexts_window()
+        w.scroll_to_top()
+        w.show()
+        w.raise_()
+        w.activateWindow()
+
+    def _update_contexts_window(self) -> None:
+        if self._full is not None:
+            self.contexts_window.set_binds(self._full.binds, self._overrides,
+                                           view.context_choices(self._full.binds))
+
     def set_bind_override(self, stable_key: str, context: str | None) -> None:
         """Set one bind's context, or clear it with None."""
         self._set_overrides(with_override(self._overrides, "binds", stable_key, context))
@@ -501,6 +538,7 @@ class KeybindDialog(QDialog):
         result = view.visible(self._full, self._hidden)
         self.result = result
         self._by_id = {b.id: b for b in result.binds}
+        self._update_contexts_window()
         self.sidebar.set_rows(view.build_tree(self._full, self._hidden))
         s = summary(result)
         self.pills["binds"].setText(f"{s.binds} binds")
@@ -779,9 +817,13 @@ class KeybindDialog(QDialog):
         self._store.set("modifiers", " ".join(sorted(self.modifiers)))
         self._store.set("hidden_contexts", "\n".join(sorted(self._hidden)))
         self._store.set("context_overrides", dump_overrides(self._overrides))
+        self._store.set("contexts_group", self.contexts_window.grouping.value())
+        self._store.set("contexts_overridden_only",
+                        "1" if self.contexts_window.overridden_only.isChecked() else "")
 
     def done(self, code: int) -> None:
         self._save()
+        self.contexts_window.hide()
         worker = self._worker
         if worker is not None and worker.isRunning():
             worker.done.disconnect()
