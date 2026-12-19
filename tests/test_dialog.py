@@ -2190,6 +2190,17 @@ class TestModContextsWindow(unittest.TestCase):
         self.assertEqual(self.pills(d), ("4 conflicts · 9 binds", "19 binds"))
         self.assertNotIn("mod set", [t.lower() for t in self.texts(w, self.mod_item(d, self.TDM))])
 
+    def test_a_scan_that_finishes_after_an_override_change_keeps_it(self):
+        d = self.open()
+        stale = d._full                      # what a worker started before the change returns
+        d.set_mod_override(self.TDM, "Menu Mode")
+        self.settle()
+        d._scanned(stale)                    # the worker finishes late
+        self.assertEqual(d._overrides["mods"], {self.TDM: "Menu Mode"})
+        for bind_id in (5, 6):
+            self.assertEqual(view.context_text(self.bind(d, bind_id)), "Menu Mode (set by you)")
+        self.assertEqual(self.pills(d), ("3 conflicts · 7 binds", "19 binds"))
+
     def test_the_key_dropdown(self):
         d = self.open()
         w = self.open_window(d)

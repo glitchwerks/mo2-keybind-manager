@@ -462,8 +462,9 @@ class KeybindDialog(QDialog):
         self.rescan_btn.setEnabled(True)
         self._status = ""
         self._set_stale(False)
-        self._full = result
-        self.footer_text.setText(view.footer_text(result))
+        # The worker saw the overrides as of scan start; keep any made since.
+        self._full = reapply(result, self._overrides)
+        self.footer_text.setText(view.footer_text(self._full))
         n = len(result.warnings)
         self.warnings_btn.setText(f"{n} warning{'s' * (n != 1)}")
         self.warnings_btn.setVisible(bool(n))
