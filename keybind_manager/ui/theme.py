@@ -103,6 +103,8 @@ QLabel {{ background: transparent; }}
 QLabel#title {{ font-family: "{heading}", serif; font-size: {fs_title}px; font-weight: 700;
   color: {gold_hi}; }}
 QLabel#profile, QLabel#muted {{ color: {dim}; }}
+QComboBox[tone="muted"] {{ color: {dim}; }}
+QComboBox[tone="gold"] {{ color: {gold_hi}; }}
 QPushButton {{ background: {raised}; color: {bone}; border: {border}px solid {line_hi};
   border-radius: {radius}px; padding: 0 {pad}px; min-height: {ctl_in}px; }}
 QPushButton:hover {{ border-color: {gold}; background: {hover}; }}

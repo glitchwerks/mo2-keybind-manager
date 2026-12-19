@@ -2,6 +2,7 @@
 import dataclasses
 import json
 import os
+import re
 import time
 import unittest
 import unittest.mock
@@ -2210,6 +2211,34 @@ class TestModContextsWindow(unittest.TestCase):
         self.choose(w.key_combo(key), "Global")
         self.assertEqual(self.use_text(d, key), "Global (you)")
         self.assertEqual(self.use_text(d, sibling), "Mod setting · Menu Mode")
+
+    def test_the_use_text_is_muted_or_gold(self):
+        from keybind_manager.ui import theme
+
+        d = self.open()
+        w = self.open_window(d)
+        self.expand(d, self.TDM)
+        key = self.bind(d, 6).stable_key
+        self.assertEqual(w.key_combo(key).property("tone"), "muted")
+        self.choose(w.key_combo(key), "Global")
+        self.assertEqual(w.key_combo(key).property("tone"), "gold")
+        self.choose(w.key_combo(key), "Mod setting")
+        self.assertEqual(w.key_combo(key).property("tone"), "muted")
+        # a mod override is still "Mod setting", so still muted
+        d.set_mod_override(self.TDM, "Menu Mode")
+        self.settle()
+        self.expand(d, self.TDM)
+        self.assertEqual(w.key_combo(key).property("tone"), "muted")
+        self.choose(w.key_combo(key), "Global")
+        self.assertEqual(w.key_combo(key).property("tone"), "gold")
+        # the stylesheet colours each tone from the palette
+        qss = theme.stylesheet()
+        muted = re.search(r'QComboBox\[tone="muted"\]\s*\{([^}]*)\}', qss)
+        gold = re.search(r'QComboBox\[tone="gold"\]\s*\{([^}]*)\}', qss)
+        self.assertIsNotNone(muted, "no QComboBox[tone=muted] rule")
+        self.assertIsNotNone(gold, "no QComboBox[tone=gold] rule")
+        self.assertIn(theme.PALETTE["dim"], muted.group(1))
+        self.assertIn(theme.PALETTE["gold_hi"], gold.group(1))
 
     def test_open_mods_stay_open_after_a_change(self):
         d = self.open()

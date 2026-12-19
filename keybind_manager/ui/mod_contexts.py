@@ -280,6 +280,7 @@ class ModContextsWindow(QDialog):
         parent.addChild(item)
         self.tree.setItemWidget(item, 1, _Chord(key.mods, key.key))
         combo = self._combo()
+        combo.setProperty("tone", "gold" if key.own else "muted")
         mod_setting = f"{MOD_SETTING} · {key.effective}" if not key.own else MOD_SETTING
         combo.addItem(mod_setting, "")
         for context in self._options(key.own):
