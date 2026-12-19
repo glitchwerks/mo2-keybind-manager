@@ -1,7 +1,7 @@
 """Small widgets from the mockup: divider, segmented control, key caps, detail pane."""
 from __future__ import annotations
 
-from PyQt6.QtCore import QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QFont, QPainter, QPen
 from PyQt6.QtWidgets import (QButtonGroup, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
                              QLineEdit, QPushButton, QScrollArea, QSizePolicy,
@@ -280,7 +280,9 @@ class DetailPane(QFrame):
         if self._mod_item and index == 0:
             return
         last = self.context_box.count() - 1
-        self.context_chosen.emit("" if index == last else self.context_box.itemText(index))
+        text = "" if index == last else self.context_box.itemText(index)
+        # Defer: the handler rebuilds context_box, which is unsafe inside its own activated signal.
+        QTimer.singleShot(0, lambda: self.context_chosen.emit(text))
 
     def _fill_context_box(self, d: view.Detail, choices, current: str) -> None:
         box = self.context_box
