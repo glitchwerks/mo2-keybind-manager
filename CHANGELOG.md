@@ -11,7 +11,7 @@ All notable changes to this project are documented here. This project adheres to
 
 ### Changed
 
-- **Skyrim Upscaler hotkeys are now Global**, so they no longer clash with Gameplay binds on the same key.
+- **Skyrim Upscaler hotkeys are now Global**, since they work everywhere, so they are checked against binds in every context.
 
 ## [1.2.0] - 2026-12-18
 
