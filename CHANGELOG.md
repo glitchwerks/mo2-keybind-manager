@@ -5,6 +5,14 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- **Context overrides:** pick a bind's context from the dropdown in the detail pane, or press Ctrl+M (or the Contexts… button) to open the Mod contexts window and set a whole mod, including keys a later version adds, or any single key. Group by Context and the Overridden only toggle help review what you changed. Choose Use detected (or Detected) to clear an override. An overridden bind shows "(set by you)" and counts in conflicts. Overrides are stored per MO2 instance and shared across profiles; mod files are never changed.
+
+### Changed
+
+- **Skyrim Upscaler hotkeys are now Global**, so they no longer clash with Gameplay binds on the same key.
+
 ## [1.2.0] - 2026-12-18
 
 ### Added
