@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PyQt6.QtCore import QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QPainter, QPen
-from PyQt6.QtWidgets import (QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel,
+from PyQt6.QtWidgets import (QButtonGroup, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
                              QLineEdit, QPushButton, QScrollArea, QSizePolicy,
                              QTreeWidget, QTreeWidgetItem, QVBoxLayout,
                              QWidget)
@@ -106,6 +106,8 @@ def _label(text: str = "", name: str = "", wrap: bool = False) -> QLabel:
     return lbl
 
 
+USE_DETECTED = "Use detected"
+
 TONES = {Severity.CONFLICT: "conflict", Severity.OVERLAP: "overlap",
          Severity.MODIFIER_WARNING: "modifier"}
 
@@ -135,6 +137,8 @@ class DetailPane(QFrame):
     folder_requested = pyqtSignal()
     copy_requested = pyqtSignal()
     jump_requested = pyqtSignal(int)      # bind id of a "Used as modifier in" row
+    context_chosen = pyqtSignal(str)      # a context for this bind; "" = use detected
+    _mod_item = False                     # the dropdown's first item shows a mod-wide override
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -179,6 +183,14 @@ class DetailPane(QFrame):
         self.grid.setColumnMinimumWidth(0, 88)
         self.grid.setColumnStretch(1, 1)
         lay.addLayout(self.grid)
+
+        # Sets this bind's context. The grid's Context row above says what it is now.
+        self.context_box = QComboBox()
+        self.context_box.setObjectName("contextBox")
+        self.context_box.activated.connect(self._context_activated)
+        lay.addWidget(self.context_box)
+        self.detected_label = _label(name="muted", wrap=True)
+        lay.addWidget(self.detected_label)
 
         self.layers = _label(name="muted", wrap=True)
         lay.addWidget(self.layers)
@@ -263,13 +275,41 @@ class DetailPane(QFrame):
             lay.addWidget(row)
         self.callouts.addWidget(box)
 
-    def show_detail(self, d: view.Detail | None, conflict: bool = False, bound: bool = True):
+    def _context_activated(self, index: int) -> None:
+        """Emit the picked context; "" for Use detected. A mod-set first item does nothing."""
+        if self._mod_item and index == 0:
+            return
+        last = self.context_box.count() - 1
+        self.context_chosen.emit("" if index == last else self.context_box.itemText(index))
+
+    def _fill_context_box(self, d: view.Detail, choices, current: str) -> None:
+        box = self.context_box
+        self._mod_item = d.override == "mod"
+        box.clear()
+        if self._mod_item:
+            box.addItem(current)
+        box.addItems(list(choices))
+        box.addItem(USE_DETECTED)
+        if d.override:
+            box.setCurrentIndex(box.findText(current))
+        else:
+            box.setCurrentIndex(box.count() - 1)
+
+    def show_detail(self, d: view.Detail | None, conflict: bool = False, bound: bool = True,
+                    choices=(), current: str = ""):
+        """Show a bind. ``choices`` fill the Context dropdown; ``current`` is its text for an
+        overridden bind (``view.override_label``)."""
         self._clear(self.callouts)
         self._clear(self.grid)
         self.show_notice("")
         has = d is not None
         for w in (self.open_btn, self.folder_btn, self.copy_btn):
             w.setEnabled(has and bool(d.path))
+        self.context_box.setVisible(has)
+        self.detected_label.setVisible(has and bool(d.detected))
+        if has:
+            self._fill_context_box(d, choices, current)
+            self.detected_label.setText(f"Detected: {d.detected}")
         if not has:
             self.caps.set_chord([], "", False, True)
             self.action.setText("No bind selected")

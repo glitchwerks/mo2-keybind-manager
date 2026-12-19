@@ -1,5 +1,6 @@
 """The dialog offscreen over the golden fixture; skipped without PyQt6."""
 import dataclasses
+import json
 import os
 import time
 import unittest
@@ -9,8 +10,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     from PyQt6.QtCore import QModelIndex, QPoint, QRect, Qt
     from PyQt6.QtTest import QTest
-    from PyQt6.QtWidgets import (QAbstractButton, QApplication, QPlainTextEdit, QPushButton,
-                                 QSplitter, QTabBar)
+    from PyQt6.QtWidgets import (QAbstractButton, QApplication, QLabel, QPlainTextEdit,
+                                 QPushButton, QSplitter, QTabBar)
 
     from keybind_manager.ui.bind_model import ID_ROLE, KIND_ROLE
     from keybind_manager.ui.dialog import KeybindDialog, show_once
@@ -1852,6 +1853,153 @@ class TestDialogTitle(unittest.TestCase):
     def test_title_with_version_and_build(self):
         self.assertEqual(self.title("abc1234", version="1.0.0"),
                          "Keybind Manager 1.0.0 · abc1234")
+
+
+@unittest.skipIf(QApplication is None, "PyQt6 not available")
+class TestContextOverridesDialog(unittest.TestCase):
+    """Per-bind and per-mod context overrides through the dialog (issue #34)."""
+
+    EMPTY = {"binds": {}, "mods": {}}
+    TDM = "True Directional Movement"
+    HUD_KEY = "Immersive HUD|keybinds[ToggleHUD]"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def open(self, store=None):
+        dialog = KeybindDialog(lambda: DirVfs(GOLDEN), "Test profile", store or MemoryStore())
+        self.addCleanup(dialog.deleteLater)
+        self.addCleanup(dialog.reject)
+        deadline = time.monotonic() + 10
+        while dialog.result is None and time.monotonic() < deadline:
+            self.app.processEvents()
+            if dialog._worker is not None:
+                dialog._worker.wait(50)
+        self.assertIsNotNone(dialog.result)
+        return dialog
+
+    def pick(self, d, text):
+        box = d.detail.context_box
+        index = box.findText(text)
+        self.assertGreaterEqual(index, 0, text)
+        box.setCurrentIndex(index)
+        box.activated.emit(index)
+        self.app.processEvents()
+
+    def bind(self, d, bind_id):
+        return next(b for b in d._full.binds if b.id == bind_id)
+
+    def context_of(self, d, mod, action):
+        return view.context_text(
+            next(b for b in d._full.binds if b.mod == mod and b.action == action))
+
+    def labels(self, d):
+        return [label.text() for label in d.detail.findChildren(QLabel)]
+
+    def pills(self, d):
+        return d.pills["conflicts"].text(), d.pills["binds"].text()
+
+    def test_pick_sets_a_per_bind_override_without_a_rescan(self):
+        d = self.open()
+        worker = d._worker
+        d.jump_to(2)
+        self.pick(d, "Menu Mode")
+        self.assertEqual(self.pills(d), ("3 conflicts · 7 binds", "19 binds"))
+        self.assertEqual(self.context_of(d, "Immersive HUD", "Toggle HUD"),
+                         "Menu Mode (set by you)")
+        self.assertIn("Detected: Gameplay (assumed)", self.labels(d))
+        self.assertEqual(d.tree.currentIndex().data(ID_ROLE), 2)
+        self.assertIs(d._worker, worker)
+        self.pick(d, "Use detected")
+        self.assertEqual(self.pills(d), ("4 conflicts · 9 binds", "19 binds"))
+        self.assertEqual(self.context_of(d, "Immersive HUD", "Toggle HUD"),
+                         "Gameplay (assumed)")
+        self.assertEqual(d._overrides, self.EMPTY)
+
+    def test_choices_are_global_and_the_scan_contexts(self):
+        d = self.open()
+        d.jump_to(2)
+        box = d.detail.context_box
+        self.assertEqual([box.itemText(i) for i in range(box.count())],
+                         ["Global", "Gameplay", "Menu Mode", "Use detected"])
+
+    def test_the_pane_has_no_apply_to_all(self):
+        d = self.open()
+        d.jump_to(2)
+        self.assertFalse(hasattr(d.detail, "apply_all_btn"))
+        buttons = d.detail.findChildren(QPushButton)
+        self.assertFalse([b for b in buttons if b.text().startswith("Apply to all")])
+        self.assertIsNotNone(d.detail.context_box)      # the dropdown is what replaces it
+
+    def test_the_pane_marks_a_mod_override(self):
+        d = self.open()
+        d.set_mod_override(self.TDM, "Menu Mode")
+        d.jump_to(5)
+        self.assertEqual(d.detail.context_box.currentText(), "Menu Mode (set by you, mod)")
+        self.assertIn("Detected: Gameplay (assumed)", self.labels(d))
+        for bind_id in (5, 6):
+            self.assertEqual(view.context_text(self.bind(d, bind_id)), "Menu Mode (set by you)")
+        self.assertEqual(self.pills(d), ("3 conflicts · 7 binds", "19 binds"))
+        d.set_mod_override(self.TDM, None)
+        self.assertEqual(self.pills(d), ("4 conflicts · 9 binds", "19 binds"))
+        self.assertEqual(d.detail.context_box.currentText(), "Use detected")
+
+    def test_a_per_bind_override_beats_the_mod_override(self):
+        d = self.open()
+        d.set_mod_override(self.TDM, "Menu Mode")
+        d.jump_to(6)
+        self.pick(d, "Global")
+        self.assertEqual(view.context_text(self.bind(d, 6)), "Global (set by you)")
+        self.assertEqual(view.context_text(self.bind(d, 5)), "Menu Mode (set by you)")
+        d.set_mod_override(self.TDM, None)
+        self.assertEqual(view.context_text(self.bind(d, 6)), "Global (set by you)")
+        self.assertEqual(view.context_text(self.bind(d, 5)), "Gameplay (assumed)")
+
+    def test_overrides_round_trip_through_the_store(self):
+        store = MemoryStore()
+        d = self.open(store)
+        d.jump_to(2)
+        self.pick(d, "Menu Mode")
+        d.set_mod_override("Wheeler", "Global")
+        d.accept()
+        self.assertEqual(json.loads(store.data["context_overrides"]),
+                         {"binds": {self.HUD_KEY: "Menu Mode"}, "mods": {"Wheeler": "Global"}})
+        again = self.open(store)
+        self.assertEqual(view.context_text(self.bind(again, 2)), "Menu Mode (set by you)")
+        for bind_id in (7, 8):
+            self.assertEqual(view.context_text(self.bind(again, bind_id)), "Global (set by you)")
+
+    def test_stale_entries_survive_a_save(self):
+        raw = '{"binds": {"Gone|x": "Global"}, "mods": {"Gone Mod": "Menu Mode"}}'
+        store = MemoryStore({"context_overrides": raw})
+        d = self.open(store)
+        d.accept()
+        self.assertEqual(json.loads(store.data["context_overrides"]),
+                         {"binds": {"Gone|x": "Global"}, "mods": {"Gone Mod": "Menu Mode"}})
+
+    def test_bad_stored_value_opens_normally(self):
+        d = self.open(MemoryStore({"context_overrides": "{{{"}))
+        self.assertEqual(d.pills["binds"].text(), "19 binds")
+        self.assertEqual(d._overrides, self.EMPTY)
+
+    def test_rescan_keeps_the_overrides(self):
+        d = self.open()
+        d.jump_to(2)
+        self.pick(d, "Menu Mode")
+        d.rescan()
+        d._worker.wait()
+        self.app.processEvents()
+        self.assertEqual(self.pills(d), ("3 conflicts · 7 binds", "19 binds"))
+
+    def test_clear_overrides(self):
+        d = self.open()
+        d.jump_to(2)
+        self.pick(d, "Menu Mode")
+        d.set_mod_override(self.TDM, "Menu Mode")
+        d.clear_overrides()
+        self.assertEqual(d._overrides, self.EMPTY)
+        self.assertEqual(self.pills(d), ("4 conflicts · 9 binds", "19 binds"))
 
 
 if __name__ == "__main__":

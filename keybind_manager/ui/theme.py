@@ -181,6 +181,12 @@ QLineEdit:focus {{ border: {focus_w}px solid {gold}; padding: 0 {sp_s_f}px;
   min-height: {ctl_f}px; }}
 QLineEdit[queryError="true"], QLineEdit[queryError="true"]:focus {{
   border: {focus_w}px solid {danger}; padding: 0 {sp_s_f}px; }}
+QComboBox {{ background: {well}; border: {border}px solid {line_hi}; border-radius: {radius}px;
+  padding: 0 {sp_s}px; min-height: {ctl_in}px; }}
+QComboBox:hover {{ border-color: {rule}; }}
+QComboBox:focus {{ border-color: {gold}; }}
+QComboBox QAbstractItemView {{ background: {well}; border: {border}px solid {line_hi};
+  selection-background-color: {select}; outline: 0; }}
 QLineEdit#path {{ font-family: "{mono}", monospace; font-size: {fs_xs}px; color: {soft};
   border-color: {line}; }}
 QLineEdit#path:focus {{ border-color: {gold}; }}
