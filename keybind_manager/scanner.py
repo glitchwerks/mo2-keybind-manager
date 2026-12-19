@@ -79,10 +79,69 @@ def scan(vfs, parsers=None, frameworks=None, contexts=None) -> ScanResult:
     misses = sorted(getattr(vfs, "misses", ()))     # a SnapshotVfs gap: a bug, not a mod's fault
     if misses:
         warnings.append(f"Scanner: not in the VFS snapshot: {', '.join(misses)}")
-    binds = [dataclasses.replace(b, id=i) for i, b in enumerate(binds, start=1)]
+    return reapply(ScanResult(binds, [], {}, warnings, cant_read, skipped),
+                   {"binds": {}, "mods": {}})
+
+
+Overrides = dict[str, dict[str, str]]    # {"binds": {stable_key: context}, "mods": {mod: context}}
+
+
+def apply_overrides(b, overrides: Overrides):
+    """The bind with the user's context, else its detected one; same object if unchanged."""
+    if b.override:      # undo an earlier override first
+        b = dataclasses.replace(b, context=b.detected_context,
+                                context_known=b.detected_known, override="",
+                                detected_context="", detected_known=False)
+    if b.stable_key in overrides["binds"]:
+        context, kind = overrides["binds"][b.stable_key], "bind"
+    elif b.mod in overrides["mods"]:
+        context, kind = overrides["mods"][b.mod], "mod"
+    else:
+        return b
+    return dataclasses.replace(b, context=context, context_known=True, override=kind,
+                               detected_context=b.context, detected_known=b.context_known)
+
+
+def load_overrides(raw: object) -> Overrides:
+    """Parse the stored string; anything unusable is no overrides. Never raises."""
+    out: Overrides = {"binds": {}, "mods": {}}
+    try:
+        data = json.loads(raw) if isinstance(raw, (str, bytes)) else None
+    except ValueError:
+        return out
+    if not isinstance(data, dict):
+        return out
+    for scope in out:
+        part = data.get(scope)
+        if isinstance(part, dict):
+            out[scope] = {k: v for k, v in part.items()
+                          if isinstance(k, str) and k and isinstance(v, str) and v}
+    return out
+
+
+def dump_overrides(overrides: Overrides) -> str:
+    """The overrides as the JSON string kept in the Store."""
+    return json.dumps(overrides, sort_keys=True)
+
+
+def with_override(overrides: Overrides, scope: str, key: str,
+                  context: str | None) -> Overrides:
+    """A copy with one entry set, or removed when context is None."""
+    out = {s: dict(d) for s, d in overrides.items()}
+    if context is None:
+        out[scope].pop(key, None)
+    else:
+        out[scope][key] = context
+    return out
+
+
+def reapply(result: ScanResult, overrides: Overrides) -> ScanResult:
+    """The result with overrides applied, binds renumbered from 1, and conflicts found again."""
+    binds = [dataclasses.replace(apply_overrides(b, overrides), id=i)
+             for i, b in enumerate(result.binds, start=1)]
     findings = conflicts.find(binds)
-    return ScanResult(binds, findings, conflicts.by_bind(findings), warnings, cant_read,
-                      skipped)
+    return dataclasses.replace(result, binds=binds, findings=findings,
+                               by_bind=conflicts.by_bind(findings))
 
 
 @dataclasses.dataclass(frozen=True)

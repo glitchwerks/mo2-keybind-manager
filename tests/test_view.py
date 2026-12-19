@@ -1,8 +1,9 @@
 """What the dialog shows, checked on the golden scan without Qt."""
 import os
 import unittest
+from dataclasses import replace
 
-from keybind_manager import conflicts, view
+from keybind_manager import conflicts, scanner, view
 from keybind_manager.model import GLOBAL, ScanResult, Severity
 from keybind_manager.scanner import scan
 from keybind_manager.vfs import DirVfs
@@ -183,6 +184,200 @@ class TestDetail(unittest.TestCase):
         unbound = find("SmoothCam", "Toggle SmoothCam")
         self.assertEqual(view.key_text(unbound), "—")
         self.assertEqual(view.set_in_text(unbound), "Unbound")
+
+
+
+class TestOverrideText(unittest.TestCase):
+    NONE = {"binds": {}, "mods": {}}
+
+    def overridden(self, b, scope="binds", context="Global"):
+        key = b.stable_key if scope == "binds" else b.mod
+        o = {"binds": {}, "mods": {}}
+        o[scope][key] = context
+        return scanner.apply_overrides(b, o)
+
+    def test_context_text_for_an_override(self):
+        plain = bind(1)
+        self.assertEqual(view.context_text(self.overridden(plain)), "Global (set by you)")
+        self.assertEqual(view.context_text(plain), "Gameplay (assumed)")
+        known = replace(bind(2), context="Photo Mode", context_known=True)
+        self.assertEqual(view.context_text(known), "Photo Mode")
+
+    def test_detected_text_and_tip(self):
+        plain = bind(1)
+        b = self.overridden(plain)
+        self.assertEqual(view.detected_text(b), "Gameplay (assumed)")
+        self.assertEqual(view.context_tip(b), "Set by you. Detected: Gameplay (assumed).")
+        self.assertEqual(view.detected_text(plain), "")
+        self.assertEqual(view.context_tip(plain),
+                         "Mod files don't record where a key works; Gameplay is assumed.")
+        known = replace(bind(2), context="Photo Mode", context_known=True)
+        self.assertEqual(view.context_tip(known), "")
+
+    def test_detail_carries_the_override(self):
+        plain = bind(1)
+        b = self.overridden(plain)
+        d = view.detail(b, ScanResult([b], [], {}))
+        self.assertEqual((d.detected, d.override), ("Gameplay (assumed)", "bind"))
+        self.assertIn(("Context", "Global (set by you)"), d.grid)
+        p = view.detail(plain, ScanResult([plain], [], {}))
+        self.assertEqual((p.detected, p.override), ("", ""))
+
+    def test_detected_label_and_override_label(self):
+        plain = bind(1)
+        by_bind = self.overridden(plain)
+        by_mod = self.overridden(plain, "mods")
+        self.assertEqual(view.detected_label(by_bind), "Gameplay (assumed)")
+        self.assertEqual(view.override_label(by_bind), "Global")
+        self.assertEqual(view.override_label(by_mod), "Global (set by you, mod)")
+        self.assertEqual(view.override_label(plain), "")
+        self.assertEqual(view.detected_label(plain), "Gameplay (assumed)")
+        known = replace(bind(2), context="Photo Mode", context_known=True)
+        self.assertEqual(view.detected_label(known), "Photo Mode")
+        self.assertEqual(view.detected_label(self.overridden(known)), "Photo Mode")
+
+    def test_context_choices(self):
+        photo = replace(bind(3), context="Photo Mode", context_known=True)
+        binds = [bind(1), bind(2, context="Menu Mode"), self.overridden(photo)]
+        self.assertEqual(view.context_choices(binds),
+                         ["Global", "Gameplay", "Menu Mode", "Photo Mode"])
+        self.assertEqual(view.context_choices([bind(1), bind(2, context="Menu Mode")])[0],
+                         "Global")
+
+    def test_context_choices_keep_a_stored_context_no_bind_has(self):
+        b = self.overridden(bind(1), context="Gone Mode")
+        self.assertIn("Gone Mode", view.context_choices([b]))
+
+class TestModRows(unittest.TestCase):
+    NONE = {"binds": {}, "mods": {}}
+
+    def applied(self, binds, overrides=None):
+        o = overrides or self.NONE
+        return [scanner.apply_overrides(b, o) for b in binds]
+
+    def rows(self, binds, overrides=None, **kw):
+        o = overrides or self.NONE
+        return view.mod_rows(self.applied(binds, o), o, **kw)
+
+    def mod_a(self):
+        return [bind(1, 30, mod="Mod A", action="Toggle"),
+                bind(2, 31, mod="Mod A", action="Aim")]
+
+    def mod_b(self):
+        return [bind(3, 32, mod="Mod B", action="Open"),
+                bind(4, 33, mod="Mod B", action="Close", context="Menu Mode")]
+
+    def test_a_mod_with_one_detected_context(self):
+        (row,) = self.rows(self.mod_a())
+        self.assertEqual(row.mod, "Mod A")
+        self.assertEqual(row.context, "Gameplay")
+        self.assertEqual(row.detected, ("Gameplay",))
+        self.assertEqual(row.mod_override, "")
+        self.assertEqual(row.own_count, 0)
+        self.assertEqual([k.action for k in row.keys], ["Aim", "Toggle"])
+
+    def test_a_mod_with_mixed_detected_contexts(self):
+        (row,) = self.rows(self.mod_b())
+        self.assertEqual(row.context, "Mixed")
+        self.assertEqual(row.context, view.MIXED)
+        self.assertEqual(row.detected, ("Gameplay", "Menu Mode"))
+
+    def test_a_mod_override_replaces_mixed(self):
+        o = {"binds": {}, "mods": {"Mod B": "Global"}}
+        (row,) = self.rows(self.mod_b(), o)
+        self.assertEqual(row.context, "Global")
+        self.assertEqual(row.mod_override, "Global")
+        self.assertEqual(row.detected, ("Gameplay", "Menu Mode"))
+        self.assertEqual({k.effective for k in row.keys}, {"Global"})
+        self.assertEqual({k.own for k in row.keys}, {""})
+
+    def test_a_per_key_override_does_not_move_the_mod(self):
+        binds = self.mod_a()
+        o = {"binds": {binds[0].stable_key: "Global"}, "mods": {}}
+        (row,) = self.rows(binds, o)
+        self.assertEqual(row.context, "Gameplay")
+        self.assertEqual(row.own_count, 1)
+        (key,) = [k for k in row.keys if k.stable_key == binds[0].stable_key]
+        self.assertEqual(key.own, "Global")
+        self.assertEqual(key.effective, "Global")
+        self.assertEqual(key.detected, "Gameplay (assumed)")
+        other = [k for k in row.keys if k is not key][0]
+        self.assertEqual(other.own, "")
+
+    def test_key_row_carries_the_key_text(self):
+        binds = self.mod_a()
+        (row,) = self.rows(binds)
+        k = [k for k in row.keys if k.stable_key == binds[0].stable_key][0]
+        mods, key = view.key_parts(binds[0])
+        self.assertEqual((k.mods, k.key), (tuple(mods), key))
+
+    def groupable(self):
+        binds = [
+            bind(1, 30, mod="Zed", context="Menu Mode"),
+            bind(2, 31, mod="Glob"),
+            bind(3, 32, mod="Plain B"),
+            bind(4, 33, mod="Plain A"),
+            bind(5, 34, mod="Mix", context="Gameplay"),
+            bind(6, 35, mod="Mix", context="Menu Mode"),
+        ]
+        o = {"binds": {}, "mods": {"Glob": "Global"}}
+        return self.rows(binds, o)
+
+    def test_group_order(self):
+        rows = self.groupable()
+        groups = view.group_mods(rows, "Context")
+        self.assertEqual([g.name for g in groups],
+                         ["Global", "Gameplay", "Menu Mode", "Mixed"])
+        gameplay = groups[1]
+        self.assertEqual([m.mod for m in gameplay.mods], ["Plain A", "Plain B"])
+        none = view.group_mods(rows, "None")
+        self.assertEqual(len(none), 1)
+        self.assertEqual(none[0].name, "")
+        self.assertEqual([m.mod for m in none[0].mods],
+                         ["Glob", "Mix", "Plain A", "Plain B", "Zed"])
+
+    def test_empty_groups_are_absent(self):
+        groups = view.group_mods(self.rows(self.mod_a()), "Context")
+        self.assertEqual([g.name for g in groups], ["Gameplay"])
+
+    def test_group_counts(self):
+        binds = [bind(i, 30 + i, mod=f"M{i % 3}") for i in range(1, 10)]
+        (group,) = view.group_mods(self.rows(binds), "Context")
+        self.assertEqual(group.key_count, 9)
+        self.assertEqual(view.group_label(group), "3 mods · 9 keys")
+        one = view.group_mods(self.rows([bind(1, 30)]), "Context")[0]
+        self.assertEqual(view.group_label(one), "1 mod · 1 key")
+
+    def test_text_filter(self):
+        binds = self.mod_a() + self.mod_b()
+        by_mod = self.rows(binds, text="mod a")
+        self.assertEqual([r.mod for r in by_mod], ["Mod A"])
+        self.assertEqual(len(by_mod[0].keys), 2)
+        by_action = self.rows(binds, text="TOGGLE")
+        self.assertEqual([r.mod for r in by_action], ["Mod A"])
+        self.assertEqual([k.action for k in by_action[0].keys], ["Toggle"])
+        self.assertEqual([r.mod for r in self.rows(binds, text="")],
+                         ["Mod A", "Mod B"])
+
+    def test_overridden_only(self):
+        a = self.mod_a()
+        binds = a + self.mod_b() + [bind(9, 50, mod="Mod C")]
+        o = {"binds": {a[0].stable_key: "Global"}, "mods": {"Mod B": "Global"}}
+        rows = self.rows(binds, o, overridden_only=True)
+        self.assertEqual([r.mod for r in rows], ["Mod A", "Mod B"])
+        self.assertEqual([k.stable_key for k in rows[0].keys], [a[0].stable_key])
+        self.assertEqual(len(rows[1].keys), 2)
+        self.assertEqual(self.rows(binds, overridden_only=True), [])
+
+    def test_override_counts(self):
+        a = self.mod_a()
+        binds = a + self.mod_b()
+        o = {"binds": {a[0].stable_key: "Global", a[1].stable_key: "Menu Mode",
+                       "Gone|x": "Global"},
+             "mods": {"Mod B": "Global", "Gone Mod": "Global"}}
+        self.assertEqual(view.override_counts(self.applied(binds, o), o), (1, 2))
+        self.assertEqual(view.override_counts(self.applied(binds), self.NONE),
+                         (0, 0))
 
 
 if __name__ == "__main__":

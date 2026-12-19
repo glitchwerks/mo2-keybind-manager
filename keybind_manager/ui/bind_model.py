@@ -95,8 +95,7 @@ class BindModel(QStandardItemModel):
             COL_SEVERITY: rv.modifier_tip or (
                 rv.severity.name.replace("_", " ").capitalize() if rv.severity else ""),
             COL_KEY: rv.modifier_tip,
-            COL_CONTEXT: "" if b.context_known else
-                "Mod files don't record where a key works; Gameplay is assumed.",
+            COL_CONTEXT: view.context_tip(b),
             COL_SET_IN: b.status.value,
             COL_SOURCE: b.source.vfs_path,
             COL_OPEN: "Open source file",
