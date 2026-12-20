@@ -15,13 +15,14 @@ from keybind_manager.viewer import MANIFEST, payload
 from tools.package_plugin import build_zip
 
 SOURCE = (ROOT / MANIFEST).parent
+VERSION = json.loads((ROOT / MANIFEST).read_bytes())["version"]
 FONTS = ROOT / "keybind_manager/assets/fonts"
 FACES = ["Cinzel-Medium.ttf", "BarlowSemiCondensed-Medium.ttf"]
 
 
 def build(dist=ROOT / "dist"):
     dist.mkdir(parents=True, exist_ok=True)
-    archive = dist / "keybind-viewer-magelight-poc.zip"
+    archive = dist / f"keybind-viewer-magelight-{VERSION}.zip"
     prefix = SOURCE.relative_to(ROOT).as_posix()
     with ZipFile(archive, "w", ZIP_DEFLATED) as out:
         for name in ["manifest.json", "index.html", "viewer.js", "viewer.css"]:
@@ -50,13 +51,13 @@ def build(dist=ROOT / "dist"):
 
 
 def build_exporter(dist=ROOT / "dist"):
-    """Keep the experimental exporter separate from a release of the same version."""
+    """Identify the matching viewer build without overwriting the regular plugin zip."""
     dist.mkdir(parents=True, exist_ok=True)
-    target = dist / "keybind-manager-exporter-poc.zip"
+    target = dist / f"keybind-manager-exporter-{VERSION}.zip"
     with TemporaryDirectory(dir=dist) as temp:
         archive = Path(build_zip(temp))
         with ZipFile(archive, "a") as out:
-            out.writestr("keybind_manager/BUILD", "magelight-poc\n")
+            out.writestr("keybind_manager/BUILD", f"magelight-{VERSION}\n")
         archive.replace(target)
     return target
 

@@ -1,4 +1,4 @@
-"""Experimental Magelight companion. Only active when its manifest wins in MO2."""
+"""Export the current profile when the Magelight companion is active in MO2."""
 from __future__ import annotations
 
 import json

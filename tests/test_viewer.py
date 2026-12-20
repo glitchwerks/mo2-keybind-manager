@@ -1,4 +1,4 @@
-"""Launch-time Magelight proof of concept, with an isolated MO2 boundary."""
+"""Launch-time Magelight export and packaging with an isolated MO2 boundary."""
 import json
 import tempfile
 import unittest
@@ -35,7 +35,10 @@ class TestViewer(unittest.TestCase):
         from tools.package_viewer import build
         archive, preview = build(self.org.root)
         with zipfile.ZipFile(archive) as package:
+            self.assertIsNone(package.testzip())
             self.assertIn(viewer.MANIFEST, package.namelist())
+            version = json.loads(package.read(viewer.MANIFEST))["version"]
+            self.assertEqual(archive.name, f"keybind-viewer-magelight-{version}.zip")
             for filename in ("viewer.js", "viewer.css", "index.html", "fonts/Cinzel-Medium.ttf",
                              "fonts/OFL-Cinzel.txt", "fonts/OFL-BarlowSemiCondensed.txt"):
                 self.assertIn("Magelight/KeybindManager/" + filename, package.namelist())
@@ -43,13 +46,22 @@ class TestViewer(unittest.TestCase):
         html = preview.read_text(encoding="utf-8")
         self.assertIn("Toggle casting mode", html)
         self.assertIn("data:font/ttf;base64,", html)
+        self.assertIn("Browser preview", html)
+        self.assertNotIn('src="viewer.js"', html)
+        self.assertNotIn('href="viewer.css"', html)
 
     def test_exporter_package_is_identifiable_in_mo2(self):
         import zipfile
         from tools.package_viewer import build_exporter
-        with zipfile.ZipFile(build_exporter(self.org.root)) as zf:
+        archive = build_exporter(self.org.root)
+        version = json.loads((Path(__file__).parents[1] / viewer.MANIFEST).read_bytes())["version"]
+        self.assertEqual(archive.name, f"keybind-manager-exporter-{version}.zip")
+        with zipfile.ZipFile(archive) as zf:
+            self.assertIsNone(zf.testzip())
             self.assertIn("keybind_manager/viewer.py", zf.namelist())
-            self.assertEqual(zf.read("keybind_manager/BUILD").strip(), b"magelight-poc")
+            self.assertIn("keybind_manager/viewer_key.py", zf.namelist())
+            self.assertIn("keybind_manager/ui/viewer_key.py", zf.namelist())
+            self.assertEqual(zf.read("keybind_manager/BUILD").strip(), f"magelight-{version}".encode())
             self.assertTrue(all(n.startswith("keybind_manager/") for n in zf.namelist()))
 
     def setUp(self):
@@ -114,4 +126,6 @@ class TestViewer(unittest.TestCase):
         spec = json.loads(manifest.read_bytes())
         self.assertEqual(spec["readFolders"], ["SKSE/Plugins/KeybindManager"])
         self.assertEqual(spec["modId"], manifest.parent.name)
+        self.assertEqual(spec["views"]["viewer"]["gamepad"], "keys")
+        self.assertTrue(spec["views"]["viewer"]["launcher"])
         self.assertTrue((manifest.parent / spec["views"]["viewer"]["path"]).is_file())

@@ -9,8 +9,8 @@ conflicts first, a filter box (`key:d`, `modifier:shift`, `action:"open map"`, w
 parentheses), a Keys popup (key groups, bare keys and modifiers), device and group-by switches, a Conflicts only
 box, and a details pane with the file each bind came from.
 
-**Status:** 1.2.0, read-only. Open source file opens that file in VS Code at the
-bind's line; nothing is ever written back to your mods.
+**Status** — 1.2.0. Keybind Manager reads your mods without editing their bindings.
+The optional viewer can save its own shortcut to Magelight settings.
 
 ## Why it exists
 
@@ -93,17 +93,23 @@ If the plugin guesses a bind's context wrong, pick the right one in the detail p
 
 A bind you changed shows "(set by you)" and counts in conflicts. The context comes from the bind's own override first, then the mod's, then the plugin's rules, and is otherwise assumed to be Gameplay. Overrides are stored per MO2 instance and shared across profiles. Your mod files are never changed.
 
-## Experimental in-game viewer
+## Optional in-game viewer
 
-The optional [Magelight proof of concept](docs/design/in-game-keybind-viewer.md)
-opens a searchable list with F11. It requires Magelight UI 1.12.0+ in Skyrim.
-When the companion is enabled, launching SKSE or Nolvus Launcher from MO2
-refreshes the active profile's key list in Overwrite. Your mod files stay unchanged.
+Install the [viewer and matching MO2 plugin](docs/design/in-game-keybind-viewer.md)
+with Magelight UI 1.12.0 or newer. Press **F11** in Skyrim to browse by mod,
+search actions or chords, and filter by context and device. The viewer remembers
+your choices per profile when local storage is available. **Reset** shows all visible bindings.
 
-Run `python tools/package_viewer.py` to build the experimental MO2 exporter,
-the companion mod and a self-contained browser preview in `dist/`. The preview
-uses sample data and works without Skyrim. Run the usual Python suite plus
-`node --test tests/viewer.test.cjs` (Node.js 20+ for the JavaScript tests).
+With the companion enabled, **Viewer key…** in Keybind Manager checks the shortcut
+against the full profile, including hidden contexts and modified chords. Choose a
+key or **Launcher only**. Saving updates Magelight settings for every profile
+using the same file. Launching SKSE or Nolvus Launcher through MO2 adds a scan
+and refreshes the key list in Overwrite after applying overrides and hidden contexts.
+
+Run `python tools/package_viewer.py` to build both ZIPs and a standalone browser
+preview in `dist/`. The preview uses sample data and works without Skyrim.
+Run `node --test tests/viewer.test.cjs` (Node.js 20+) alongside the Python suite.
+CI runs the viewer tests once per test matrix using Node.js 22.
 
 ## Adding an SKSE plugin
 
