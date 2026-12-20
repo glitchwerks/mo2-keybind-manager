@@ -35,6 +35,7 @@ class RowView:
     set_in_gold: bool
     context_known: bool
     modifier_tip: str       # tooltip on the key cell: combos that use this key as modifier
+    can_open: bool
 
 
 def row_view(b: Keybind, result: ScanResult) -> RowView:
@@ -42,7 +43,7 @@ def row_view(b: Keybind, result: ScanResult) -> RowView:
     return RowView(view.row_severity(b, result), mods, key, view.code_text(b),
                    view.modifier_note(b, result), b.chord is not None, view.set_in_text(b),
                    view.set_in_text(b) == "Overwrite", b.context_known,
-                   view.modifier_tip(b, result))
+                   view.modifier_tip(b, result), b.source.can_open)
 
 
 class BindModel(QStandardItemModel):
@@ -98,7 +99,7 @@ class BindModel(QStandardItemModel):
             COL_CONTEXT: view.context_tip(b),
             COL_SET_IN: b.status.value,
             COL_SOURCE: b.source.vfs_path,
-            COL_OPEN: "Open source file",
+            COL_OPEN: "Open source file" if rv.can_open else "",
         }
         row = []
         for col, text in enumerate(texts):
@@ -185,7 +186,7 @@ class BindDelegate(QStyledItemDelegate):
             p.setPen(theme.color("gold_hi" if rv.set_in_gold else "dim"))
             p.setFont(f)
             p.drawText(badge, Qt.AlignmentFlag.AlignCenter, rv.set_in)
-        elif col == COL_OPEN:
+        elif col == COL_OPEN and rv.can_open:
             box = QRectF(r.left() + 6, r.top() + (self.ROW_H - 28) / 2, 28, 28)
             p.setRenderHint(p.RenderHint.Antialiasing)
             p.setPen(theme.color("gold_lo" if selected else "line_hi"))

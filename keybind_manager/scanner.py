@@ -11,7 +11,7 @@ import re
 
 from . import conflicts
 from .keycodes import chord_label
-from .model import BindStatus, ScanResult, Severity
+from .model import BindStatus, Keybind, ScanResult, Severity
 from .parsers import PARSERS
 from .vfs import read_error
 
@@ -79,8 +79,27 @@ def scan(vfs, parsers=None, frameworks=None, contexts=None) -> ScanResult:
     misses = sorted(getattr(vfs, "misses", ()))     # a SnapshotVfs gap: a bug, not a mod's fault
     if misses:
         warnings.append(f"Scanner: not in the VFS snapshot: {', '.join(misses)}")
-    return reapply(ScanResult(binds, [], {}, warnings, cant_read, skipped),
+    return reapply(ScanResult(_merge_defaults(binds), [], {}, warnings, cant_read, skipped),
                    {"binds": {}, "mods": {}})
+
+
+def _merge_defaults(binds: list[Keybind]) -> list[Keybind]:
+    """A saved key or explicit clear supersedes its matching default."""
+    defaults = {b.stable_key: b.source for b in binds
+                if b.status is BindStatus.PLUGIN_DEFAULT}
+    if not defaults:
+        return binds
+    saved_states = (BindStatus.SET_IN_GAME, BindStatus.UNBOUND)
+    saved = {b.stable_key for b in binds if b.status in saved_states}
+    merged = []
+    for b in binds:
+        key = b.stable_key
+        if b.status is BindStatus.PLUGIN_DEFAULT and key in saved:
+            continue
+        if b.status in saved_states and key in defaults:
+            b = dataclasses.replace(b, layers=(*b.layers, defaults[key]))
+        merged.append(b)
+    return merged
 
 
 Overrides = dict[str, dict[str, str]]    # {"binds": {stable_key: context}, "mods": {mod: context}}

@@ -305,7 +305,8 @@ class DetailPane(QFrame):
         self._clear(self.grid)
         self.show_notice("")
         has = d is not None
-        for w in (self.open_btn, self.folder_btn, self.copy_btn):
+        self.open_btn.setEnabled(has and d.can_open)
+        for w in (self.folder_btn, self.copy_btn):
             w.setEnabled(has and bool(d.path))
         self.context_box.setVisible(has)
         self.detected_label.setVisible(has and bool(d.detected))
