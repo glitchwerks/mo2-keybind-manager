@@ -15,7 +15,12 @@ class KeybindManagerTool(mobase.IPluginTool):
 
     def init(self, organizer: mobase.IOrganizer) -> bool:
         self._organizer = organizer
+        organizer.onAboutToRun(self._before_run)
         return True
+
+    def _before_run(self, executable: str) -> bool:
+        from .viewer import before_run
+        return before_run(self._organizer, executable)
 
     def name(self) -> str:
         return "Keybind Manager"

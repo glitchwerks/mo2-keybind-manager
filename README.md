@@ -93,6 +93,18 @@ If the plugin guesses a bind's context wrong, pick the right one in the detail p
 
 A bind you changed shows "(set by you)" and counts in conflicts. The context comes from the bind's own override first, then the mod's, then the plugin's rules, and is otherwise assumed to be Gameplay. Overrides are stored per MO2 instance and shared across profiles. Your mod files are never changed.
 
+## Experimental in-game viewer
+
+The optional [Magelight proof of concept](docs/design/in-game-keybind-viewer.md)
+opens a searchable list with F11. It requires Magelight UI 1.12.0+ in Skyrim.
+When the companion is enabled, launching SKSE or Nolvus Launcher from MO2
+refreshes the active profile's key list in Overwrite. Your mod files stay unchanged.
+
+Run `python tools/package_viewer.py` to build the experimental MO2 exporter,
+the companion mod and a self-contained browser preview in `dist/`. The preview
+uses sample data and works without Skyrim. Run the usual Python suite plus
+`node --test tests/viewer.test.cjs` (Node.js 20+ for the JavaScript tests).
+
 ## Adding an SKSE plugin
 
 Add an entry to `keybind_manager/rules/skse_keybinds.json` (the format is in

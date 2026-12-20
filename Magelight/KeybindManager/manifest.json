@@ -1,0 +1,21 @@
+{
+  "modId": "KeybindManager",
+  "name": "Keybind Manager",
+  "version": "0.1.0",
+  "minHost": "1.12.0",
+  "network": "file",
+  "readFolders": ["SKSE/Plugins/KeybindManager"],
+  "views": {
+    "viewer": {
+      "path": "index.html",
+      "layer": "panel",
+      "fullscreen": true,
+      "startVisible": false,
+      "loadOnShow": true,
+      "hotkey": "F11",
+      "hotkeyPause": true,
+      "launcher": true,
+      "gamepad": "keys"
+    }
+  }
+}
