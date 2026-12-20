@@ -6,6 +6,7 @@ only ever reads the one ScanResult the worker hands back.
 """
 from __future__ import annotations
 
+import copy
 import os
 import subprocess
 import sys
@@ -26,11 +27,13 @@ from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QFrame,
 from .. import opener, view
 from ..build_info import read_build, window_title
 from ..model import ScanResult, Severity
-from ..scanner import scan, summary
+from ..scanner import (Overrides, dump_overrides, load_overrides, reapply, scan, summary,
+                       with_override)
 from ..snapshot import capture
 from ..vfs import Vfs
 from . import theme
 from .bind_model import COL_KEY, COL_OPEN, ID_ROLE, KIND_ROLE, BindDelegate, BindModel
+from .mod_contexts import ModContextsWindow
 from .paint import make_icon
 from .sidebar import ContextSidebar
 from .widgets import DetailPane, DiamondDivider, KeysPopup, SegmentedControl
@@ -47,13 +50,14 @@ class ScanWorker(QThread):
     done = pyqtSignal(object)
     failed = pyqtSignal(str)
 
-    def __init__(self, snap, parent=None):
+    def __init__(self, snap, overrides: Overrides, parent=None):
         super().__init__(parent)
         self._snap = snap
+        self._overrides = overrides
 
     def run(self):
         try:
-            self.done.emit(scan(self._snap))
+            self.done.emit(reapply(scan(self._snap), self._overrides))
         except Exception as exc:  # noqa: BLE001 - shown in the dialog, not raised into Qt
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
@@ -69,6 +73,7 @@ class Store:
 
 
 KEYS_BUTTON_W = 260
+CONTEXTS_BUTTON_W = 120
 
 
 class KeybindDialog(QDialog):
@@ -92,6 +97,7 @@ class KeybindDialog(QDialog):
         self.result: ScanResult | None = None     # the scan as shown: hidden contexts left out
         self._full: ScanResult | None = None      # the whole scan
         self._hidden: set[str] = set()            # contexts the user hid
+        self._overrides: Overrides = {"binds": {}, "mods": {}}    # the user's contexts
         self._by_id = {}
         self._worker: ScanWorker | None = None
         self._status = ""           # "Scanning…" or a failure: shown instead of the table
@@ -112,6 +118,8 @@ class KeybindDialog(QDialog):
         self._filter_timer.timeout.connect(self._refresh)
         QShortcut(QKeySequence.StandardKey.Find, self, self.filter_box.setFocus)
         QShortcut(QKeySequence("Ctrl+B"), self, self._toggle_sidebar)
+        QShortcut(QKeySequence("Ctrl+M"), self, self.open_contexts)
+        self._build_contexts_window()
         self._restore()
         QTimer.singleShot(0, self.rescan)
 
@@ -170,6 +178,11 @@ class KeybindDialog(QDialog):
         self.device.changed.connect(lambda _: self._refresh())
         controls.addWidget(self.device)
         controls.addWidget(self._build_keys_button())
+        self.contexts_button = QPushButton("Contexts…")
+        self.contexts_button.setToolTip("Set where a mod's keys work (Ctrl+M)")
+        self.contexts_button.setFixedWidth(CONTEXTS_BUTTON_W)
+        self.contexts_button.clicked.connect(self.open_contexts)
+        controls.addWidget(self.contexts_button)
         group_label = QLabel("Group by")
         group_label.setObjectName("muted")
         controls.addWidget(group_label)
@@ -327,6 +340,7 @@ class KeybindDialog(QDialog):
         self.detail.folder_requested.connect(self._show_in_folder)
         self.detail.copy_requested.connect(self._copy_path)
         self.detail.jump_requested.connect(self.jump_to)
+        self.detail.context_chosen.connect(self._context_chosen)
 
         # Table and detail pane form the stretching side of the splitter.
         main = QWidget()
@@ -439,7 +453,7 @@ class KeybindDialog(QDialog):
         except Exception as exc:  # noqa: BLE001 - an organizer failure must not close MO2
             self._failed(f"{type(exc).__name__}: {exc}")
             return
-        self._worker = ScanWorker(snap)
+        self._worker = ScanWorker(snap, copy.deepcopy(self._overrides))
         self._worker.done.connect(self._scanned)
         self._worker.failed.connect(self._failed)
         self._worker.start()
@@ -448,14 +462,68 @@ class KeybindDialog(QDialog):
         self.rescan_btn.setEnabled(True)
         self._status = ""
         self._set_stale(False)
-        self._full = result
-        self.footer_text.setText(view.footer_text(result))
+        # The worker saw the overrides as of scan start; keep any made since.
+        self._full = reapply(result, self._overrides)
+        self.footer_text.setText(view.footer_text(self._full))
         n = len(result.warnings)
         self.warnings_btn.setText(f"{n} warning{'s' * (n != 1)}")
         self.warnings_btn.setVisible(bool(n))
         self._apply_contexts()
 
     # ---- contexts -----------------------------------------------------------
+
+    def _context_chosen(self, context: str) -> None:
+        """The detail pane's dropdown: set the selected bind's context; "" clears it."""
+        b = self._current()
+        if b is not None:
+            self.set_bind_override(b.stable_key, context or None)
+
+    def _build_contexts_window(self) -> None:
+        """The hidden Mod contexts window, with the group and filter the store remembers."""
+        group = self._store.get("contexts_group", "None")
+        only = self._store.get("contexts_overridden_only", "") == "1"
+        w = ModContextsWindow(self, group if group in view.MOD_GROUPINGS else "None", only)
+        # A dropdown's signal makes a rebuild that destroys that dropdown, so apply it after
+        # the signal returns.
+        w.mod_chosen.connect(lambda mod, context: QTimer.singleShot(
+            0, lambda: self.set_mod_override(mod, context or None)))
+        w.key_chosen.connect(lambda key, context: QTimer.singleShot(
+            0, lambda: self.set_bind_override(key, context or None)))
+        w.clear_confirmed.connect(self.clear_overrides)
+        self.contexts_window = w
+
+    def open_contexts(self) -> None:
+        """Show the Mod contexts window, up to date and scrolled to the top."""
+        w = self.contexts_window
+        self._update_contexts_window()
+        w.scroll_to_top()
+        w.show()
+        w.raise_()
+        w.activateWindow()
+
+    def _update_contexts_window(self) -> None:
+        if self._full is not None:
+            self.contexts_window.set_binds(self._full.binds, self._overrides,
+                                           view.context_choices(self._full.binds))
+
+    def set_bind_override(self, stable_key: str, context: str | None) -> None:
+        """Set one bind's context, or clear it with None."""
+        self._set_overrides(with_override(self._overrides, "binds", stable_key, context))
+
+    def set_mod_override(self, mod: str, context: str | None) -> None:
+        """Set a whole mod's context, or clear it with None."""
+        self._set_overrides(with_override(self._overrides, "mods", mod, context))
+
+    def clear_overrides(self) -> None:
+        """Remove every override, stale ones included."""
+        self._set_overrides({"binds": {}, "mods": {}})
+
+    def _set_overrides(self, overrides: Overrides) -> None:
+        """Keep the overrides and show the scan again with them applied; no rescan."""
+        self._overrides = overrides
+        if self._full is not None:
+            self._full = reapply(self._full, overrides)
+            self._apply_contexts()
 
     def _toggle_context(self, ctx: str) -> None:
         self.set_hidden(self._hidden ^ {ctx})
@@ -471,6 +539,7 @@ class KeybindDialog(QDialog):
         result = view.visible(self._full, self._hidden)
         self.result = result
         self._by_id = {b.id: b for b in result.binds}
+        self._update_contexts_window()
         self.sidebar.set_rows(view.build_tree(self._full, self._hidden))
         s = summary(result)
         self.pills["binds"].setText(f"{s.binds} binds")
@@ -622,7 +691,8 @@ class KeybindDialog(QDialog):
             return
         sev = view.row_severity(b, self.result)
         self.detail.show_detail(view.detail(b, self.result), sev is Severity.CONFLICT,
-                                b.chord is not None)
+                                b.chord is not None, view.context_choices(self._full.binds),
+                                view.override_label(b))
 
     def eventFilter(self, obj, event) -> bool:
         """Reset the sidebar on a handle double-click; note keyboard activation of the tree."""
@@ -732,6 +802,7 @@ class KeybindDialog(QDialog):
         self._keys_changed()
         self._hidden = {c for c in str(self._store.get("hidden_contexts", "") or "").split("\n")
                         if c}
+        self._overrides = load_overrides(self._store.get("context_overrides"))
 
     def _store_names(self, key: str) -> list[str]:
         """Names saved under ``key``: a space-joined string, or a list a settings store kept."""
@@ -746,9 +817,14 @@ class KeybindDialog(QDialog):
         self._store.set("key_groups", sorted(self.key_groups))
         self._store.set("modifiers", " ".join(sorted(self.modifiers)))
         self._store.set("hidden_contexts", "\n".join(sorted(self._hidden)))
+        self._store.set("context_overrides", dump_overrides(self._overrides))
+        self._store.set("contexts_group", self.contexts_window.grouping.value())
+        self._store.set("contexts_overridden_only",
+                        "1" if self.contexts_window.overridden_only.isChecked() else "")
 
     def done(self, code: int) -> None:
         self._save()
+        self.contexts_window.hide()
         worker = self._worker
         if worker is not None and worker.isRunning():
             worker.done.disconnect()

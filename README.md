@@ -87,6 +87,12 @@ folder, and warns and keeps the base map when the file is not text.
 | Modifier warning | a bare key that another bind uses as its modifier |
 | Unpaired | a modifier setting with no key to pair with |
 
+## Setting a context yourself
+
+If the plugin guesses a bind's context wrong, pick the right one in the detail pane. The **Contexts…** button (or Ctrl+M) opens the Mod contexts window, where you can set a whole mod, including keys a later version adds, or a single key. Group by Context and Overridden only help you review what you changed. Choose Use detected (or Detected, or Mod setting for a single key) to clear an override.
+
+A bind you changed shows "(set by you)" and counts in conflicts. The context comes from the bind's own override first, then the mod's, then the plugin's rules, and is otherwise assumed to be Gameplay. Overrides are stored per MO2 instance and shared across profiles. Your mod files are never changed.
+
 ## Adding an SKSE plugin
 
 Add an entry to `keybind_manager/rules/skse_keybinds.json` (the format is in

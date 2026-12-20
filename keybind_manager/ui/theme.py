@@ -95,12 +95,16 @@ def load_fonts() -> None:
 # darker fill, focus = a FOCUS_W gold ring (replaces the border; padding gives the
 # difference back so nothing shifts), disabled = muted text on a plain fill.
 QSS = """
-QDialog#KeybindDialog, QDialog#detailsBox {{ background: {ground}; }}
+QDialog#KeybindDialog, QDialog#detailsBox, QDialog#modContexts {{ background: {ground}; }}
+QLabel#modBadge {{ background: {badge_gold}; color: {gold_hi}; border-radius: {radius}px;
+  padding: 0 {sp_s}px; font-size: {fs_xs}px; }}
 QWidget {{ color: {bone}; }}
 QLabel {{ background: transparent; }}
 QLabel#title {{ font-family: "{heading}", serif; font-size: {fs_title}px; font-weight: 700;
   color: {gold_hi}; }}
 QLabel#profile, QLabel#muted {{ color: {dim}; }}
+QComboBox[tone="muted"] {{ color: {dim}; }}
+QComboBox[tone="gold"] {{ color: {gold_hi}; }}
 QPushButton {{ background: {raised}; color: {bone}; border: {border}px solid {line_hi};
   border-radius: {radius}px; padding: 0 {pad}px; min-height: {ctl_in}px; }}
 QPushButton:hover {{ border-color: {gold}; background: {hover}; }}
@@ -181,6 +185,12 @@ QLineEdit:focus {{ border: {focus_w}px solid {gold}; padding: 0 {sp_s_f}px;
   min-height: {ctl_f}px; }}
 QLineEdit[queryError="true"], QLineEdit[queryError="true"]:focus {{
   border: {focus_w}px solid {danger}; padding: 0 {sp_s_f}px; }}
+QComboBox {{ background: {well}; border: {border}px solid {line_hi}; border-radius: {radius}px;
+  padding: 0 {sp_s}px; min-height: {ctl_in}px; }}
+QComboBox:hover {{ border-color: {rule}; }}
+QComboBox:focus {{ border-color: {gold}; }}
+QComboBox QAbstractItemView {{ background: {well}; border: {border}px solid {line_hi};
+  selection-background-color: {select}; outline: 0; }}
 QLineEdit#path {{ font-family: "{mono}", monospace; font-size: {fs_xs}px; color: {soft};
   border-color: {line}; }}
 QLineEdit#path:focus {{ border-color: {gold}; }}
