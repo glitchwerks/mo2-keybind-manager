@@ -81,6 +81,36 @@ class TestViewerKey(unittest.TestCase):
         with self.assertRaises(ValueError):
             viewer_key.load(self.path).save(0)
 
+    def test_launcher_only_preserves_shortcut_without_a_working_gamepad_chord(self):
+        self.path.parent.mkdir()
+        chord = {"modifier": "leftShoulder", "button": "start"}
+        for gamepad, pad_chord in [
+            (False, chord), ({"enabled": False}, chord), (True, {"button": "start"}),
+            (True, {"modifier": "leftShoulder"}), (True, {**chord, "button": "unknown"}),
+            (True, {**chord, "modifier": "unknown"}), (True, "invalid"),
+            (True, {**chord, "button": []}),
+        ]:
+            with self.subTest(gamepad=gamepad, pad_chord=pad_chord):
+                data = {"toggleKey": 0, "gamepad": gamepad, "launcher": {"padChord": pad_chord},
+                        "hotkeys": {viewer_key.VIEW: "F10"}}
+                self.path.write_text(json.dumps(data), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    viewer_key.load(self.path).save(0)
+                self.assertEqual(json.loads(self.path.read_bytes()), data)
+
+    def test_launcher_only_accepts_either_keyboard_or_enabled_controller(self):
+        self.path.parent.mkdir()
+        launcher = {"padChord": {"modifier": "leftShoulder", "button": "start"}}
+        for data in [
+            {"toggleKey": 0, "launcher": launcher},
+            {"toggleKey": "none", "launcher": launcher, "gamepad": {"enabled": True}},
+            {"toggleKey": "PageUp", "gamepad": False},
+        ]:
+            with self.subTest(data=data):
+                self.path.write_text(json.dumps(data), encoding="utf-8")
+                viewer_key.load(self.path).save(0)
+                self.assertEqual(viewer_key.load(self.path).key, 0)
+
     def test_full_scan_finds_direct_and_modified_keys(self):
         rows = scan(DirVfs(GOLDEN_DIR)).binds
         warnings = viewer_key.uses(rows, 0x22)  # G

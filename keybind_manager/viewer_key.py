@@ -12,6 +12,12 @@ from .viewer import MANIFEST, publish
 VIEW = "KeybindManager/viewer"
 DEFAULT = 0x57  # F11 in the companion manifest
 PAGE_UP = 0xC9
+# Magelight.json launcher.padChord names (Magelight's TROUBLESHOOTING.md).
+PAD_CONTROLS = (
+    "start", "back", "leftShoulder", "rightShoulder", "leftThumb", "rightThumb",
+    "south", "east", "west", "north", "dpadUp", "dpadDown", "dpadLeft", "dpadRight",
+    "leftTrigger", "rightTrigger",
+)
 
 
 def settings_paths(organizer):
@@ -45,6 +51,12 @@ def uses(binds, code):
     }, key=str.casefold)
 
 
+def _can_open_with_gamepad(gamepad, chord):
+    enabled = gamepad.get("enabled", True) if isinstance(gamepad, dict) else gamepad
+    return (enabled is True and isinstance(chord, dict)
+            and chord.get("modifier") in PAD_CONTROLS and chord.get("button") in PAD_CONTROLS)
+
+
 @dataclass
 class Settings:
     path: Path
@@ -59,9 +71,11 @@ class Settings:
             options = launcher if isinstance(launcher, dict) else {}
             hidden = options.get("hide")
             if (launcher is False or options.get("enabled") is False
-                    or (isinstance(hidden, list) and VIEW in hidden)
-                    or (not toggle and not options.get("padChord"))):
+                    or (isinstance(hidden, list) and VIEW in hidden)):
                 return "Enable the Magelight launcher before turning off the viewer key."
+            if not toggle and not _can_open_with_gamepad(self.data.get("gamepad", True),
+                                                        options.get("padChord")):
+                return "Set a launcher key or a valid chord with gamepad input enabled first."
             return ""
         if code == toggle:
             return "This key opens the Magelight launcher. Choose another key."
