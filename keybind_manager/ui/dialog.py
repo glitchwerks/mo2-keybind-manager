@@ -539,6 +539,8 @@ class KeybindDialog(QDialog):
     def _set_overrides(self, overrides: Overrides) -> None:
         """Keep the overrides and show the scan again with them applied; no rescan."""
         self._overrides = overrides
+        # MO2 can launch the game while this modeless window is still open.
+        self._store.set("context_overrides", dump_overrides(overrides))
         if self._full is not None:
             self._full = reapply(self._full, overrides)
             self._apply_contexts()
