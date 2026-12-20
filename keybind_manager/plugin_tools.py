@@ -1,5 +1,4 @@
 """The IPluginTool entry for Keybind Manager."""
-from pathlib import Path
 from typing import List, Optional
 
 import mobase
@@ -59,22 +58,16 @@ class KeybindManagerTool(mobase.IPluginTool):
             return
         from .ui.dialog import KeybindDialog, show_once
         from .vfs import OrganizerVfs
-        from .viewer import MANIFEST
+        from .viewer_key import settings_paths
 
         organizer = self._organizer
         profile = organizer.profileName()
-        viewer_settings = None
-        if organizer.getFileOrigins(MANIFEST):
-            docs = Path(organizer.managedGame().documentsDirectory().absolutePath())
-            fallback = organizer.resolvePath("SKSE/Plugins/Magelight/Magelight.json")
-            if docs.is_absolute():
-                viewer_settings = (docs / "SKSE/Magelight.json", Path(fallback) if fallback else None)
         show_once(profile, lambda: KeybindDialog(
             lambda: OrganizerVfs(organizer), profile,
             _PersistentStore(organizer, self.name()), self._parent_widget,
             editor_command=str(organizer.pluginSetting(self.name(), "editor_command") or ""),
             version=VERSION.canonicalString(),
-            viewer_settings=viewer_settings,
+            viewer_settings=settings_paths(organizer),
         ))
 
 

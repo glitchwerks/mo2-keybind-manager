@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 from keybind_manager import viewer_key
 from keybind_manager.scanner import scan
@@ -14,6 +15,26 @@ class TestViewerKey(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / "SKSE/Magelight.json"
+
+    def test_settings_paths_follow_the_active_companion(self):
+        org = Mock()
+        org.getFileOrigins.return_value = []
+        self.assertIsNone(viewer_key.settings_paths(org))
+        org.managedGame.assert_not_called()
+        org.getFileOrigins.return_value = ["Viewer"]
+        docs = self.path.parents[1]
+        org.managedGame().documentsDirectory().absolutePath.return_value = str(docs)
+        org.resolvePath.return_value = ""
+        self.assertEqual(viewer_key.settings_paths(org), (self.path, None))
+        org.resolvePath.return_value = str(docs / "fallback.json")
+        self.assertEqual(viewer_key.settings_paths(org), (self.path, docs / "fallback.json"))
+        org.resolvePath.assert_called_with("SKSE/Plugins/Magelight/Magelight.json")
+
+    def test_missing_game_paths_do_not_prevent_opening_keybind_manager(self):
+        org = Mock()
+        org.managedGame.side_effect = RuntimeError("game unavailable")
+        with self.assertLogs(viewer_key.__name__, "WARNING"):
+            self.assertIsNone(viewer_key.settings_paths(org))
 
     def test_first_save_and_disable_do_not_need_a_prior_file(self):
         settings = viewer_key.load(self.path)
