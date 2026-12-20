@@ -39,6 +39,32 @@ test('multi-modifier shortcuts match without specifying left and right', () => {
   assert.ok(!viewer.matches(chord, 'LCtrl+LShift+F12', 'All'));
 });
 
+test('chord search ignores modifier order while respecting explicit sides and the main key', () => {
+  const chord = {...row, keys: ['LShift', 'RCtrl', 'F12']};
+  for (const query of ['Ctrl+Shift+F12', 'photo RCtrl + Shift + F12', 'ctrl+LShift+F12',
+    'RCtrl+LShift+F12', 'LShift+RCtrl+F12']) {
+    assert.ok(viewer.matches(chord, query, 'Keyboard'), query);
+  }
+  for (const query of ['LCtrl+Shift+F12', 'Ctrl+RShift+F12', 'ctrl+ctrl+F12',
+    'Ctrl+Shift+F1', 'LShift+RCtrl+F1', 'F12+Shift+Ctrl']) {
+    assert.ok(!viewer.matches(chord, query, 'All'), query);
+  }
+});
+
+test('unordered search also handles controller buttons and reserves explicit sides first', () => {
+  const pad = {...row, device: 'Gamepad', keys: ['LB', 'RB', 'X']};
+  assert.ok(viewer.matches(pad, 'RB+LB+X', 'Gamepad'));
+  assert.ok(!viewer.matches(pad, 'X+LB+RB', 'Gamepad'));
+  const both = {...row, keys: ['LCtrl', 'RCtrl', 'K']};
+  assert.ok(viewer.matches(both, 'Ctrl+LCtrl+K', 'Keyboard'));
+  assert.ok(!viewer.matches(both, 'LCtrl+LCtrl+K', 'Keyboard'));
+});
+
+test('chord search keeps literal plus keys and multi-word labels', () => {
+  assert.ok(viewer.matches({...row, keys: ['LShift', 'RCtrl', '+']}, 'Ctrl+Shift++', 'All'));
+  assert.ok(viewer.matches({...row, keys: ['LShift', 'RCtrl', 'Mouse 1']}, 'Ctrl+Shift+Mouse 1', 'All'));
+});
+
 test('context filter intersects device, text and selected mod', () => {
   const rows = [row, {...row, mod: 'Other'}, {...row, context: 'Gameplay'},
     {...row, device: 'Gamepad'}, {...row, action: 'Toggle menu'}];

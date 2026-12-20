@@ -19,11 +19,37 @@ async function read(host) {
   return validate(JSON.parse(text));
 }
 
+function genericKey(key) {
+  return key.replace(/^[lr](ctrl|alt|shift)$/, "$1");
+}
+
+function matchesChord(keys, modifiers, main) {
+  const available = keys.slice(0, -1);
+  const key = keys[keys.length - 1];
+  if (main !== key && main !== genericKey(key) && !key.startsWith(main + " ")) return false;
+
+  // Reserve explicit sides first so a generic Ctrl can use whichever side remains.
+  const wanted = modifiers.slice(0, -1).split("+");
+  wanted.sort((a, b) => b.length - a.length);
+  return wanted.every(modifier => {
+    const i = available.findIndex(k => k === modifier || genericKey(k) === modifier);
+    if (i < 0) return false;
+    available.splice(i, 1);
+    return true;
+  });
+}
+
 function matches(row, query, device) {
   if (device !== "All" && row.device !== device) return false;
-  const generic = row.keys.map(key => key.replace(/^[LR](Ctrl|Alt|Shift)$/, "$1"));
-  const text = [row.mod, row.action, row.context, row.keys.join("+"), generic.join("+")].join(" ").toLowerCase();
-  return query.toLowerCase().trim().replace(/\s*\+\s*/g, "+").split(/\s+/).every(t => text.includes(t));
+  const keys = row.keys.map(k => k.toLowerCase());
+  const text = [row.mod, row.action, row.context].join(" ").toLowerCase();
+  const labels = keys.join("+") + " " + keys.map(genericKey).join("+");
+  const terms = query.toLowerCase().trim().replace(/\s*\+\s*/g, "+").split(/\s+/);
+  return terms.every(term => {
+    if (text.includes(term)) return true;
+    const chord = term.match(/^((?:[^+]+\+)+)(.+)$/);
+    return chord ? matchesChord(keys, chord[1], chord[2]) : labels.includes(term);
+  });
 }
 
 const defaults = {mod: "", query: "", device: "All", context: ""};
