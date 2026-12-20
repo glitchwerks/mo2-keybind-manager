@@ -82,6 +82,34 @@ class TestDialog(unittest.TestCase):
         walk(QModelIndex(), 0)
         return out
 
+    def test_hidden_contexts_are_saved_before_dialog_close(self):
+        store = MemoryStore()
+        d = self.open(store)
+        d.set_hidden({"Gameplay", "Global"})
+        self.assertEqual(store.data["hidden_contexts"], "Gameplay\nGlobal")
+
+    def test_viewer_key_picker_checks_hidden_rows_and_requires_explicit_save(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from keybind_manager.ui.viewer_key import ViewerKeyDialog
+        with TemporaryDirectory() as root:
+            path = Path(root) / "Magelight.json"
+            d = self.open(viewer_settings=(path, None))
+            d.set_hidden({"Gameplay"})
+            self.assertTrue(d.viewer_button.isEnabled())
+            d.viewer_button.click()
+            picker = d.findChild(ViewerKeyDialog)
+            self.assertTrue(picker.isVisible())
+            picker.combo.setCurrentIndex(picker.combo.findData(0x22))
+            self.assertIn("Toggle HUD", picker.details.toPlainText())
+            self.assertIn("LShift + G", picker.details.toPlainText())
+            self.assertFalse(path.exists())
+            picker.combo.setCurrentIndex(picker.combo.findData(0xC9))
+            self.assertFalse(picker.save_button.isEnabled())
+            picker.combo.setCurrentIndex(picker.combo.findData(0x44))
+            picker.save_button.click()
+            self.assertEqual(json.loads(path.read_bytes())["hotkeys"]["KeybindManager/viewer"], 68)
+
     def test_pills_match_the_mockup(self):
         d = self.open()
         texts = [p.text() for p in d.pills.values()]

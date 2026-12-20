@@ -17,11 +17,11 @@ EXPORT = "SKSE/Plugins/KeybindManager/viewer.json"
 LOG = logging.getLogger(__name__)
 
 
-def payload(result, profile):
+def payload(result, profile, hidden=()):
     """Serialize the active keys only. Keep key labels separate, including literal '+'."""
     binds = []
     for bind in result.binds:
-        if not bind.counts:
+        if not bind.counts or bind.context in hidden:
             continue
         chord = bind.chord
         binds.append({
@@ -62,7 +62,8 @@ def before_run(organizer, executable):
             profile = organizer.profileName()
             raw = organizer.persistent("Keybind Manager", "context_overrides", "")
             result = scan(capture(OrganizerVfs(organizer)))
-            data = payload(reapply(result, load_overrides(raw)), profile)
+            hidden = organizer.persistent("Keybind Manager", "hidden_contexts", "") or ""
+            data = payload(reapply(result, load_overrides(raw)), profile, set(str(hidden).splitlines()))
         except Exception:
             LOG.exception("Keybind Manager viewer scan failed")
             data = {"schema": 1, "unavailable": True}

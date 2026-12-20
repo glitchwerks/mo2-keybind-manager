@@ -24,7 +24,9 @@ class Organizer:
         return str(self.root)
 
     def persistent(self, plugin, key, fallback):
-        return '{"mods":{"Wheeler":"Global"}}'
+        if key == "context_overrides":
+            return '{"mods":{"Wheeler":"Global"}}'
+        return getattr(self, "hidden", fallback)
 
 
 class TestViewer(unittest.TestCase):
@@ -82,6 +84,17 @@ class TestViewer(unittest.TestCase):
         self.org.enabled = False
         self.assertTrue(viewer.before_run(self.org, "skse64_loader.exe"))
         self.assertFalse(self.file.exists())
+
+    def test_hidden_contexts_follow_overrides_and_can_be_shown_again(self):
+        self.org.hidden = "Global\nMenu Mode"
+        viewer.before_run(self.org, "skse64_loader.exe")
+        binds = json.loads(self.file.read_bytes())["binds"]
+        self.assertTrue(binds)
+        self.assertFalse(any(b["mod"] == "Wheeler" or b["context"] in ("Global", "Menu Mode")
+                             for b in binds))
+        self.org.hidden = ""
+        viewer.before_run(self.org, "skse64_loader.exe")
+        self.assertEqual(len(json.loads(self.file.read_bytes())["binds"]), 17)
 
     def test_failed_scan_invalidates_old_profile_and_allows_launch(self):
         viewer.before_run(self.org, "skse64_loader.exe")
