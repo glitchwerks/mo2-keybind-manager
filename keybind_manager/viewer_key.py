@@ -2,12 +2,11 @@
 from __future__ import annotations
 
 import json
-import logging
 from dataclasses import dataclass
 from pathlib import Path
 
 from .keycodes import DIK_NAMES, chord_label, name_to_code
-from .viewer import MANIFEST, publish
+from .viewer import publish
 
 VIEW = "KeybindManager/viewer"
 DEFAULT = 0x57  # F11 in the companion manifest
@@ -18,20 +17,6 @@ PAD_CONTROLS = (
     "south", "east", "west", "north", "dpadUp", "dpadDown", "dpadLeft", "dpadRight",
     "leftTrigger", "rightTrigger",
 )
-
-
-def settings_paths(organizer):
-    """Keep the main dialog available even if MO2 cannot locate Magelight settings."""
-    try:
-        if not organizer.getFileOrigins(MANIFEST):
-            return None
-        docs = Path(organizer.managedGame().documentsDirectory().absolutePath())
-        fallback = organizer.resolvePath("SKSE/Plugins/Magelight/Magelight.json")
-        if docs.is_absolute():
-            return docs / "SKSE/Magelight.json", Path(fallback) if fallback else None
-    except Exception:
-        logging.getLogger(__name__).warning("Cannot locate viewer settings", exc_info=True)
-    return None
 
 
 def _code(value):

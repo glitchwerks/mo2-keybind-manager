@@ -3,16 +3,24 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from keybind_manager import viewer
 from keybind_manager.vfs import DirVfs
 from .test_golden import GOLDEN_DIR
 
+# Only the plugin entry point needs MO2 and Qt. Exercise its registered callback
+# with the real scanner and an on-disk fixture instead of a live game.
+with patch.dict("sys.modules", {"mobase": Mock(IPluginTool=object), "PyQt6.QtGui": Mock()}):
+    from keybind_manager import plugin_tools
+
 
 class Organizer:
     profile = "Testing — 雪"
     enabled = True
+
+    def onAboutToRun(self, callback):
+        self.launch = callback
 
     def getFileOrigins(self, path):
         return ["Viewer"] if self.enabled and path == "Magelight/KeybindManager/manifest.json" else []
@@ -30,6 +38,31 @@ class Organizer:
 
 
 class TestViewer(unittest.TestCase):
+    def test_settings_paths_follow_the_active_companion(self):
+        org = Mock()
+        org.getFileOrigins.return_value = []
+        self.assertIsNone(plugin_tools.settings_paths(org))
+        org.getFileOrigins.return_value = ["Viewer"]
+        docs = self.org.root
+        path = docs / "SKSE/Magelight.json"
+        org.managedGame().documentsDirectory().absolutePath.return_value = str(docs)
+        org.resolvePath.return_value = ""
+        self.assertEqual(plugin_tools.settings_paths(org), (path, None))
+        org.resolvePath.side_effect = {"SKSE/Plugins/Magelight/Magelight.json": str(docs / "fallback.json")}.get
+        self.assertEqual(plugin_tools.settings_paths(org), (path, docs / "fallback.json"))
+
+    def test_missing_game_paths_do_not_prevent_opening_keybind_manager(self):
+        org = Mock()
+        org.managedGame.side_effect = RuntimeError("game unavailable")
+        with self.assertLogs(plugin_tools.__name__, "WARNING"):
+            self.assertIsNone(plugin_tools.settings_paths(org))
+
+    def test_launch_allows_game_even_when_export_module_fails_to_load(self):
+        with patch.dict("sys.modules", {"keybind_manager.viewer": None}), \
+                self.assertLogs(plugin_tools.__name__, "ERROR"):
+            self.assertTrue(self.org.launch("skse64_loader.exe"))
+        self.assertFalse(self.file.exists())
+
     def test_package_includes_fonts_and_separates_demo_data(self):
         import zipfile
         from tools.package_viewer import build
@@ -70,14 +103,10 @@ class TestViewer(unittest.TestCase):
         self.org = Organizer()
         self.org.root = Path(temp.name)
         self.file = self.org.root / "SKSE/Plugins/KeybindManager/viewer.json"
-        # Use a real snapshot, scanner and on-disk profile without touching live MO2.
-        fake = patch.object(viewer, "OrganizerVfs", return_value=DirVfs(GOLDEN_DIR))
-        fake.start()
-        self.addCleanup(fake.stop)
+        plugin_tools.KeybindManagerTool().init(self.org)
 
-    def test_winners_only_and_profile_switch_without_opening_dialog(self):
-        self.assertTrue(viewer.before_run(self.org, r"C:\Games\NolvusLauncher.exe"))
-        data = json.loads(self.file.read_bytes())
+    def test_export_includes_only_winning_keys(self):
+        data = viewer.export_data(DirVfs(GOLDEN_DIR), self.org.profile, '{"mods":{"Wheeler":"Global"}}', "")
         self.assertEqual(data["profile"], "Testing — 雪")
         self.assertEqual(data["schema"], 1)
         self.assertEqual(len(data["binds"]), 17)
@@ -87,38 +116,46 @@ class TestViewer(unittest.TestCase):
         self.assertEqual({r["device"] for r in wheel}, {"Gamepad", "Mouse"})
         self.assertEqual({r["context"] for r in wheel}, {"Global"})
         self.assertIn(["LCtrl", "K"], [r["keys"] for r in data["binds"]])
-        self.org.profile = "Other"
-        self.assertTrue(viewer.before_run(self.org, "SKSE64_LOADER.EXE"))
-        self.assertEqual(json.loads(self.file.read_bytes())["profile"], "Other")
+
+    def test_registered_callback_reads_current_profile_and_settings_on_each_launch(self):
+        with patch("keybind_manager.vfs.OrganizerVfs", return_value=DirVfs(GOLDEN_DIR)):
+            self.assertTrue(self.org.launch(r"C:\Games\NolvusLauncher.exe"))
+            data = json.loads(self.file.read_bytes())
+            self.assertEqual(data["profile"], "Testing — 雪")
+            self.assertEqual(len(data["binds"]), 17)
+            self.org.profile = "Other"
+            self.org.hidden = "Global"
+            self.assertTrue(self.org.launch("SKSE64_LOADER.EXE"))
+            data = json.loads(self.file.read_bytes())
+            self.assertEqual(data["profile"], "Other")
+            self.assertFalse(any(b["mod"] == "Wheeler" for b in data["binds"]))
 
     def test_no_output_for_tools_or_disabled_profile(self):
-        self.assertTrue(viewer.before_run(self.org, "SSEEdit.exe"))
+        self.assertTrue(self.org.launch("SSEEdit.exe"))
         self.org.enabled = False
-        self.assertTrue(viewer.before_run(self.org, "skse64_loader.exe"))
+        self.assertTrue(self.org.launch("skse64_loader.exe"))
         self.assertFalse(self.file.exists())
 
     def test_hidden_contexts_follow_overrides_and_can_be_shown_again(self):
-        self.org.hidden = "Global\nMenu Mode"
-        viewer.before_run(self.org, "skse64_loader.exe")
-        binds = json.loads(self.file.read_bytes())["binds"]
+        overrides = '{"mods":{"Wheeler":"Global"}}'
+        binds = viewer.export_data(DirVfs(GOLDEN_DIR), "Test", overrides, "Global\nMenu Mode")["binds"]
         self.assertTrue(binds)
         self.assertFalse(any(b["mod"] == "Wheeler" or b["context"] in ("Global", "Menu Mode")
                              for b in binds))
-        self.org.hidden = ""
-        viewer.before_run(self.org, "skse64_loader.exe")
-        self.assertEqual(len(json.loads(self.file.read_bytes())["binds"]), 17)
+        self.assertEqual(len(viewer.export_data(DirVfs(GOLDEN_DIR), "Test", overrides, "")["binds"]), 17)
 
     def test_failed_scan_invalidates_old_profile_and_allows_launch(self):
-        viewer.before_run(self.org, "skse64_loader.exe")
+        viewer.publish(self.file, {"profile": "Old"})
         with patch.object(viewer, "capture", side_effect=RuntimeError("no snapshot")), \
-                self.assertLogs(viewer.__name__, "ERROR"):
-            self.assertTrue(viewer.before_run(self.org, "skse64_loader.exe"))
+                self.assertLogs(plugin_tools.__name__, "ERROR"):
+            self.assertTrue(self.org.launch("skse64_loader.exe"))
         self.assertEqual(json.loads(self.file.read_bytes()), {"schema": 1, "unavailable": True})
 
     def test_write_failure_cleans_temp_and_allows_launch(self):
-        with patch.object(Path, "replace", side_effect=PermissionError()), \
-                self.assertLogs(viewer.__name__, "ERROR"):
-            self.assertTrue(viewer.before_run(self.org, "skse64_loader.exe"))
+        with patch("keybind_manager.vfs.OrganizerVfs", return_value=DirVfs(GOLDEN_DIR)), \
+                patch.object(Path, "replace", side_effect=PermissionError()), \
+                self.assertLogs(plugin_tools.__name__, "ERROR"):
+            self.assertTrue(self.org.launch("skse64_loader.exe"))
         self.assertEqual(list(self.file.parent.iterdir()), [])
 
     def test_manifest_grants_only_the_export_folder(self):

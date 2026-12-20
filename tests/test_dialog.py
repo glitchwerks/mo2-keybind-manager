@@ -89,29 +89,21 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(store.data["hidden_contexts"], "Gameplay\nGlobal")
 
     def test_launch_uses_latest_overrides_while_dialog_is_open(self):
-        from pathlib import Path
-        from tempfile import TemporaryDirectory
         from keybind_manager import viewer
 
         store = MemoryStore()
         d = self.open(store)
         d.set_hidden({"Global"})
-        org = unittest.mock.Mock()
-        org.profileName.return_value = "Test profile"
-        org.persistent.side_effect = lambda plugin, key, default: store.get(key, default)
 
         def exported_mods():
-            viewer.before_run(org, "skse64_loader.exe")
-            data = json.loads((Path(root) / viewer.EXPORT).read_bytes())
+            data = viewer.export_data(DirVfs(GOLDEN), "Test profile", store.get("context_overrides"),
+                                      store.get("hidden_contexts"))
             return {row["mod"] for row in data["binds"]}
 
-        with TemporaryDirectory() as root, unittest.mock.patch.object(
-                viewer, "OrganizerVfs", return_value=DirVfs(GOLDEN)):
-            org.overwritePath.return_value = root
-            d.set_mod_override("Wheeler", "Global")
-            self.assertNotIn("Wheeler", exported_mods())
-            d.clear_overrides()
-            self.assertIn("Wheeler", exported_mods())
+        d.set_mod_override("Wheeler", "Global")
+        self.assertNotIn("Wheeler", exported_mods())
+        d.clear_overrides()
+        self.assertIn("Wheeler", exported_mods())
 
     def test_viewer_key_picker_checks_hidden_rows_and_requires_explicit_save(self):
         from tempfile import TemporaryDirectory
