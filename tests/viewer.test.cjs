@@ -38,3 +38,42 @@ test('multi-modifier shortcuts match without specifying left and right', () => {
   assert.ok(viewer.matches(chord, 'LCtrl+RShift+F12', 'All'));
   assert.ok(!viewer.matches(chord, 'LCtrl+LShift+F12', 'All'));
 });
+
+test('context filter intersects device, text and selected mod', () => {
+  const rows = [row, {...row, mod: 'Other'}, {...row, context: 'Gameplay'},
+    {...row, device: 'Gamepad'}, {...row, action: 'Toggle menu'}];
+  const result = viewer.filtered(rows, {context: 'Global', query: 'shot', device: 'Keyboard', mod: 'Photo Mode'});
+  assert.deepEqual(result.binds, [row]);
+  assert.deepEqual([...result.counts], [['Photo Mode', 1], ['Other', 1]]);
+  assert.equal(result.total, 2);
+});
+
+test('restore selections separately per profile and forget unavailable filters', () => {
+  const map = new Map();
+  const store = {setItem: (k,v) => map.set(k,v), getItem: k => map.get(k)};
+  const saved = {query: 'shot', device: 'Keyboard', mod: 'Photo Mode', context: 'Global'};
+  const empty = {query: '', device: 'All', mod: '', context: ''};
+  viewer.remember(store, 'NAC', saved);
+  assert.deepEqual(viewer.restore(store, 'NAC', [row]), saved);
+  assert.deepEqual(viewer.restore(store, 'Stock', [row]), empty);
+  assert.deepEqual(viewer.restore(store, 'NAC', [{...row, mod: 'Other', context: 'Menu', device: 'Mouse'}]),
+    {...empty, query: 'shot'});
+  viewer.remember(store, 'NAC', {...saved, query: 'unmatched'});
+  assert.deepEqual(viewer.restore(store, 'NAC', [row]), empty);
+});
+
+test('storage restrictions or damaged state never prevent browsing', () => {
+  for (const store of [null, {getItem: () => '{'}, {getItem: () => '{"query":123}'}]) {
+    assert.equal(viewer.restore(store, 'NAC', [row]).query, '');
+    assert.doesNotThrow(() => viewer.remember(store, 'NAC', {}));
+  }
+});
+
+test('controller navigation reaches filters, scrolling and reset without a mouse', () => {
+  assert.equal(viewer.nextZone('mods', 1), 'list');
+  assert.equal(viewer.nextZone('list', 1), 'context');
+  assert.equal(viewer.nextZone('context', 1), 'devices');
+  assert.equal(viewer.nextZone('devices', 1), 'reset');
+  assert.equal(viewer.nextZone('reset', 1), 'mods');
+  assert.equal(viewer.nextZone('mods', -1), 'reset');
+});
