@@ -707,6 +707,22 @@ class TestDialog(unittest.TestCase):
         target = next(b for b in d.result.binds if b.source.line and b.source.real_path)
         return d, target, calls
 
+    def test_plugin_default_cannot_open_binary_in_text_editor(self):
+        from keybind_manager.opener import Opened
+        from .helpers import TempTree
+        from .test_plugin_defaults import BASE, plugin
+
+        d, _, calls = self._open_target(Opened(True, "VS Code"))
+        with TempTree({BASE: plugin()}) as root:
+            result = scan(DirVfs(root, load_order=("OBody.esp",)))
+            row, = [b for b in result.binds if b.mod == "OBody Next Generation"]
+            d.detail.show_detail(view.detail(row, result))
+            d._open(row)
+            self.assertFalse(calls)
+            self.assertFalse(d.detail.open_btn.isEnabled())
+            self.assertTrue(d.detail.folder_btn.isEnabled())
+            self.assertTrue(d.detail.copy_btn.isEnabled())
+
     def test_open_uses_the_editor_at_the_line(self):
         from keybind_manager.opener import Opened
         d, target, calls = self._open_target(Opened(True, "VS Code"))

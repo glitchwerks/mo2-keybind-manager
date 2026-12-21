@@ -15,9 +15,9 @@ from __future__ import annotations
 
 import fnmatch
 
-from .parsers import enb, reshade
+from .parsers import enb, plugin_defaults, reshade
 from .parsers.mcm_common import CONFIG_ROOT
-from .vfs import FileCopy, Vfs, norm
+from .vfs import FileCopy, PluginFiles, Vfs, norm, read_error
 
 # (folder, pattern): files directly in the folder whose every copy is kept.
 FOLDERS = (
@@ -47,6 +47,14 @@ class SnapshotVfs:
         self._mods = mods
         self._custom = custom
         self.misses: set[str] = set()
+        self.plugins: dict[str, PluginFiles] = {}
+        self.plugin_errors: dict[str, str] = {}
+
+    def plugin_files(self, declaring: str) -> PluginFiles:
+        """Return the captured load order without calling the organizer."""
+        if declaring in self.plugin_errors:
+            raise ValueError(self.plugin_errors[declaring])
+        return self.plugins[declaring]
 
     def _check(self, folder: str, what: str):
         if folder not in self._covered:
@@ -111,5 +119,11 @@ def capture(vfs: Vfs) -> SnapshotVfs:
     for folder, pattern in FOLDERS:
         grab(folder, pattern)
     roots = {name.casefold(): vfs.root_files(name) for name in ROOT_FILES}
-    return SnapshotVfs(files, names, dirs, covered, roots, vfs.overwrite_root(),
+    snap = SnapshotVfs(files, names, dirs, covered, roots, vfs.overwrite_root(),
                        vfs.mods_root(), vfs.custom_controlmap())
+    for name in {rule.plugin for rule in plugin_defaults.RULES}:
+        try:
+            snap.plugins[name] = vfs.plugin_files(name)
+        except Exception as exc:  # Keep unrelated sources available.
+            snap.plugin_errors[name] = read_error(exc)
+    return snap

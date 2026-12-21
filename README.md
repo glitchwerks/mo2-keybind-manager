@@ -70,7 +70,18 @@ virtual file system, so an edit lands in that mod's own file.
 | SKSE plugins | `SKSE/Plugins/*.ini`, `.json`, `.toml` named in `rules/skse_keybinds.json` (19 plugins) | modifiers as a second setting, a value table, on/off flags or combo values like `0x2A+0x2F` |
 | ENB | `enblocal.ini` `[INPUT]` in the game folder or a Root Builder `Root/` folder | VK codes; `KeyCombination` held with the keys ENB documents as combinations; Global |
 | ReShade | `ReShade.ini` `[INPUT]`, same folders | `vk,ctrl,shift,alt`; Global |
+| Plugin default | Enabled ESP, ESM and ESL quest records | OBody NG's Presets list key, including changes from patches |
 | Can't read | plain SkyUI MCMs, `GlobalValue` keymaps | keys live in the save; listed by name |
+
+**Plugin default** shows the initial key from the winning quest record.
+For example, OBody NG 5.2.0 ships with **O**. Your character may use a different
+key. Check the MCM in game to confirm it. Plugin defaults stay out of conflict
+checks even if you change the context. The mod can still appear under **Known
+limits** because the saved key is unknown.
+
+Select the row to see the declaring plugin, quest, script property and winning
+file. You can show the binary plugin in its folder or copy its path. Opening it
+in the text editor is disabled.
 
 Known gap: in-game remaps (`ControlMap_Custom.txt`) are not read. The one real
 copy checked (shipped by Complete Controller Setup) is binary, not text. The
@@ -116,6 +127,14 @@ CI runs the viewer tests once per test matrix using Node.js 22.
 Add an entry to `keybind_manager/rules/skse_keybinds.json` (the format is in
 its `_comment`) and a case to `tests/test_skse_rules.py` shaped like the real
 file.
+
+## Adding a plugin default
+
+Add a verified quest property to `RULES` in
+`keybind_manager/parsers/plugin_defaults.py` and a synthetic record in
+`tests/test_plugin_defaults.py`. Verify that the script uses the integer as
+a single Papyrus key code. Use the declaring plugin's local FormID. The scanner
+resolves each patch's master index and checks the winning record in load order.
 
 ## Development
 

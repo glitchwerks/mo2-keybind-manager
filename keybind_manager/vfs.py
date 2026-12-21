@@ -39,7 +39,13 @@ class FileCopy:
     origin: str     # mod display name, "Overwrite" or "Game"
 
 
+PluginFiles = list[tuple[str, list[FileCopy]]]
+
+
 class Vfs(Protocol):
+    def plugin_files(self, declaring: str) -> PluginFiles:
+        """Enabled declaration and possible overrides in game load order."""
+
     def list_dirs(self, vfs_dir: str) -> list[str]:
         """Names of the subfolders of ``vfs_dir`` across all origins."""
 
@@ -124,7 +130,9 @@ class DirVfs:
     listed follow in name order. Overwrite always wins, the game loses.
     """
 
-    def __init__(self, root: str, priority: list[str] | None = None):
+    def __init__(self, root: str, priority: list[str] | None = None,
+                 load_order: tuple[str, ...] = ()):
+        self.load_order = load_order
         self.root = os.path.abspath(root)
         mods_dir = os.path.join(self.root, "mods")
         names = sorted(os.listdir(mods_dir)) if os.path.isdir(mods_dir) else []
@@ -147,6 +155,13 @@ class DirVfs:
                     vpath = f"{rel}/{fn}" if key else fn
                     self._files.setdefault(vpath.casefold(), []).append(
                         FileCopy(os.path.join(dirpath, fn), origin))
+
+    def plugin_files(self, declaring: str) -> PluginFiles:
+        """Fixtures supply active order explicitly. The parser checks MAST."""
+        for i, name in enumerate(self.load_order):
+            if name.casefold() == declaring.casefold():
+                return [(p, self.origins(p)) for p in self.load_order[i:]]
+        return []
 
     def list_dirs(self, vfs_dir: str) -> list[str]:
         return sorted(self._dirs.get(norm(vfs_dir).casefold(), {}).values(), key=str.casefold)
@@ -195,6 +210,29 @@ class OrganizerVfs:
 
     def __init__(self, organizer):
         self._org = organizer
+
+    def plugin_files(self, declaring: str) -> PluginFiles:
+        """Only snapshot possible winners, even on large profiles."""
+        plugins = self._org.pluginList()
+        key = declaring.casefold()
+        names = plugins.pluginNames()
+        actual = next((n for n in names if n.casefold() == key), None)
+        if actual is None:
+            return []
+        start = plugins.loadOrder(actual)
+        if start < 0:
+            return []
+        candidates = []
+        for name in names:
+            if not name.casefold().endswith((".esp", ".esm", ".esl")):
+                continue
+            order = plugins.loadOrder(name)
+            if order < start:
+                continue
+            if name.casefold() == key or any(
+                    m.casefold() == key for m in plugins.masters(name)):
+                candidates.append((order, name))
+        return [(n, self.origins(n)) for _, n in sorted(candidates)]
 
     def list_dirs(self, vfs_dir: str) -> list[str]:
         return sorted(self._org.listDirectories(norm(vfs_dir)), key=str.casefold)

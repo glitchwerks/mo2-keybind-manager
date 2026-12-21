@@ -17,6 +17,7 @@ class SetIn(Enum):
     """Where the value the game uses was read from."""
 
     MOD_DEFAULT = "Mod default"          # MCM/Config/<Mod>/... shipped default
+    PLUGIN_DEFAULT = "Plugin default"    # initial value on a Papyrus script
     MOD_FILE = "Mod file"                # any other file inside a mod folder
     OVERWRITE = "Overwrite"              # MO2's Overwrite folder (MCM user files)
     GAME_DEFAULT = "Game default"        # bundled vanilla controlmap table
@@ -28,6 +29,7 @@ class BindStatus(Enum):
     """Whether a bind is live, pending, or not bound at all."""
 
     SET_IN_GAME = "Set in game"                   # user file has a value
+    PLUGIN_DEFAULT = "Active key unknown"         # never counts in conflicts
     DEFAULT = "Default, not yet saved in game"    # only the mod's default exists
     NO_KEY = "No key yet"                         # declared, never registered
     UNBOUND = "Unbound"                           # user cleared it (-1, 0, 0xff)
@@ -71,6 +73,11 @@ class SourceRef:
     column: int | None  # 1-based, where the value starts (for later edits)
     raw_value: str      # value exactly as written: "34", "42,29", "0x21"
     setting: str        # "uTargetLockKey:Keys", "keybinds[ToggleHUD]", "Gameplay/Jump/keyboard"
+
+    @property
+    def can_open(self) -> bool:
+        """Only offer the text editor for sources it can display."""
+        return bool(self.real_path) and self.set_in is not SetIn.PLUGIN_DEFAULT
 
 
 @dataclass(frozen=True)
