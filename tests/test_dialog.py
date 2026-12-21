@@ -923,13 +923,55 @@ class TestDialog(unittest.TestCase):
         self.assertTrue(d.pills["binds"].property("stale"))
         self.assertEqual(d.detail.action.text(), "No bind selected")
 
+    def test_save_and_rescan_wait_for_worker_exit_after_success_or_failure(self):
+        from threading import Event
+
+        from keybind_manager.ui import dialog as dialog_module
+
+        for failed in (False, True):
+            with self.subTest(failed=failed):
+                reported, release = Event(), Event()
+
+                class SlowExitWorker(dialog_module.ScanWorker):
+                    def run(self):
+                        if failed:
+                            self.failed.emit("scan error")
+                        else:
+                            super().run()
+                        reported.set()
+                        release.wait(5)
+
+                d = KeybindDialog(lambda: DirVfs(GOLDEN), "NAC", saves=lambda: ["A.ess"])
+                self.addCleanup(d.deleteLater)
+                self.addCleanup(d.reject)
+                with unittest.mock.patch.object(dialog_module, "ScanWorker", SlowExitWorker):
+                    self.app.processEvents()
+                try:
+                    self.assertTrue(reported.wait(5))
+                    self.app.processEvents()
+                    if failed:
+                        self.assertIn("scan error", d.message.text())
+                    else:
+                        self.assertIsNotNone(d.result)
+                    self.assertTrue(d._worker.isRunning())
+                    self.assertFalse(d.save_box.isEnabled())
+                    self.assertFalse(d.rescan_btn.isEnabled())
+                finally:
+                    release.set()
+                    self.assertTrue(d._worker.wait(5000))
+                self.app.processEvents()
+                self.assertTrue(d.save_box.isEnabled())
+                self.assertTrue(d.rescan_btn.isEnabled())
+
     def test_scan_failure_is_shown_not_raised(self):
         def broken():
             raise RuntimeError("organizer gone")
-        d = KeybindDialog(broken, "Test profile", MemoryStore())
+        d = KeybindDialog(broken, "Test profile", MemoryStore(), saves=lambda: ["A.ess"])
         self.addCleanup(d.deleteLater)
         self.app.processEvents()
         self.assertIn("organizer gone", d.message.text())
+        self.assertIsNone(d._worker)
+        self.assertTrue(d.save_box.isEnabled())
         self.assertTrue(d.rescan_btn.isEnabled())
 
 

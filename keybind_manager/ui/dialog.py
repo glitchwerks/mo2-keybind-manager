@@ -514,18 +514,23 @@ class KeybindDialog(QDialog):
             snap = capture(self._vfs_source())
         except Exception as exc:  # noqa: BLE001 - an organizer failure must not close MO2
             self._failed(f"{type(exc).__name__}: {exc}")
+            self._enable_scan_controls()
             return
         self._worker = ScanWorker(snap, copy.deepcopy(self._overrides),
                                   save_path=path, profile=self._profile)
         self._worker.done.connect(self._scanned)
         self._worker.failed.connect(self._failed)
+        self._worker.finished.connect(self._enable_scan_controls)
         self._worker.start()
+
+    def _enable_scan_controls(self) -> None:
+        """Restore controls only when rescan() can accept the next selection."""
+        self.rescan_btn.setEnabled(True)
+        self.save_box.setEnabled(self.save_box.count() > 1)
 
     def _scanned(self, result: ScanResult) -> None:
         if self._save_warning:
             result.warnings.append(self._save_warning)
-        self.rescan_btn.setEnabled(True)
-        self.save_box.setEnabled(self.save_box.count() > 1)
         self._status = ""
         self._set_stale(False)
         # The worker saw the overrides as of scan start; keep any made since.
@@ -621,8 +626,6 @@ class KeybindDialog(QDialog):
         self._refresh()
 
     def _failed(self, message: str) -> None:
-        self.rescan_btn.setEnabled(True)
-        self.save_box.setEnabled(self.save_box.count() > 1)
         self._show_message(f"The scan failed: {message}")
 
     def _set_stale(self, stale: bool) -> None:
@@ -900,6 +903,7 @@ class KeybindDialog(QDialog):
         if worker is not None and worker.isRunning():
             worker.done.disconnect()
             worker.failed.disconnect()
+            worker.finished.disconnect(self._enable_scan_controls)
             worker.finished.connect(lambda: _ORPHANS.discard(worker))
             # Prune too, in case one finished before its cleanup was connected.
             _ORPHANS.difference_update([w for w in _ORPHANS if w.isFinished()])
