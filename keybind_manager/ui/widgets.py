@@ -337,6 +337,9 @@ class DetailPane(QFrame):
         for row, (k, v) in enumerate(d.grid):
             self.grid.addWidget(_label(k, "gridKey"), row, 0, Qt.AlignmentFlag.AlignTop)
             val = _label(v, wrap=True)
+            val.setTextFormat(Qt.TextFormat.PlainText)
+            val.setToolTip(v)
+            val.setMinimumWidth(1)
             if k in ("Setting", "Value"):
                 val.setObjectName("gridMono")
             self.grid.addWidget(val, row, 1)
