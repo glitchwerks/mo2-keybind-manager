@@ -32,7 +32,7 @@ Invariants:
 
 - Everything is normalized to Papyrus codes (keyboard 1-237, mouse 256-265, gamepad 266-281).
 - A user value replaces its default: one bind per control, the default kept as a layer.
-- A bind's owner (`Keybind.mod`) is the mod that first shipped the declaring file (lowest-priority origin), not the patch or Overwrite that holds the winning value.
+- MCM and SKSE binds keep the owner (`Keybind.mod`) that first shipped the declaring file. For `controlmap.txt`, the winning provider owns the whole map (#22). The bundled fallback belongs to Vanilla.
 - Unbound and No key yet binds never enter the conflict engine.
 - SKSE keys come only from explicit rules, never from guessing at setting names.
 

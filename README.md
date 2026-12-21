@@ -74,6 +74,11 @@ virtual file system, so an edit lands in that mod's own file.
 | Save game | Selected Skyrim SE/AE `.ess` | OBody NG's Presets list key for the selected character |
 | Can't read | Other plain SkyUI MCMs and `GlobalValue` keymaps | check these keys in game |
 
+**Vanilla controls** appear under the provider of the winning `controlmap.txt`.
+Each copy replaces the whole map. A value of `0xff` leaves that device unbound,
+even if another copy assigns a key. If no loose file wins, the controls appear
+under **Vanilla**.
+
 ### Checking a saved key
 
 Choose a file in **Save** beside **Rescan**. The list shows the current MO2
@@ -215,8 +220,9 @@ Unzip the release into MO2's `plugins/` folder, restart MO2, then:
 1. Tools > Keybind Manager opens the dialog and the scan finishes within a second or two.
 2. Select a Skyrim save and check OBody NG's Presets list key against the MCM
    for that save. Clear the selection to check the plugin default again.
-3. A file overridden by a patch is still listed under the original mod; the path
-   is the patch's copy (the value the game uses) and the original copy is under
+3. For patched MCM and SKSE settings, the original mod stays listed and the
+   path points to the winning copy. For `controlmap.txt`, the sidebar, Mod
+   column and details show the winning provider. Earlier files appear under
    Overridden copies.
 4. Open source file opens VS Code at the bind's line; Show in folder and Copy path act
    on the real file, not a VFS path.
