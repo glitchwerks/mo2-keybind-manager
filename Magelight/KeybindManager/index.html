@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Keybind Manager</title>
+  <link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+<main>
+  <header>
+    <svg class="crest" viewBox="0 0 64 72" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M32 3 59 36 32 69 5 36Z M32 12 52 36 32 60 12 36Z" />
+      <path fill="currentColor" stroke="none" d="M32 6 36 32 47 36 36 40 32 66 28 40 17 36 28 32Z"/>
+      <path d="M0 36h12m40 0h12M15 25 8 14l12 6m29 5 7-11-12 6M15 47 8 58l12-6m29-5 7 11-12-6"/>
+    </svg>
+    <h1>Keybind Manager</h1>
+    <div id="profile"></div>
+    <button id="refresh" aria-label="Refresh exported keys" title="Read the exported keys again">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg>
+    </button>
+  </header>
+  <div class="toolbar">
+    <div class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+      <input id="query" type="text" spellcheck="false" autocomplete="off"
+             aria-label="Search keybinds" placeholder="Search mods, actions or keys">
+      <button id="clear" hidden type="button" aria-label="Clear search">×</button>
+    </div>
+    <div id="context">
+      <button id="contextButton" aria-haspopup="listbox" aria-expanded="false" aria-controls="choices">
+        <span>All contexts</span><span aria-hidden="true">▾</span>
+      </button>
+      <div id="choices" role="listbox" aria-label="Context" hidden></div>
+    </div>
+    <div id="devices" role="group" aria-label="Device">
+      <button aria-pressed="true">All</button><button>Keyboard</button><button>Mouse</button><button>Gamepad</button>
+    </div>
+    <button id="reset" title="Show all mods, devices and contexts">Reset</button>
+  </div>
+  <section>
+    <aside><h2>Mods</h2><nav id="mods" aria-label="Filter by mod"></nav></aside>
+    <article>
+      <h2><span>Action</span><span>Context</span><span>Binding</span></h2>
+      <div id="list" tabindex="0" role="region" aria-label="Keybinds"></div>
+    </article>
+  </section>
+  <footer>
+    <output aria-live="polite"></output>
+    <div class="hint"><kbd>/</kbd> Search</div>
+    <div class="hint"><kbd>←</kbd><kbd>→</kbd> Move</div>
+    <div id="guide"><kbd>↑</kbd><kbd>↓</kbd> <span>Mods</span></div>
+    <div id="exit"><kbd>Esc</kbd> Close</div>
+  </footer>
+</main>
+<script src="viewer.js"></script>
+</body>
+</html>

@@ -82,6 +82,51 @@ class TestDialog(unittest.TestCase):
         walk(QModelIndex(), 0)
         return out
 
+    def test_hidden_contexts_are_saved_before_dialog_close(self):
+        store = MemoryStore()
+        d = self.open(store)
+        d.set_hidden({"Gameplay", "Global"})
+        self.assertEqual(store.data["hidden_contexts"], "Gameplay\nGlobal")
+
+    def test_launch_uses_latest_overrides_while_dialog_is_open(self):
+        from keybind_manager import viewer
+
+        store = MemoryStore()
+        d = self.open(store)
+        d.set_hidden({"Global"})
+
+        def exported_mods():
+            data = viewer.export_data(DirVfs(GOLDEN), "Test profile", store.get("context_overrides"),
+                                      store.get("hidden_contexts"))
+            return {row["mod"] for row in data["binds"]}
+
+        d.set_mod_override("Wheeler", "Global")
+        self.assertNotIn("Wheeler", exported_mods())
+        d.clear_overrides()
+        self.assertIn("Wheeler", exported_mods())
+
+    def test_viewer_key_picker_checks_hidden_rows_and_requires_explicit_save(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from keybind_manager.ui.viewer_key import ViewerKeyDialog
+        with TemporaryDirectory() as root:
+            path = Path(root) / "Magelight.json"
+            d = self.open(viewer_settings=(path, None))
+            d.set_hidden({"Gameplay"})
+            self.assertTrue(d.viewer_button.isEnabled())
+            d.viewer_button.click()
+            picker = d.findChild(ViewerKeyDialog)
+            self.assertTrue(picker.isVisible())
+            picker.combo.setCurrentIndex(picker.combo.findData(0x22))
+            self.assertIn("Toggle HUD", picker.details.toPlainText())
+            self.assertIn("LShift + G", picker.details.toPlainText())
+            self.assertFalse(path.exists())
+            picker.combo.setCurrentIndex(picker.combo.findData(0xC9))
+            self.assertFalse(picker.save_button.isEnabled())
+            picker.combo.setCurrentIndex(picker.combo.findData(0x44))
+            picker.save_button.click()
+            self.assertEqual(json.loads(path.read_bytes())["hotkeys"]["KeybindManager/viewer"], 68)
+
     def test_pills_match_the_mockup(self):
         d = self.open()
         texts = [p.text() for p in d.pills.values()]
@@ -701,6 +746,8 @@ class TestDialog(unittest.TestCase):
             self.assertFalse(d._current().counts)
 
     def test_choose_change_and_clear_profile_save(self):
+        from pathlib import Path
+        from keybind_manager.ui.viewer_key import ViewerKeyDialog
         from .helpers import TempTree
         from .test_plugin_defaults import BASE, plugin
         from .test_save_keys import save_bytes
@@ -712,7 +759,8 @@ class TestDialog(unittest.TestCase):
                      for name in ("A.ess", "B.ess")]
             d = KeybindDialog(
                 lambda: DirVfs(root, load_order=("OBody.esp",)),
-                "NAC", saves=lambda: paths)
+                "NAC", saves=lambda: paths,
+                viewer_settings=(Path(root, "Magelight.json"), None))
             self.addCleanup(d.deleteLater)
             self.addCleanup(d.reject)
             self.app.processEvents()
@@ -726,9 +774,18 @@ class TestDialog(unittest.TestCase):
             self.assertFalse(wait_for_row().counts)
             self.assertEqual(d.save_box.currentIndex(), 0)
             d.save_box.setCurrentIndex(1)
+            self.assertFalse(d.viewer_button.isEnabled())
             row = wait_for_row()
             self.assertEqual(row.chord.code, 33)
             self.assertEqual(row.source.origin, "NAC")
+            self.assertTrue(d.viewer_button.isEnabled())
+            d.viewer_button.click()
+            picker = d.findChild(ViewerKeyDialog)
+            picker.combo.setCurrentIndex(picker.combo.findData(33))
+            self.assertIn("Presets list key", picker.details.toPlainText())
+            picker.combo.setCurrentIndex(picker.combo.findData(24))
+            self.assertNotIn("Presets list key", picker.details.toPlainText())
+            picker.reject()
             self.assertEqual(d.save_box.currentText(), "A.ess")
             self.assertTrue(d.save_box.isEnabled())
             d.rescan()

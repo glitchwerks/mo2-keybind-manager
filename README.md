@@ -9,8 +9,8 @@ conflicts first, a filter box (`key:d`, `modifier:shift`, `action:"open map"`, w
 parentheses), a Keys popup (key groups, bare keys and modifiers), device and group-by switches, a Conflicts only
 box, and a details pane with the file each bind came from.
 
-**Status:** 1.2.0, read-only. Open source file opens that file in VS Code at the
-bind's line; nothing is ever written back to your mods.
+**Status** — 1.2.0. Keybind Manager reads your mods without editing their bindings.
+The optional viewer can save its own shortcut to Magelight settings.
 
 ## Why it exists
 
@@ -82,6 +82,10 @@ Hover over the selection for the full path. The selection lasts until you
 close the dialog or choose **No save selected**. **Rescan** refreshes the list
 and reads the selected file again.
 
+**Viewer key…** checks the shortcut against the selected save's bindings.
+The in-game viewer refreshes separately at launch, before Skyrim loads a
+character, so its list excludes save-only keys.
+
 Search for **OBody**. A **Save game** row shows the saved key and participates
 in conflict checks. An explicit clear shows **Unbound**. The details pane
 shows the profile, save and any plugin default for the same control. Changes
@@ -123,6 +127,24 @@ folder, and warns and keeps the base map when the file is not text.
 If the plugin guesses a bind's context wrong, pick the right one in the detail pane. The **Contexts…** button (or Ctrl+M) opens the Mod contexts window, where you can set a whole mod, including keys a later version adds, or a single key. Group by Context and Overridden only help you review what you changed. Choose Use detected (or Detected, or Mod setting for a single key) to clear an override.
 
 A bind you changed shows "(set by you)" and counts in conflicts. The context comes from the bind's own override first, then the mod's, then the plugin's rules, and is otherwise assumed to be Gameplay. Overrides are stored per MO2 instance and shared across profiles. Your mod files are never changed.
+
+## Optional in-game viewer
+
+Install the [viewer and matching MO2 plugin](docs/design/in-game-keybind-viewer.md)
+with Magelight UI 1.12.0 or newer. Press **F11** in Skyrim to browse by mod,
+search actions or chords, and filter by context and device. The viewer remembers
+your choices per profile when local storage is available. **Reset** shows all visible bindings.
+
+With the companion enabled, **Viewer key…** in Keybind Manager checks the shortcut
+against the full profile, including hidden contexts and modified chords. Choose a
+key or **Launcher only**. Saving updates Magelight settings for every profile
+using the same file. Launching SKSE or Nolvus Launcher through MO2 adds a scan
+and refreshes the key list in Overwrite after applying overrides and hidden contexts.
+
+Run `python tools/package_viewer.py` to build both ZIPs and a standalone browser
+preview in `dist/`. The preview uses sample data and works without Skyrim.
+Run `node --test tests/viewer.test.cjs` (Node.js 20+) alongside the Python suite.
+CI runs the viewer tests once per test matrix using Node.js 22.
 
 ## Adding an SKSE plugin
 
