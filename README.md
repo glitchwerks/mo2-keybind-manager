@@ -73,6 +73,11 @@ virtual file system, so an edit lands in that mod's own file.
 | Plugin default | Enabled ESP, ESM and ESL quest records | OBody NG's Presets list key, including changes from patches |
 | Can't read | plain SkyUI MCMs, `GlobalValue` keymaps | keys live in the save; listed by name |
 
+**Vanilla controls** appear under the provider of the winning `controlmap.txt`.
+Each copy replaces the whole map. A value of `0xff` leaves that device unbound,
+even if another copy assigns a key. If no loose file wins, the controls appear
+under **Vanilla**.
+
 **Plugin default** shows the initial key from the winning quest record.
 For example, OBody NG 5.2.0 ships with **O**. Your character may use a different
 key. Check the MCM in game to confirm it. Plugin defaults stay out of conflict
@@ -191,8 +196,9 @@ Unzip the release into MO2's `plugins/` folder, restart MO2, then:
 1. Tools > Keybind Manager opens the dialog and the scan finishes within a second or two.
 2. The pills and rows match what the profile's mods bind; a key set in an MCM shows
    Set in = Overwrite.
-3. A file overridden by a patch is still listed under the original mod; the path
-   is the patch's copy (the value the game uses) and the original copy is under
+3. For patched MCM and SKSE settings, the original mod stays listed and the
+   path points to the winning copy. For `controlmap.txt`, the sidebar, Mod
+   column and details show the winning provider. Earlier files appear under
    Overridden copies.
 4. Open source file opens VS Code at the bind's line; Show in folder and Copy path act
    on the real file, not a VFS path.

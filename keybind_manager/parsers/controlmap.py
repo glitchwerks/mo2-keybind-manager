@@ -32,7 +32,6 @@ from dataclasses import dataclass
 from ..keycodes import controlmap_to_code, parse_int
 from ..model import GAMEPLAY, BindStatus, KeyChord, Keybind, ParseResult, SetIn, SourceRef
 from ..vfs import Vfs, read_error, read_text, set_in_for
-from .mcm_common import owner_of
 
 KIND = "controlmap.txt"
 VFS_PATH = "Interface/Controls/PC/controlmap.txt"
@@ -227,7 +226,8 @@ class ControlMapParser:
         copies = vfs.origins(VFS_PATH)
         if copies:
             winner = copies[0]
-            owner = owner_of(vfs, VFS_PATH) or winner.origin
+            # Each loose map replaces the entire table, including unbound keys.
+            owner = winner.origin
             layers = tuple(
                 SourceRef(KIND, VFS_PATH, c.real_path, c.origin,
                           set_in_for(vfs, VFS_PATH, c.real_path), None, None, "", "")

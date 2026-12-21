@@ -17,6 +17,10 @@ All notable changes to this project are documented here. This project adheres to
 
 - **Skyrim Upscaler hotkeys are now Global**, since they work everywhere, so they are checked against binds in every context.
 
+### Fixed
+
+- **Control map attribution** (#22) — The sidebar, Mod column and details now show the provider of the winning `controlmap.txt`. If you set context overrides under the previous owner, reapply them under the winning provider.
+
 ## [1.2.0] - 2026-12-18
 
 ### Added

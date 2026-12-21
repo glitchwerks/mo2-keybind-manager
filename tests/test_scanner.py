@@ -4,7 +4,7 @@ import dataclasses
 import json
 import unittest
 
-from keybind_manager import scanner
+from keybind_manager import conflicts, scanner, view
 from keybind_manager.keycodes import chord_label
 from keybind_manager.model import BindStatus, ScanResult, Severity
 from keybind_manager.scanner import (apply_contexts, framework_of, load_contexts,
@@ -33,9 +33,9 @@ class TestScan(unittest.TestCase):
     def test_findings(self):
         got = {(f.severity, tuple(self.describe(f))) for f in self.result.findings}
         self.assertEqual(got, {
-            (Severity.CONFLICT, ("Better Control Map: Journal", "Hotkey Mod: Open menu")),
+            (Severity.CONFLICT, ("Control Map Patch: Journal", "Hotkey Mod: Open menu")),
             (Severity.OVERLAP, ("Hotkey Mod: Toggle HUD", "One Click Power Attack: Power attack key")),
-            (Severity.MODIFIER_WARNING, ("Better Control Map: Sprint", "Wheeler: Open wheel")),
+            (Severity.MODIFIER_WARNING, ("Control Map Patch: Sprint", "Wheeler: Open wheel")),
             (Severity.UNPAIRED, ("Wheeler: Dodge modifier",)),
             (Severity.SAME_MOD, ("Hotkey Mod: Cycle A", "Hotkey Mod: Cycle B")),
         })
@@ -53,7 +53,27 @@ class TestScan(unittest.TestCase):
                   for b in self.result.binds if b.chord}
         self.assertEqual(chords[("One Click Power Attack", "Power attack key")], "LShift + G")
         self.assertEqual(chords[("Wheeler", "Open wheel")], "LAlt + M")
-        self.assertEqual(chords[("Better Control Map", "Quicksave")], "F6")   # patch wins
+        self.assertEqual(chords[("Control Map Patch", "Quicksave")], "F6")
+
+    def test_hotkey_ownership_follows_the_winning_controlmap(self):
+        for priority, winner, codes in [
+            (["Better Control Map", "Control Map Patch"], "Control Map Patch", [0x02, 0x4F]),
+            (["Control Map Patch", "Better Control Map"], "Better Control Map", [268]),
+        ]:
+            with self.subTest(winner=winner):
+                result = scan(DirVfs(MODLIST, priority))
+                hotkeys = [b for b in result.binds if b.action == "Hotkey1"]
+                self.assertCountEqual([b.chord.code for b in hotkeys], codes)
+                tree = view.build_tree(result, hidden=[])
+                self.assertIn(("Gameplay", winner), [row.key for row in tree])
+                for b in hotkeys:
+                    self.assertEqual(b.source.origin, winner)
+                    self.assertEqual(view.cell_text(b, "mod"), winner)
+                    self.assertEqual(view.detail(b, result).mod, winner)
+                # A second mod using 1 conflicts only when the keyboard bind wins.
+                other = bind(10_000, code=0x02, mod="Other Mod")
+                self.assertEqual([f.severity for f in conflicts.find(hotkeys + [other])],
+                                 [Severity.CONFLICT] if 0x02 in codes else [])
 
     def test_library_mod_skipped_and_counted(self):
         self.assertNotIn("Dylbills Papyrus Functions", {b.mod for b in self.result.binds})
