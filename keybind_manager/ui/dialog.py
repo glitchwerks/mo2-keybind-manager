@@ -727,7 +727,7 @@ class KeybindDialog(QDialog):
 
     def _open(self, b) -> None:
         """Open the bind's real file at its line: VS Code, the user's editor, or the OS app."""
-        if b is None or not b.source.real_path:
+        if b is None or not b.source.can_open:
             return
         path = b.source.real_path
         if not os.path.isfile(path):

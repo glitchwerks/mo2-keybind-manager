@@ -13,7 +13,8 @@ from dataclasses import dataclass, field
 from . import conflicts, query
 from .keycodes import label
 from .scanner import Overrides
-from .model import GAMEPLAY, GLOBAL, BindStatus, Finding, Keybind, ScanResult, Severity
+from .model import (GAMEPLAY, GLOBAL, BindStatus, Finding, Keybind, ScanResult,
+                    SetIn, Severity)
 
 DEVICES = ("All", "Keyboard", "Mouse", "Gamepad")
 GROUPINGS = ("Key", "Mod", "None")
@@ -372,6 +373,8 @@ def device(b: Keybind) -> str | None:
 
 def set_in_text(b: Keybind) -> str:
     """The Set in badge: where the value was read, or why there is none."""
+    if b.status is BindStatus.PLUGIN_DEFAULT:
+        return b.source.set_in.value
     if b.unpaired_modifier is not None:
         return "Unpaired"
     if b.chord is None:
@@ -716,6 +719,7 @@ class Detail:
     line: int | None
     detected: str               # the detected context when overridden, else ""
     override: str               # "", "bind" or "mod"
+    can_open: bool
 
 
 def fold_by_mod(binds: list[Keybind]) -> list[str]:
@@ -769,12 +773,15 @@ def detail(b: Keybind, result: ScanResult) -> Detail:
         ("Setting", src.setting),
         ("Value", src.raw_value or "—"),
     ]
+    if src.set_in is SetIn.PLUGIN_DEFAULT:
+        grid.insert(4, ("Winning mod", src.origin))
     layers = [f"{r.origin} · {r.set_in.value}"
+              + (f" · {r.vfs_path} · {r.setting}" if r.set_in is SetIn.PLUGIN_DEFAULT else "")
               + (f" · {r.raw_value}" if r.raw_value else "")
               + (f" · line {r.line}" if r.line else "") for r in b.layers]
     return Detail(mods, key, b.action, b.mod, fold_by_mod(conflicting), overlaps, notes,
                   modifier_of, grid, layers, src.real_path, src.line,
-                  detected_text(b), b.override)
+                  detected_text(b), b.override, src.can_open)
 
 
 MOD_GROUPINGS = ("None", "Context")
