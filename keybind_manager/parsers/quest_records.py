@@ -118,6 +118,8 @@ class _Scripts:
 
     def value(self, kind: int) -> int | None:
         """Consume one typed value, retaining only scalar integers."""
+        if kind == 0:  # None has no payload.
+            return None
         if kind == 3:
             return int.from_bytes(self.take(4), "little", signed=True)
         count = 1
@@ -140,11 +142,14 @@ class _Scripts:
         found = None
         for _ in range(self.number(2)):
             name = self.string()
-            self.take(1)  # script status
+            script_status = self.number(1)
             for _ in range(self.number(2)):
                 key = self.string()
-                kind, _status = self.take(2)
+                kind, property_status = self.take(2)
                 value = self.value(kind)
+                # Removed entries can still carry a serialized value.
+                if script_status in (2, 3) or property_status == 3:
+                    continue
                 if (name.lower() == script.lower()
                         and key.lower() == prop.lower()):
                     if found is not None or value is None:

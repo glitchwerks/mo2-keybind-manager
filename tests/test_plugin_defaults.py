@@ -166,6 +166,35 @@ class TestPluginDefaults(unittest.TestCase):
                          if b.mod == "OBody Next Generation"]
                 self.assertEqual(codes, [] if expected is None else [expected])
 
+    def test_removed_vmad_entries_suppress_both_patch_and_base_keys(self):
+        """A winning patch can mark a value removed and retain its bytes."""
+        for script, prop in ((2, 1), (3, 1), (0, 3)):
+            with self.subTest(script_status=script, property_status=prop):
+                vmad = (pack("<HHH", 5, 2, 1) + string(b"OBodyNGScript")
+                        + pack("<BH", script, 1) + string(b"PresetKey")
+                        + pack("<BBi", 3, prop, 33))
+                patch = plugin(masters=MASTERS, vmad=vmad)
+                files = {BASE: plugin(), "mods/A/Patch.esp": patch}
+                result = self.read(files, ("OBody.esp", "Patch.esp"))
+                self.assertEqual(result.warnings, [])
+                self.assertFalse(any(b.mod == "OBody Next Generation"
+                                     for b in result.binds))
+
+    def test_inherited_key_after_removed_scripts_and_properties(self):
+        """Removed entries consume their payloads without claiming the key."""
+        script = string(b"OBodyNGScript")
+        key = string(b"PresetKey")
+        vmad = (pack("<HHH", 5, 2, 2)
+                + script + pack("<BH", 2, 1) + key + pack("<BBi", 3, 1, 33)
+                + script + pack("<BH", 1, 3)
+                + key + pack("<BBi", 3, 3, 34)
+                + string(b"OldSetting") + pack("<BB", 0, 3)
+                + key + pack("<BBi", 3, 1, 35))
+        result = self.read({BASE: plugin(vmad=vmad)})
+        self.assertEqual(result.warnings, [])
+        row, = [b for b in result.binds if b.mod == "OBody Next Generation"]
+        self.assertEqual(row.chord, KeyChord(35))
+
     def test_bad_winner_warns_without_resurrecting_the_base(self):
         for bad in (b"", b"TES4", plugin(42, MASTERS)[:-1],
                     plugin(9999, MASTERS),
