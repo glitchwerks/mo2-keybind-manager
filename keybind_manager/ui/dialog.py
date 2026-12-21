@@ -82,9 +82,10 @@ class KeybindDialog(QDialog):
 
     def __init__(self, vfs_source: Callable[[], Vfs], profile: str, store: Store | None = None,
                  parent=None, editor_command: str = "", open_at=opener.open_at,
-                 version: str | None = None):
+                 version: str | None = None, viewer_settings=None):
         super().__init__(parent)
         self._editor_command = editor_command
+        self._viewer_settings = viewer_settings
         self._open_at = open_at
         theme.load_fonts()
         self.setObjectName("KeybindDialog")
@@ -143,6 +144,11 @@ class KeybindDialog(QDialog):
         titles.addWidget(title)
         titles.addWidget(self.profile_label)
         top.addLayout(titles, 1)
+        self.viewer_button = QPushButton("Viewer key…")
+        self.viewer_button.setVisible(self._viewer_settings is not None)
+        self.viewer_button.setEnabled(False)
+        self.viewer_button.clicked.connect(self._open_viewer_key)
+        top.addWidget(self.viewer_button, 0, Qt.AlignmentFlag.AlignVCenter)
         self.rescan_btn = QPushButton("Rescan")
         self.rescan_btn.setIcon(make_icon("rescan", theme.color("bone"), 14))
         self.rescan_btn.clicked.connect(self.rescan)
@@ -442,10 +448,21 @@ class KeybindDialog(QDialog):
 
     # ---- scanning -----------------------------------------------------------
 
+    def _open_viewer_key(self):
+        from ..viewer_key import load
+        from .viewer_key import ViewerKeyDialog
+        try:
+            settings = load(*self._viewer_settings)
+        except (ValueError, OSError) as exc:
+            QMessageBox.warning(self, "Cannot read Magelight settings", str(exc))
+            return
+        ViewerKeyDialog(self, settings, self._full.binds).open()
+
     def rescan(self) -> None:
         if self._worker is not None and self._worker.isRunning():
             return
         self.rescan_btn.setEnabled(False)
+        self.viewer_button.setEnabled(False)
         self._show_message("Scanning…")
         QGuiApplication.processEvents()
         try:
@@ -464,6 +481,7 @@ class KeybindDialog(QDialog):
         self._set_stale(False)
         # The worker saw the overrides as of scan start; keep any made since.
         self._full = reapply(result, self._overrides)
+        self.viewer_button.setEnabled(self._viewer_settings is not None)
         self.footer_text.setText(view.footer_text(self._full))
         n = len(result.warnings)
         self.warnings_btn.setText(f"{n} warning{'s' * (n != 1)}")
@@ -521,6 +539,8 @@ class KeybindDialog(QDialog):
     def _set_overrides(self, overrides: Overrides) -> None:
         """Keep the overrides and show the scan again with them applied; no rescan."""
         self._overrides = overrides
+        # MO2 can launch the game while this modeless window is still open.
+        self._store.set("context_overrides", dump_overrides(overrides))
         if self._full is not None:
             self._full = reapply(self._full, overrides)
             self._apply_contexts()
@@ -531,6 +551,7 @@ class KeybindDialog(QDialog):
     def set_hidden(self, hidden) -> None:
         """Hide exactly these contexts (others shown)."""
         self._hidden = set(hidden)
+        self._store.set("hidden_contexts", "\n".join(sorted(self._hidden)))
         self._apply_contexts()
 
     def _apply_contexts(self) -> None:

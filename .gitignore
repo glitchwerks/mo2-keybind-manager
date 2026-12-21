@@ -23,6 +23,7 @@ desktop.ini
 # --- Agent tooling --------------------------------------------------------
 .claude/settings.local.json
 .claude/worktrees/
+.worktrees/
 
 # --- Misc -----------------------------------------------------------------
 *.tmp

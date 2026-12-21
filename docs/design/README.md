@@ -10,3 +10,4 @@
   for bare keys and modifiers, and removal of the table header filters (issue #23).
 - [Context overrides](context-overrides.md): user-set context per bind or per mod, applied before
   the conflict check and saved in MO2's plugin store (issue #34).
+- [In-game viewer](in-game-keybind-viewer.md) covers Magelight installation, controls, launch-time export and testing (#36).

@@ -1,10 +1,13 @@
 """The IPluginTool entry for Keybind Manager."""
+import logging
+from pathlib import Path, PureWindowsPath
 from typing import List, Optional
 
 import mobase
 from PyQt6.QtGui import QIcon
 
 VERSION = mobase.VersionInfo(1, 2, 0)
+LOG = logging.getLogger(__name__)
 
 
 class KeybindManagerTool(mobase.IPluginTool):
@@ -15,6 +18,33 @@ class KeybindManagerTool(mobase.IPluginTool):
 
     def init(self, organizer: mobase.IOrganizer) -> bool:
         self._organizer = organizer
+        organizer.onAboutToRun(self._before_run)
+        return True
+
+    def _before_run(self, executable: str) -> bool:
+        """MO2 cancels launch on False. Never let the optional viewer prevent it."""
+        try:
+            if PureWindowsPath(executable).name.casefold() not in {"skse64_loader.exe", "nolvuslauncher.exe"}:
+                return True
+            from .viewer import EXPORT, MANIFEST, export_data, publish
+            from .vfs import OrganizerVfs
+
+            organizer = self._organizer
+            if not organizer.getFileOrigins(MANIFEST):
+                return True
+            root = Path(organizer.overwritePath())
+            if not root.is_absolute():
+                raise ValueError("Missing absolute MO2 Overwrite path")
+            try:
+                store = _PersistentStore(organizer, self.name())
+                data = export_data(OrganizerVfs(organizer), organizer.profileName(),
+                                   store.get("context_overrides", ""), store.get("hidden_contexts", ""))
+            except Exception:
+                LOG.exception("Keybind Manager viewer scan failed")
+                data = {"schema": 1, "unavailable": True}
+            publish(root / EXPORT, data)
+        except Exception:
+            LOG.exception("Cannot refresh Keybind Manager viewer. Previous data may remain.")
         return True
 
     def name(self) -> str:
@@ -61,7 +91,23 @@ class KeybindManagerTool(mobase.IPluginTool):
             _PersistentStore(organizer, self.name()), self._parent_widget,
             editor_command=str(organizer.pluginSetting(self.name(), "editor_command") or ""),
             version=VERSION.canonicalString(),
+            viewer_settings=settings_paths(organizer),
         ))
+
+
+def settings_paths(organizer):
+    """Keep the main dialog available even if MO2 cannot locate Magelight settings."""
+    try:
+        from .viewer import MANIFEST
+        if not organizer.getFileOrigins(MANIFEST):
+            return None
+        docs = Path(organizer.managedGame().documentsDirectory().absolutePath())
+        fallback = organizer.resolvePath("SKSE/Plugins/Magelight/Magelight.json")
+        if docs.is_absolute():
+            return docs / "SKSE/Magelight.json", Path(fallback) if fallback else None
+    except Exception:
+        LOG.warning("Cannot locate viewer settings", exc_info=True)
+    return None
 
 
 class _PersistentStore:
