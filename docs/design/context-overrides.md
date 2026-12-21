@@ -135,7 +135,7 @@ The window's Group by choice and Overridden only toggle are two more small store
 ## Constraints
 
 - Only `__init__.py`, `plugin_tools.py` and `ui/` import `mobase` or Qt. The override step must not.
-- The `Keybind` owner rule in `CLAUDE.md` holds: `Keybind.mod` is the mod that first shipped the declaring file, so a mod override follows that owner, not a patch or Overwrite.
+- Mod overrides follow `Keybind.mod`. MCM and SKSE settings keep the original declaring mod. For `controlmap.txt`, overrides follow the winning map provider (#22, `keybind_manager/parsers/controlmap.py:L224-L243`).
 - Unbound and No key yet binds still never enter the conflict engine, whatever their context.
 - Add an `[Unreleased]` entry to the CHANGELOG in the implementing PR. Update the README if it describes how contexts are decided.
 

@@ -83,7 +83,7 @@ class TestParser(unittest.TestCase):
         b = binds_by(r)
         sprint = b[(GAMEPLAY, "Sprint", "Keyboard")]
         self.assertEqual(sprint.chord, KeyChord(0x2A))
-        self.assertEqual(sprint.mod, "Base Map")
+        self.assertEqual(sprint.mod, "Patch")
         self.assertEqual(sprint.source.origin, "Patch")
         self.assertEqual(sprint.source.set_in, SetIn.MOD_FILE)
         self.assertEqual([l.origin for l in sprint.layers], ["Base Map"])
