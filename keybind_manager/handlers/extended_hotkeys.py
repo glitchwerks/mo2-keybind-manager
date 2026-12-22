@@ -11,7 +11,7 @@ from ..keycodes import controlmap_to_code
 from ..model import (GAMEPLAY, BindStatus, CantRead, KeyChord, Keybind, ParseResult,
                      SetIn, SourceRef)
 from ..parsers import controlmap
-from ..parsers.ess import LIMIT, Reader
+from ..parsers.skse_cosave import iter_records
 from ..vfs import read_error
 
 NAME = "Extended Hotkey System"
@@ -21,36 +21,12 @@ SLOTS = {f"hotkey{i}" for i in range(1, 9)}
 
 
 def _records(path: Path) -> dict[bytes, memoryview]:
-    """Walk length-delimited SKSE plugin blocks. FourCCs are little endian."""
-    with path.open("rb") as fp:
-        size = fp.seek(0, 2)
-        if size > LIMIT:
-            raise ValueError("co-save exceeds 128 MiB")
-        fp.seek(0)
-        data = fp.read(size + 1)
-    if len(data) != size:
-        raise ValueError("co-save size changed during scan")
-    src = Reader(data)
-    magic, version, _, _, plugins = struct.unpack("<4s4I", src.take(20))
-    if magic != b"SKSE" or version != 1 or plugins > 4096:
-        raise ValueError("unsupported SKSE co-save header")
+    """Validate EHS serialization v2. FourCCs are little endian on disk."""
     records = {}
-    for _ in range(plugins):
-        uid, count, size = struct.unpack("<4sII", src.take(12))
-        block = Reader(src.take(size))
-        if uid != b"SKHE":
-            continue
-        if records or count != 3:
-            raise ValueError("ambiguous or incomplete EHS data")
-        for _ in range(count):
-            tag, version, length = struct.unpack("<4sII", block.take(12))
-            if version != 1 or tag in records:
-                raise ValueError("unsupported or duplicate EHS record")
-            records[tag] = block.take(length)
-        if block.pos != size:
-            raise ValueError("invalid EHS block size")
-    if src.pos != len(data):
-        raise ValueError("invalid co-save length")
+    for tag, version, payload in iter_records(path, b"SKHE", count=3, label="EHS"):
+        if version != 1 or tag in records:
+            raise ValueError("unsupported or duplicate EHS record")
+        records[tag] = payload
     if records.keys() != {b"SREV", b"KHBK", b"PMAV"}:
         raise ValueError("missing EHS records")
     if records[b"SREV"] != struct.pack("<I", 2):

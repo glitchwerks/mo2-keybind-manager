@@ -192,6 +192,12 @@ unaffected rows and source details. The scanner applies framework exclusions
 and context rules to the resulting rows before user overrides and conflict
 checks. Add synthetic cases to `tests/test_hotkey_handlers.py`.
 
+For SKSE co-saves, use `iter_records` in `keybind_manager/parsers/skse_cosave.py`.
+Pass the plugin ID in on-disk byte order, its expected record count and a
+label for diagnostics. Consume the entire iterator before reporting bindings.
+The reader checks container boundaries and skips other plugins. Keep record
+tags, supported versions and payload validation in the mod handler.
+
 ## Adding a plugin default
 
 Add a verified quest property to `RULES` in
