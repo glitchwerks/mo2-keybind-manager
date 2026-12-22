@@ -5,7 +5,7 @@ from pathlib import Path
 from struct import pack
 
 from keybind_manager import handlers, view, viewer, viewer_key
-from keybind_manager.model import Severity
+from keybind_manager.model import BindStatus, Severity
 from keybind_manager.scanner import reapply, scan
 from keybind_manager.snapshot import capture
 from keybind_manager.vfs import DirVfs
@@ -79,7 +79,55 @@ class TestHotkeyHandlers(unittest.TestCase):
             self.assertFalse(any(b["keys"] == ["Num 1"] for b in exported))
             self.assertTrue(any(b["device"] == "Gamepad" for b in exported))
 
-    def test_empty_assignment_list_is_known_and_only_keyboard_slots_are_replaced(self):
+    def test_mouse_slot_is_conditional_and_only_saved_assignment_counts(self):
+        files = {**FILES, MAP: "Hotkey1\t0xff\t0x04\t0x0004\nJump\t0xff\t0x05\t0xff\n"}
+        with TempTree(files) as root:
+            snap = capture(DirVfs(root))
+            save = Path(root, "saves/Hero.ess")
+            for data, status, owners in (
+                    (None, BindStatus.UNCONFIRMED, []),
+                    (cosave(), BindStatus.REPLACED, []),
+                    (cosave(keys((1, 1, 4, 8))), BindStatus.REPLACED, ["My EHS"])):
+                with self.subTest(status=status, owners=owners):
+                    if data is not None:
+                        save.with_suffix(".skse").write_bytes(data)
+                    result = scan(snap, save_path=str(save) if data is not None else "")
+                    mouse, = [b for b in result.binds if b.mod == "Controller"
+                              and b.chord.code == 260]
+                    self.assertEqual(mouse.status, status)
+                    self.assertEqual([b.mod for b in result.binds
+                                      if b.counts and b.chord.code == 260], owners)
+                    self.assertFalse(result.findings)
+                    self.assertTrue(any(b.chord.device == "Gamepad" and b.counts
+                                        for b in result.binds))
+                    self.assertTrue(viewer_key.uses(result.binds, 261))
+
+    def test_excluded_handler_still_replaces_slots_but_omits_rows_and_notices(self):
+        files = {**FILES, "saves/Hero.skse": cosave(keys((1, 0, 57, 8)))}
+        with TempTree(files) as root:
+            snap = capture(DirVfs(root))
+            for path, skipped in (("", 1), (str(Path(root, "saves/Hero.ess")), 2)):
+                with self.subTest(path=path):
+                    result = scan(snap, save_path=path, frameworks=[("My EHS", ["myehs"])])
+                    self.assertFalse(any(b.mod == "My EHS" for b in result.binds))
+                    self.assertFalse(result.cant_read)
+                    self.assertEqual(result.skipped, {"My EHS": skipped})
+                    self.assertEqual(len(slots(result)), 4)
+                    self.assertFalse(any(b.counts for b in slots(result)))
+                    self.assertFalse(result.findings)
+
+    def test_context_rules_cover_saved_assignments_before_user_overrides(self):
+        files = {**FILES, "saves/Hero.skse": cosave(keys((1, 0, 57, 8)))}
+        with TempTree(files) as root:
+            result = scan(capture(DirVfs(root)), save_path=str(Path(root, "saves/Hero.ess")),
+                          contexts=[(["myehs"], "Inventory", {"EHS/Normal/item slot 8"})])
+            row, = [b for b in result.binds if b.source.vfs_path == "Hero.skse"]
+            self.assertEqual(row.context, "Inventory")
+            self.assertFalse(result.findings)
+            changed = reapply(result, {"binds": {row.stable_key: "Gameplay"}, "mods": {}})
+            self.assertEqual([f.severity for f in changed.findings], [Severity.CONFLICT])
+
+    def test_empty_assignment_list_is_known_and_keyboard_slots_are_replaced(self):
         result = self.check_save(cosave())
         self.assertFalse(result.warnings)
         self.assertEqual(len(slots(result)), 4)

@@ -116,7 +116,7 @@ Opening either in the text editor is disabled.
 ### Checking Favorites hotkeys
 
 When the active profile supplies `SKSE/Plugins/ExtendedHotkeySystem.dll`, the
-scanner treats the keyboard alternatives for Gameplay **Hotkey1–8** as
+scanner treats keyboard and mouse mappings for Gameplay **Hotkey1–8** as
 conditional. These rows retain the winning control map and source line.
 Gamepad controls, the Favorites assignment modifier and other mods' uses of
 the same keys still count.
@@ -188,8 +188,9 @@ Register its module in `keybind_manager/handlers/__init__.py`. Follow
 and save support flag. The worker passes immutable parsed rows, the winning
 DLL owner, the selected save path and the profile to `apply`. Return a
 `ParseResult` with the full replacement list and any warnings. Preserve
-unaffected rows and source details. User context overrides and conflict
-checks run afterward. Add synthetic cases to `tests/test_hotkey_handlers.py`.
+unaffected rows and source details. The scanner applies framework exclusions
+and context rules to the resulting rows before user overrides and conflict
+checks. Add synthetic cases to `tests/test_hotkey_handlers.py`.
 
 ## Adding a plugin default
 

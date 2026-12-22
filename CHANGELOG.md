@@ -10,7 +10,7 @@ All notable changes to this project are documented here. This project adheres to
 - **Extended Hotkey System** (#47) is the first mod-specific hotkey handler.
   Select a save to check keyboard and mouse Favorites in its SKSE co-save.
   The scanner and viewer shortcut picker now use the saved assignments.
-  The original keyboard slots remain visible as Replaced or Unconfirmed.
+  The original keyboard and mouse slots remain visible as Replaced or Unconfirmed.
 
 - **Saved MCM keys** let you select a Skyrim SE/AE save in Keybind Manager. OBody NG's saved Presets list key replaces the default in conflict checks and preserves an explicit unbind. The details pane shows the profile, save and original default.
 

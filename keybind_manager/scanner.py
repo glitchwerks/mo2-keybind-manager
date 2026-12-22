@@ -75,23 +75,27 @@ def scan(vfs, parsers=None, frameworks=None, contexts=None, *,
             warnings.append(f"{parser.name}: failed ({type(exc).__name__}: {read_error(exc)})")
             continue
         warnings.extend(result.warnings)
-        for b in result.binds:
-            lib = framework_of(b.mod, frameworks)
-            if lib:
-                skipped[lib] = skipped.get(lib, 0) + 1
-            else:
-                binds.append(apply_contexts(b, contexts))
-        cant_read.extend(c for c in result.cant_read if not framework_of(c.mod, frameworks))
+        binds.extend(result.binds)
+        cant_read.extend(result.cant_read)
     if save_path:
         known = {b.mod for b in binds if b.source.set_in is SetIn.SAVE}
         cant_read = [c for c in cant_read
                      if c.mod not in known or c.reason != save_bound.REASON]
-    binds = handlers.apply(enabled, _merge_defaults(binds), warnings, cant_read,
-                           save_path, profile)
+    # Even an excluded handler owner can change another mod's control map.
+    # Apply the same exclusions and context rules to all resulting rows.
+    effective = handlers.apply(enabled, binds, warnings, cant_read, save_path, profile)
+    binds = []
+    for b in effective:
+        lib = framework_of(b.mod, frameworks)
+        if lib:
+            skipped[lib] = skipped.get(lib, 0) + 1
+        else:
+            binds.append(apply_contexts(b, contexts))
+    cant_read = [c for c in cant_read if not framework_of(c.mod, frameworks)]
     misses = sorted(getattr(vfs, "misses", ()))     # a SnapshotVfs gap: a bug, not a mod's fault
     if misses:
         warnings.append(f"Scanner: not in the VFS snapshot: {', '.join(misses)}")
-    return reapply(ScanResult(binds, [], {}, warnings, cant_read, skipped),
+    return reapply(ScanResult(_merge_defaults(binds), [], {}, warnings, cant_read, skipped),
                    {"binds": {}, "mods": {}})
 
 

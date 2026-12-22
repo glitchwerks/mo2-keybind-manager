@@ -91,10 +91,10 @@ def _assignments(path: Path, owner: str, profile: str) -> list[Keybind]:
     return binds
 
 
-def _keyboard_slot(b: Keybind) -> bool:
+def _favorites_slot(b: Keybind) -> bool:
     return (b.source.kind == controlmap.KIND and b.context == GAMEPLAY
             and b.action.casefold() in SLOTS and b.chord is not None
-            and b.chord.device == "Keyboard")
+            and b.chord.device in ("Keyboard", "Mouse"))
 
 
 def apply(binds: tuple[Keybind, ...], owner: str, save_path: str, profile: str) -> ParseResult:
@@ -118,9 +118,9 @@ def apply(binds: tuple[Keybind, ...], owner: str, save_path: str, profile: str) 
             reason = f"{path.name} contains {len(assignments)} saved Favorites assignments"
     if status is BindStatus.UNCONFIRMED:
         result.cant_read.append(CantRead(owner, reason, "Favorites hotkeys are unconfirmed."))
-    note = f"{NAME} replaces this keyboard slot. {reason}."
+    note = f"{NAME} replaces this Favorites slot. {reason}."
     result.binds = [
-        replace(b, status=status, behavior_note=note) if _keyboard_slot(b) else b
+        replace(b, status=status, behavior_note=note) if _favorites_slot(b) else b
         for b in binds
     ]
     result.binds.extend(assignments)
