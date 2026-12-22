@@ -373,6 +373,8 @@ def device(b: Keybind) -> str | None:
 
 def set_in_text(b: Keybind) -> str:
     """The Set in badge: where the value was read, or why there is none."""
+    if b.status in (BindStatus.UNCONFIRMED, BindStatus.REPLACED):
+        return b.status.value
     if b.status is BindStatus.PLUGIN_DEFAULT:
         return b.source.set_in.value
     if b.unpaired_modifier is not None:
@@ -787,6 +789,8 @@ def detail(b: Keybind, result: ScanResult) -> Detail:
         ("Setting", src.setting),
         ("Value", src.raw_value or "—"),
     ]
+    if b.behavior_note:
+        grid.insert(4, ("Behavior", b.behavior_note))
     if src.set_in is SetIn.PLUGIN_DEFAULT:
         grid.insert(4, ("Winning mod", src.origin))
     elif src.set_in is SetIn.SAVE:
@@ -892,7 +896,8 @@ def group_label(g: ModGroup) -> str:
     return f"{n} mod{'s' * (n != 1)} · {g.key_count} key{'s' * (g.key_count != 1)}"
 
 
-LIMITS = ("Select a save to read supported SkyUI MCM keys. Other keys in save games "
+LIMITS = ("Select a save to read supported SkyUI MCM keys and Extended Hotkey System "
+          "Favorites. Other keys in save games "
           "may be unavailable, including MCM Helper GlobalValue keymaps. "
           "Plugin defaults are excluded from conflicts. Mod hotkeys are treated as "
           "Gameplay context. Left and right Shift/Ctrl/Alt are separate keys.")

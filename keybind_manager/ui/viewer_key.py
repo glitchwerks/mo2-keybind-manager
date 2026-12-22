@@ -8,7 +8,7 @@ from ..keycodes import DIK_NAMES, label
 
 
 class ViewerKeyDialog(QDialog):
-    def __init__(self, parent, settings, binds):
+    def __init__(self, parent, settings, binds, note=""):
         super().__init__(parent)
         self.setObjectName("detailsBox")
         self.setWindowTitle("In-game viewer key")
@@ -16,6 +16,7 @@ class ViewerKeyDialog(QDialog):
         self.resize(550, 390)
         self.settings = settings
         self.binds = binds
+        self.scan_note = note
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("Open Keybind Manager in Skyrim"))
         self.combo = QComboBox()
@@ -63,6 +64,8 @@ class ViewerKeyDialog(QDialog):
             self.status.setText("No known uses in the full profile scan.")
         else:
             self.status.setText("Open the viewer from Magelight’s mod list.")
+        if code and not blocked and self.scan_note:
+            self.status.setText(f"{self.status.text()} {self.scan_note}")
 
     def save(self):
         try:

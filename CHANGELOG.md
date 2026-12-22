@@ -7,6 +7,11 @@ All notable changes to this project are documented here. This project adheres to
 
 ### Added
 
+- **Extended Hotkey System** (#47) is the first mod-specific hotkey handler.
+  Select a save to check keyboard and mouse Favorites in its SKSE co-save.
+  The scanner and viewer shortcut picker now use the saved assignments.
+  The original keyboard slots remain visible as Replaced or Unconfirmed.
+
 - **Saved MCM keys** let you select a Skyrim SE/AE save in Keybind Manager. OBody NG's saved Presets list key replaces the default in conflict checks and preserves an explicit unbind. The details pane shows the profile, save and original default.
 
 - **Optional in-game viewer** (#36) — Press F11 to browse the active profile in Magelight UI. Search by mod, action or key combination, filter by device and context, and resume where you left off. MO2 refreshes the list at game launch and respects hidden contexts and overrides. Use **Viewer key…** to check for conflicts and change the shortcut.

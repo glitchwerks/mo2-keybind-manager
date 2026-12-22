@@ -18,7 +18,7 @@ class SetIn(Enum):
 
     MOD_DEFAULT = "Mod default"          # MCM/Config/<Mod>/... shipped default
     PLUGIN_DEFAULT = "Plugin default"    # initial value on a Papyrus script
-    SAVE = "Save game"                   # selected Skyrim ESS
+    SAVE = "Save game"                   # selected Skyrim ESS or its SKSE co-save
     MOD_FILE = "Mod file"                # any other file inside a mod folder
     OVERWRITE = "Overwrite"              # MO2's Overwrite folder (MCM user files)
     GAME_DEFAULT = "Game default"        # bundled vanilla controlmap table
@@ -30,6 +30,8 @@ class BindStatus(Enum):
     """Whether a bind is live, pending, or not bound at all."""
 
     SET_IN_GAME = "Set in game"                   # user file has a value
+    REPLACED = "Replaced"                         # another handler supplies the live bindings
+    UNCONFIRMED = "Unconfirmed"                   # handler lacks usable assignment data
     PLUGIN_DEFAULT = "Active key unknown"         # never counts in conflicts
     DEFAULT = "Default, not yet saved in game"    # only the mod's default exists
     NO_KEY = "No key yet"                         # declared, never registered
@@ -98,6 +100,7 @@ class Keybind:
     override: str = ""               # "" | "bind" | "mod": who set the context, when the user did
     detected_context: str = ""       # the context before the override (only when override is set)
     detected_known: bool = False     # whether that context was known (only when override is set)
+    behavior_note: str = ""          # why a source mapping no longer counts
 
     @property
     def stable_key(self) -> str:
@@ -123,6 +126,7 @@ class CantRead:
 
     mod: str
     reason: str
+    picker_note: str = ""
 
 
 @dataclass

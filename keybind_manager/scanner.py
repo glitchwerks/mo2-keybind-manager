@@ -9,7 +9,7 @@ import json
 import os
 import re
 
-from . import conflicts
+from . import conflicts, handlers
 from .keycodes import chord_label
 from .model import BindStatus, Keybind, ScanResult, SetIn, Severity
 from .parsers import PARSERS, save_bound
@@ -60,11 +60,13 @@ def apply_contexts(b, rules):
 def scan(vfs, parsers=None, frameworks=None, contexts=None, *,
          save_path: str = "", profile: str = "") -> ScanResult:
     parsers = PARSERS if parsers is None else parsers
+    binds, warnings, cant_read = [], [], []
+    enabled = handlers.active(vfs, warnings)
     if save_path:
-        parsers = [*parsers, SaveKeysParser(save_path, profile)]
+        other_source = any(handler.READS_SAVE for handler, _ in enabled)
+        parsers = [*parsers, SaveKeysParser(save_path, profile, other_save_source=other_source)]
     frameworks = load_frameworks() if frameworks is None else frameworks
     contexts = load_contexts() if contexts is None else contexts
-    binds, warnings, cant_read = [], [], []
     skipped: dict[str, int] = {}
     for parser in parsers:
         try:
@@ -84,10 +86,12 @@ def scan(vfs, parsers=None, frameworks=None, contexts=None, *,
         known = {b.mod for b in binds if b.source.set_in is SetIn.SAVE}
         cant_read = [c for c in cant_read
                      if c.mod not in known or c.reason != save_bound.REASON]
+    binds = handlers.apply(enabled, _merge_defaults(binds), warnings, cant_read,
+                           save_path, profile)
     misses = sorted(getattr(vfs, "misses", ()))     # a SnapshotVfs gap: a bug, not a mod's fault
     if misses:
         warnings.append(f"Scanner: not in the VFS snapshot: {', '.join(misses)}")
-    return reapply(ScanResult(_merge_defaults(binds), [], {}, warnings, cant_read, skipped),
+    return reapply(ScanResult(binds, [], {}, warnings, cant_read, skipped),
                    {"binds": {}, "mods": {}})
 
 

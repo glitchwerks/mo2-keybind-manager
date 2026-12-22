@@ -42,8 +42,8 @@ Without this plugin, finding keybind conflicts means one of:
 
 Keybind Manager does the file reading and code translation for you, honors
 MO2's virtual file system (winning copy, Overwrite, Root Builder `Root/`
-folders), and reports conflicts with the source file and line. For supported
-MCM controls, you can also select a Skyrim save.
+folders), and reports conflicts with the source file and line. Select a Skyrim
+save to check supported MCM controls and Extended Hotkey System assignments.
 
 ## Opening files
 
@@ -72,6 +72,7 @@ virtual file system, so an edit lands in that mod's own file.
 | ReShade | `ReShade.ini` `[INPUT]`, same folders | `vk,ctrl,shift,alt`; Global |
 | Plugin default | Enabled ESP, ESM and ESL quest records | OBody NG's Presets list key, including changes from patches |
 | Save game | Selected Skyrim SE/AE `.ess` | OBody NG's Presets list key for the selected character |
+| Extended Hotkey System (EHS) | Matching `.skse` co-save beside the selected `.ess` | Saved keyboard and mouse Favorites for normal and vampire forms |
 | Can't read | Other plain SkyUI MCMs and `GlobalValue` keymaps | check these keys in game |
 
 **Vanilla controls** appear under the provider of the winning `controlmap.txt`.
@@ -111,6 +112,28 @@ limits** because the saved key is unknown.
 Select the row to see the declaring plugin, quest, script property and winning
 file. You can show a binary plugin or save in its folder or copy its path.
 Opening either in the text editor is disabled.
+
+### Checking Favorites hotkeys
+
+When the active profile supplies `SKSE/Plugins/ExtendedHotkeySystem.dll`, the
+scanner treats the keyboard alternatives for Gameplay **Hotkey1–8** as
+conditional. These rows retain the winning control map and source line.
+Gamepad controls, the Favorites assignment modifier and other mods' uses of
+the same keys still count.
+
+Select a save to check its matching SKSE co-save. For example, picking
+`Hero.ess` reads `Hero.skse` in the same folder. With a readable EHS record,
+the original slots show **Replaced**. Only saved EHS assignments enter conflict
+checks and **Viewer key…**. Assigning **1** leaves **Num 1** independent.
+The details show the save, profile and saved item slot or spell/shout FormID.
+The scanner cannot verify that the target still exists in game.
+
+An empty list means the save has no EHS hotkeys. Without a selection, the
+original slots show **Unconfirmed** and the picker warns that assignments are
+unknown. A missing or invalid co-save also produces a warning. Support covers
+[EHS 1.1.0 serialization version 2](https://github.com/Vermunds/ExtendedHotkeySystem-SE/blob/9bb41a90024ac7f6c1cab8a98e779b1197f18090/src/Serialization.cpp)
+in SKSE format 1 files up to 128 MiB. DLL presence indicates profile setup.
+Check the SKSE log to confirm the plugin loaded.
 
 Known gap: in-game remaps (`ControlMap_Custom.txt`) are not read. The one real
 copy checked (shipped by Complete Controller Setup) is binary, not text. The
@@ -156,6 +179,17 @@ CI runs the viewer tests once per test matrix using Node.js 22.
 Add an entry to `keybind_manager/rules/skse_keybinds.json` (the format is in
 its `_comment`) and a case to `tests/test_skse_rules.py` shaped like the real
 file.
+
+## Adding a mod behavior handler
+
+Use a handler when a mod changes how the game interprets existing bindings.
+Register its module in `keybind_manager/handlers/__init__.py`. Follow
+`keybind_manager/handlers/extended_hotkeys.py` for the module name, DLL path
+and save support flag. The worker passes immutable parsed rows, the winning
+DLL owner, the selected save path and the profile to `apply`. Return a
+`ParseResult` with the full replacement list and any warnings. Preserve
+unaffected rows and source details. User context overrides and conflict
+checks run afterward. Add synthetic cases to `tests/test_hotkey_handlers.py`.
 
 ## Adding a plugin default
 
@@ -228,6 +262,9 @@ Unzip the release into MO2's `plugins/` folder, restart MO2, then:
    on the real file, not a VFS path.
 5. Closing and reopening keeps the window size and Group by choice.
 6. MO2's own windows keep their theme after the dialog closes.
+7. With EHS enabled, compare a save with no assignments against a separate
+   save with a favorite assigned to **1**. Check the picker for **1** and
+   **Num 1**, then clear the selection and check for **Unconfirmed**.
 
 ## License
 

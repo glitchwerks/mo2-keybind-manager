@@ -745,6 +745,34 @@ class TestDialog(unittest.TestCase):
             self.assertTrue(d.result.warnings)
             self.assertFalse(d._current().counts)
 
+    def test_viewer_key_tracks_cosave_selection_and_unknown_assignments(self):
+        from pathlib import Path
+        from keybind_manager.ui.viewer_key import ViewerKeyDialog
+        from .helpers import TempTree
+        from .test_hotkey_handlers import FILES, cosave, keys
+
+        files = {**FILES, "saves/Hero.skse": cosave(keys((1, 0, 79, 7))),
+                 "saves/Other.ess": b"", "saves/Other.skse": cosave()}
+        with TempTree(files) as root:
+            paths = [str(Path(root, "saves", name)) for name in ("Hero.ess", "Other.ess")]
+            d = KeybindDialog(lambda: DirVfs(root), "NAC", saves=lambda: paths,
+                              viewer_settings=(Path(root, "Magelight.json"), None))
+            self.addCleanup(d.deleteLater)
+            self.addCleanup(d.reject)
+            self.app.processEvents()
+            for index, assigned in ((0, False), (1, True), (2, False), (0, False)):
+                d.save_box.setCurrentIndex(index)
+                self.assertTrue(d._worker.wait(5000))
+                self.app.processEvents()
+                d.viewer_button.click()
+                picker = d.findChildren(ViewerKeyDialog)[-1]
+                picker.combo.setCurrentIndex(picker.combo.findData(79))
+                self.assertEqual("My EHS" in picker.details.toPlainText(), assigned)
+                self.assertEqual("unconfirmed" in picker.status.text().lower(), index == 0)
+                picker.combo.setCurrentIndex(picker.combo.findData(2))
+                self.assertFalse(picker.details.toPlainText())
+                picker.reject()
+
     def test_choose_change_and_clear_profile_save(self):
         from pathlib import Path
         from keybind_manager.ui.viewer_key import ViewerKeyDialog
