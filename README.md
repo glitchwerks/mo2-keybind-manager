@@ -42,8 +42,8 @@ Without this plugin, finding keybind conflicts means one of:
 
 Keybind Manager does the file reading and code translation for you, honors
 MO2's virtual file system (winning copy, Overwrite, Root Builder `Root/`
-folders), and reports conflicts with the source file and line. It cannot see
-keys stored only in a save (see "Can't read" below).
+folders), and reports conflicts with the source file and line. For supported
+MCM controls, you can also select a Skyrim save.
 
 ## Opening files
 
@@ -71,22 +71,46 @@ virtual file system, so an edit lands in that mod's own file.
 | ENB | `enblocal.ini` `[INPUT]` in the game folder or a Root Builder `Root/` folder | VK codes; `KeyCombination` held with the keys ENB documents as combinations; Global |
 | ReShade | `ReShade.ini` `[INPUT]`, same folders | `vk,ctrl,shift,alt`; Global |
 | Plugin default | Enabled ESP, ESM and ESL quest records | OBody NG's Presets list key, including changes from patches |
-| Can't read | plain SkyUI MCMs, `GlobalValue` keymaps | keys live in the save; listed by name |
+| Save game | Selected Skyrim SE/AE `.ess` | OBody NG's Presets list key for the selected character |
+| Can't read | Other plain SkyUI MCMs and `GlobalValue` keymaps | check these keys in game |
 
 **Vanilla controls** appear under the provider of the winning `controlmap.txt`.
 Each copy replaces the whole map. A value of `0xff` leaves that device unbound,
 even if another copy assigns a key. If no loose file wins, the controls appear
 under **Vanilla**.
 
+### Checking a saved key
+
+Choose a file in **Save** beside **Rescan**. The list shows the current MO2
+profile's local saves, or shared saves when local saves are off, newest first.
+Hover over the selection for the full path. The selection lasts until you
+close the dialog or choose **No save selected**. **Rescan** refreshes the list
+and reads the selected file again.
+
+**Viewer key…** checks the shortcut against the selected save's bindings.
+The in-game viewer refreshes separately at launch, before Skyrim loads a
+character, so its list excludes save-only keys.
+
+Search for **OBody**. A **Save game** row shows the saved key and participates
+in conflict checks. An explicit clear shows **Unbound**. The details pane
+shows the profile, save and any plugin default for the same control. Changes
+made after that save are outside the scan.
+
+The scanner opens saves read-only. It supports version 12 Skyrim SE/AE saves
+with form version 77 or 78, uncompressed or compressed with zlib or LZ4.
+The file and decompressed body are each limited to 128 MiB. If the saved
+value is missing, ambiguous or unsupported, check **Warnings**. A plugin
+default may still be available.
+
 **Plugin default** shows the initial key from the winning quest record.
 For example, OBody NG 5.2.0 ships with **O**. Your character may use a different
-key. Check the MCM in game to confirm it. Plugin defaults stay out of conflict
+key. Plugin defaults stay out of conflict
 checks even if you change the context. The mod can still appear under **Known
 limits** because the saved key is unknown.
 
 Select the row to see the declaring plugin, quest, script property and winning
-file. You can show the binary plugin in its folder or copy its path. Opening it
-in the text editor is disabled.
+file. You can show a binary plugin or save in its folder or copy its path.
+Opening either in the text editor is disabled.
 
 Known gap: in-game remaps (`ControlMap_Custom.txt`) are not read. The one real
 copy checked (shipped by Complete Controller Setup) is binary, not text. The
@@ -194,8 +218,8 @@ only the version.
 Unzip the release into MO2's `plugins/` folder, restart MO2, then:
 
 1. Tools > Keybind Manager opens the dialog and the scan finishes within a second or two.
-2. The pills and rows match what the profile's mods bind; a key set in an MCM shows
-   Set in = Overwrite.
+2. Select a Skyrim save and check OBody NG's Presets list key against the MCM
+   for that save. Clear the selection to check the plugin default again.
 3. For patched MCM and SKSE settings, the original mod stays listed and the
    path points to the winning copy. For `controlmap.txt`, the sidebar, Mod
    column and details show the winning provider. Earlier files appear under

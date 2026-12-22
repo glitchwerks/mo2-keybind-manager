@@ -734,6 +734,19 @@ def fold_by_mod(binds: list[Keybind]) -> list[str]:
             for mod, acts in by_mod.items()]
 
 
+def save_caption(filename: str) -> str:
+    """Shorten standard Skyrim filenames without reading unselected saves."""
+    fields = filename.split("_")
+    if len(fields) >= 9 and fields[-3].isdigit() and len(fields[-3]) == 14:
+        try:
+            character = bytes.fromhex(fields[3]).decode("utf-8")
+        except ValueError:
+            return filename
+        if character and character.isprintable():
+            return f"{fields[0]} · {character} · {'_'.join(fields[4:-4])}"
+    return filename
+
+
 def detail(b: Keybind, result: ScanResult) -> Detail:
     by_id = {x.id: x for x in result.binds}
     conflicting, overlaps = [], []
@@ -763,11 +776,12 @@ def detail(b: Keybind, result: ScanResult) -> Detail:
     else:
         modifier = "none"
     src = b.source
+    filename = save_caption(src.vfs_path) if src.set_in is SetIn.SAVE else src.vfs_path
     grid = [
         ("Key code", code),
         ("Modifier", modifier),
         ("Context", context_text(b)),
-        ("Source", f"{src.kind} · {src.vfs_path}"),
+        ("Source", f"{src.kind} · {filename}"),
         ("Set in", src.set_in.value if b.status is BindStatus.SET_IN_GAME
          else f"{src.set_in.value} · {b.status.value}"),
         ("Setting", src.setting),
@@ -775,8 +789,10 @@ def detail(b: Keybind, result: ScanResult) -> Detail:
     ]
     if src.set_in is SetIn.PLUGIN_DEFAULT:
         grid.insert(4, ("Winning mod", src.origin))
+    elif src.set_in is SetIn.SAVE:
+        grid.insert(4, ("Profile", src.origin))
     layers = [f"{r.origin} · {r.set_in.value}"
-              + (f" · {r.vfs_path} · {r.setting}" if r.set_in is SetIn.PLUGIN_DEFAULT else "")
+              + (f" · {r.vfs_path}" if r.set_in is SetIn.PLUGIN_DEFAULT else "")
               + (f" · {r.raw_value}" if r.raw_value else "")
               + (f" · line {r.line}" if r.line else "") for r in b.layers]
     return Detail(mods, key, b.action, b.mod, fold_by_mod(conflicting), overlaps, notes,
@@ -876,14 +892,15 @@ def group_label(g: ModGroup) -> str:
     return f"{n} mod{'s' * (n != 1)} · {g.key_count} key{'s' * (g.key_count != 1)}"
 
 
-LIMITS = ("Binds stored in save games (plain SkyUI MCM, MCM Helper GlobalValue keymaps) "
-          "can't be read, so this list may be incomplete. Mod hotkeys are treated as "
+LIMITS = ("Select a save to read supported SkyUI MCM keys. Other keys in save games "
+          "may be unavailable, including MCM Helper GlobalValue keymaps. "
+          "Plugin defaults are excluded from conflicts. Mod hotkeys are treated as "
           "Gameplay context. Left and right Shift/Ctrl/Alt are separate keys.")
 
 
 def footer_text(result: ScanResult) -> str:
     """The footer's one line; footer_details has the rest."""
-    parts = ["This list may be incomplete: binds stored in save games can't be read"]
+    parts = ["Some saved keys may be unavailable"]
     if result.cant_read:
         parts.append(f"{_plural(len(result.cant_read), 'mod')} can't be read")
     if result.skipped:

@@ -18,6 +18,7 @@ class SetIn(Enum):
 
     MOD_DEFAULT = "Mod default"          # MCM/Config/<Mod>/... shipped default
     PLUGIN_DEFAULT = "Plugin default"    # initial value on a Papyrus script
+    SAVE = "Save game"                   # selected Skyrim ESS
     MOD_FILE = "Mod file"                # any other file inside a mod folder
     OVERWRITE = "Overwrite"              # MO2's Overwrite folder (MCM user files)
     GAME_DEFAULT = "Game default"        # bundled vanilla controlmap table
@@ -77,7 +78,8 @@ class SourceRef:
     @property
     def can_open(self) -> bool:
         """Only offer the text editor for sources it can display."""
-        return bool(self.real_path) and self.set_in is not SetIn.PLUGIN_DEFAULT
+        return bool(self.real_path) and self.set_in not in (
+            SetIn.PLUGIN_DEFAULT, SetIn.SAVE)
 
 
 @dataclass(frozen=True)

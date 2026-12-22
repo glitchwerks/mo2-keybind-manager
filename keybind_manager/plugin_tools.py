@@ -82,7 +82,7 @@ class KeybindManagerTool(mobase.IPluginTool):
         if not self._organizer:
             return
         from .ui.dialog import KeybindDialog, show_once
-        from .vfs import OrganizerVfs
+        from .vfs import OrganizerVfs, profile_saves
 
         organizer = self._organizer
         profile = organizer.profileName()
@@ -91,6 +91,7 @@ class KeybindManagerTool(mobase.IPluginTool):
             _PersistentStore(organizer, self.name()), self._parent_widget,
             editor_command=str(organizer.pluginSetting(self.name(), "editor_command") or ""),
             version=VERSION.canonicalString(),
+            saves=lambda: profile_saves(organizer, profile),
             viewer_settings=settings_paths(organizer),
         ))
 

@@ -707,6 +707,116 @@ class TestDialog(unittest.TestCase):
         target = next(b for b in d.result.binds if b.source.line and b.source.real_path)
         return d, target, calls
 
+    def test_long_save_name_leaves_details_and_action_visible(self):
+        from .helpers import TempTree
+        from .test_plugin_defaults import BASE, plugin
+        from .test_save_keys import save_bytes
+
+        name = "Save7_01234567_0_4865726F_Riften_000011_20260203152812_1_1.ess"
+        with TempTree({BASE: plugin(), f"saves/{name}": save_bytes()}) as root:
+            path = os.path.join(root, "saves", name)
+            d = KeybindDialog(
+                lambda: DirVfs(root, load_order=("OBody.esp",)),
+                "NAC", saves=lambda: [path])
+            self.addCleanup(d.deleteLater)
+            self.addCleanup(d.reject)
+            d.show()
+            self.app.processEvents()
+            d._worker.wait()
+            self.app.processEvents()
+            d.save_box.setCurrentIndex(1)
+            d._worker.wait()
+            self.app.processEvents()
+            d.filter_box.setText("obody")
+            d._refresh()
+            for _ in range(4):
+                self.app.processEvents()
+            self.assertIn("Hero", d.save_box.currentText())
+            self.assertIn("Save7", d.save_box.currentText())
+            self.assertEqual(d.save_box.toolTip(), path)
+            self.assertGreaterEqual(d.tree.columnWidth(3), 90)
+            edge = d.detail.copy_btn.mapTo(d.detail, d.detail.copy_btn.rect().topRight())
+            self.assertLess(edge.x(), d.detail.width())
+            self.assertFalse(d.detail.open_btn.isEnabled())
+            os.remove(path)
+            d.rescan()
+            d._worker.wait()
+            self.app.processEvents()
+            self.assertTrue(d.result.warnings)
+            self.assertFalse(d._current().counts)
+
+    def test_choose_change_and_clear_profile_save(self):
+        from pathlib import Path
+        from keybind_manager.ui.viewer_key import ViewerKeyDialog
+        from .helpers import TempTree
+        from .test_plugin_defaults import BASE, plugin
+        from .test_save_keys import save_bytes
+
+        files = {BASE: plugin(), "saves/A.ess": save_bytes(),
+                 "saves/B.ess": save_bytes(-1)}
+        with TempTree(files) as root:
+            paths = [os.path.join(root, "saves", name)
+                     for name in ("A.ess", "B.ess")]
+            d = KeybindDialog(
+                lambda: DirVfs(root, load_order=("OBody.esp",)),
+                "NAC", saves=lambda: paths,
+                viewer_settings=(Path(root, "Magelight.json"), None))
+            self.addCleanup(d.deleteLater)
+            self.addCleanup(d.reject)
+            self.app.processEvents()
+
+            def wait_for_row():
+                self.assertTrue(d._worker.wait(5000))
+                self.app.processEvents()
+                row, = [b for b in d.result.binds if b.mod == "OBody Next Generation"]
+                return row
+
+            self.assertFalse(wait_for_row().counts)
+            self.assertEqual(d.save_box.currentIndex(), 0)
+            d.save_box.setCurrentIndex(1)
+            self.assertFalse(d.viewer_button.isEnabled())
+            row = wait_for_row()
+            self.assertEqual(row.chord.code, 33)
+            self.assertEqual(row.source.origin, "NAC")
+            self.assertTrue(d.viewer_button.isEnabled())
+            d.viewer_button.click()
+            picker = d.findChild(ViewerKeyDialog)
+            picker.combo.setCurrentIndex(picker.combo.findData(33))
+            self.assertIn("Presets list key", picker.details.toPlainText())
+            picker.combo.setCurrentIndex(picker.combo.findData(24))
+            self.assertNotIn("Presets list key", picker.details.toPlainText())
+            picker.reject()
+            self.assertEqual(d.save_box.currentText(), "A.ess")
+            self.assertTrue(d.save_box.isEnabled())
+            d.rescan()
+            self.assertEqual(wait_for_row().chord.code, 33)
+            first = paths.pop(0)  # still on disk, outside the profile list
+            d.rescan()
+            self.assertFalse(wait_for_row().counts)
+            self.assertTrue(d.result.warnings)
+            paths.insert(0, first)
+            d.rescan()
+            wait_for_row()
+            d.save_box.setCurrentIndex(2)
+            self.assertIsNone(wait_for_row().chord)
+            d.save_box.setCurrentIndex(0)
+            self.assertFalse(wait_for_row().counts)
+
+    def test_unavailable_save_directory_still_scans_mod_files(self):
+        def denied():
+            raise PermissionError("saves unavailable")
+
+        d = KeybindDialog(lambda: DirVfs(GOLDEN), "NAC", saves=denied)
+        self.addCleanup(d.deleteLater)
+        self.addCleanup(d.reject)
+        self.app.processEvents()
+        self.assertIsNotNone(d._worker)
+        d._worker.wait()
+        self.app.processEvents()
+        self.assertEqual(len(d.result.binds), 19)
+        self.assertTrue(d.result.warnings)
+        self.assertFalse(d.save_box.isEnabled())
+
     def test_plugin_default_cannot_open_binary_in_text_editor(self):
         from keybind_manager.opener import Opened
         from .helpers import TempTree
@@ -788,8 +898,8 @@ class TestDialog(unittest.TestCase):
                 return ParseResult()
 
         d = self.open()
-        def slow_scan(snap):
-            return scan(snap, parsers=[SlowParser()])
+        def slow_scan(snap, **kwargs):
+            return scan(snap, parsers=[SlowParser()], **kwargs)
 
         with unittest.mock.patch.object(dialog_module, "scan", slow_scan):
             d.rescan()
@@ -813,13 +923,55 @@ class TestDialog(unittest.TestCase):
         self.assertTrue(d.pills["binds"].property("stale"))
         self.assertEqual(d.detail.action.text(), "No bind selected")
 
+    def test_save_and_rescan_wait_for_worker_exit_after_success_or_failure(self):
+        from threading import Event
+
+        from keybind_manager.ui import dialog as dialog_module
+
+        for failed in (False, True):
+            with self.subTest(failed=failed):
+                reported, release = Event(), Event()
+
+                class SlowExitWorker(dialog_module.ScanWorker):
+                    def run(self):
+                        if failed:
+                            self.failed.emit("scan error")
+                        else:
+                            super().run()
+                        reported.set()
+                        release.wait(5)
+
+                d = KeybindDialog(lambda: DirVfs(GOLDEN), "NAC", saves=lambda: ["A.ess"])
+                self.addCleanup(d.deleteLater)
+                self.addCleanup(d.reject)
+                with unittest.mock.patch.object(dialog_module, "ScanWorker", SlowExitWorker):
+                    self.app.processEvents()
+                try:
+                    self.assertTrue(reported.wait(5))
+                    self.app.processEvents()
+                    if failed:
+                        self.assertIn("scan error", d.message.text())
+                    else:
+                        self.assertIsNotNone(d.result)
+                    self.assertTrue(d._worker.isRunning())
+                    self.assertFalse(d.save_box.isEnabled())
+                    self.assertFalse(d.rescan_btn.isEnabled())
+                finally:
+                    release.set()
+                    self.assertTrue(d._worker.wait(5000))
+                self.app.processEvents()
+                self.assertTrue(d.save_box.isEnabled())
+                self.assertTrue(d.rescan_btn.isEnabled())
+
     def test_scan_failure_is_shown_not_raised(self):
         def broken():
             raise RuntimeError("organizer gone")
-        d = KeybindDialog(broken, "Test profile", MemoryStore())
+        d = KeybindDialog(broken, "Test profile", MemoryStore(), saves=lambda: ["A.ess"])
         self.addCleanup(d.deleteLater)
         self.app.processEvents()
         self.assertIn("organizer gone", d.message.text())
+        self.assertIsNone(d._worker)
+        self.assertTrue(d.save_box.isEnabled())
         self.assertTrue(d.rescan_btn.isEnabled())
 
 

@@ -121,6 +121,41 @@ class _Organizer:
 
 
 class TestOrganizerVfsOutsideData(unittest.TestCase):
+    def test_only_active_profile_or_shared_saves_are_listed(self):
+        from keybind_manager.vfs import profile_saves
+
+        with TempTree({"profile/saves/A.ess": "", "profile/saves/A.skse": "",
+                       "shared/B.ESS": ""}) as root:
+            class Organizer:
+                local = True
+
+                def profile(self):
+                    return self
+
+                def name(self):
+                    return "NAC"
+
+                def localSavesEnabled(self):
+                    return self.local
+
+                def absolutePath(self):
+                    return os.path.join(root, "profile")
+
+                def managedGame(self):
+                    return self
+
+                def savesDirectory(self):
+                    return _Dir(os.path.join(root, "shared"))
+
+            org = Organizer()
+            self.assertEqual(profile_saves(org, "NAC"),
+                             [os.path.join(root, "profile", "saves", "A.ess")])
+            org.local = False
+            self.assertEqual(profile_saves(org, "NAC"),
+                             [os.path.join(root, "shared", "B.ESS")])
+            with self.assertRaises(ValueError):
+                profile_saves(org, "Another")
+
     def test_custom_controlmap_prefers_documents(self):
         files = {"game/ControlMap_Custom.txt": "", "docs/ControlMap_Custom.txt": ""}
         with TempTree(files) as root:

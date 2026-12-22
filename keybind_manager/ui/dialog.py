@@ -16,7 +16,7 @@ from PyQt6.QtCore import (QByteArray, QEvent, QModelIndex, QPoint, QRect, QSize,
                           pyqtSignal)
 from PyQt6.QtGui import (QDesktopServices, QFont, QGuiApplication, QIcon, QKeySequence,
                          QShortcut)
-from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QFrame,
+from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QFrame,
                              QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox,
                              QPlainTextEdit,
                              QPushButton, QSizePolicy, QSplitter, QStackedWidget, QToolButton,
@@ -50,14 +50,18 @@ class ScanWorker(QThread):
     done = pyqtSignal(object)
     failed = pyqtSignal(str)
 
-    def __init__(self, snap, overrides: Overrides, parent=None):
+    def __init__(self, snap, overrides: Overrides, parent=None, *,
+                 save_path: str = "", profile: str = ""):
         super().__init__(parent)
         self._snap = snap
         self._overrides = overrides
+        self._save_path = save_path
+        self._profile = profile
 
     def run(self):
         try:
-            self.done.emit(reapply(scan(self._snap), self._overrides))
+            result = scan(self._snap, save_path=self._save_path, profile=self._profile)
+            self.done.emit(reapply(result, self._overrides))
         except Exception as exc:  # noqa: BLE001 - shown in the dialog, not raised into Qt
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
@@ -82,7 +86,8 @@ class KeybindDialog(QDialog):
 
     def __init__(self, vfs_source: Callable[[], Vfs], profile: str, store: Store | None = None,
                  parent=None, editor_command: str = "", open_at=opener.open_at,
-                 version: str | None = None, viewer_settings=None):
+                 version: str | None = None, viewer_settings=None,
+                 saves: Callable[[], list[str]] | None = None):
         super().__init__(parent)
         self._editor_command = editor_command
         self._viewer_settings = viewer_settings
@@ -94,6 +99,9 @@ class KeybindDialog(QDialog):
         self.setFont(theme.font(theme.BODY, theme.FS_SM))
         self.resize(1280, 860)
         self._vfs_source = vfs_source
+        self._profile = profile
+        self._saves = saves
+        self._save_warning = ""
         self._store = store or Store()
         self.result: ScanResult | None = None     # the scan as shown: hidden contexts left out
         self._full: ScanResult | None = None      # the whole scan
@@ -144,6 +152,13 @@ class KeybindDialog(QDialog):
         titles.addWidget(title)
         titles.addWidget(self.profile_label)
         top.addLayout(titles, 1)
+        self.save_box = QComboBox()
+        self.save_box.setAccessibleName("Skyrim save")
+        self.save_box.setFixedWidth(280)
+        self.save_box.setMaxVisibleItems(14)
+        self.save_box.currentIndexChanged.connect(lambda: self.rescan())
+        top.addWidget(QLabel("Save"))
+        top.addWidget(self.save_box)
         self.viewer_button = QPushButton("Viewer key…")
         self.viewer_button.setVisible(self._viewer_settings is not None)
         self.viewer_button.setEnabled(False)
@@ -314,11 +329,11 @@ class KeybindDialog(QDialog):
         self.model.set_sort(COL_KEY, False)
         header.sectionClicked.connect(self._sort_clicked)
         for col, (mode, width) in enumerate((
-                (QHeaderView.ResizeMode.Fixed, 2 * theme.GUTTER), (QHeaderView.ResizeMode.Interactive, 210),
+                (QHeaderView.ResizeMode.Fixed, 2 * theme.GUTTER), (QHeaderView.ResizeMode.Interactive, 140),
                 (QHeaderView.ResizeMode.Stretch, 0), (QHeaderView.ResizeMode.Stretch, 0),
-                (QHeaderView.ResizeMode.Interactive, 130),
-                (QHeaderView.ResizeMode.Interactive, 120),
-                (QHeaderView.ResizeMode.Interactive, 120), (QHeaderView.ResizeMode.Fixed, 40))):
+                (QHeaderView.ResizeMode.Interactive, 100),
+                (QHeaderView.ResizeMode.Interactive, 98),
+                (QHeaderView.ResizeMode.Interactive, 110), (QHeaderView.ResizeMode.Fixed, 40))):
             header.setSectionResizeMode(col, mode)
             if width:
                 header.resizeSection(col, width)
@@ -448,6 +463,34 @@ class KeybindDialog(QDialog):
 
     # ---- scanning -----------------------------------------------------------
 
+    def _refresh_saves(self) -> str:
+        """Preserve selection by path when saves change order on disk."""
+        selected = self.save_box.currentData() or ""
+        self._save_warning = ""
+        try:
+            paths = self._saves() if self._saves else []
+        except OSError:
+            paths = []
+            self._save_warning = "Unable to list saves for this profile."
+        if selected and selected not in paths:
+            if not self._save_warning:
+                self._save_warning = (
+                    f"{os.path.basename(selected)} is no longer in this profile.")
+            selected = ""
+        self.save_box.blockSignals(True)
+        try:
+            self.save_box.clear()
+            self.save_box.addItem("No save selected" if paths else "No saves found", "")
+            for path in paths:
+                self.save_box.addItem(view.save_caption(os.path.basename(path)), path)
+                self.save_box.setItemData(self.save_box.count() - 1, path,
+                                          Qt.ItemDataRole.ToolTipRole)
+            self.save_box.setCurrentIndex(self.save_box.findData(selected))
+            self.save_box.setToolTip(selected or "Select a save to read supported MCM keys.")
+        finally:
+            self.save_box.blockSignals(False)
+        return selected
+
     def _open_viewer_key(self):
         from ..viewer_key import load
         from .viewer_key import ViewerKeyDialog
@@ -462,21 +505,32 @@ class KeybindDialog(QDialog):
         if self._worker is not None and self._worker.isRunning():
             return
         self.rescan_btn.setEnabled(False)
+        self.save_box.setEnabled(False)
         self.viewer_button.setEnabled(False)
         self._show_message("Scanning…")
         QGuiApplication.processEvents()
         try:
+            path = self._refresh_saves()
             snap = capture(self._vfs_source())
         except Exception as exc:  # noqa: BLE001 - an organizer failure must not close MO2
             self._failed(f"{type(exc).__name__}: {exc}")
+            self._enable_scan_controls()
             return
-        self._worker = ScanWorker(snap, copy.deepcopy(self._overrides))
+        self._worker = ScanWorker(snap, copy.deepcopy(self._overrides),
+                                  save_path=path, profile=self._profile)
         self._worker.done.connect(self._scanned)
         self._worker.failed.connect(self._failed)
+        self._worker.finished.connect(self._enable_scan_controls)
         self._worker.start()
 
-    def _scanned(self, result: ScanResult) -> None:
+    def _enable_scan_controls(self) -> None:
+        """Restore controls only when rescan() can accept the next selection."""
         self.rescan_btn.setEnabled(True)
+        self.save_box.setEnabled(self.save_box.count() > 1)
+
+    def _scanned(self, result: ScanResult) -> None:
+        if self._save_warning:
+            result.warnings.append(self._save_warning)
         self._status = ""
         self._set_stale(False)
         # The worker saw the overrides as of scan start; keep any made since.
@@ -572,7 +626,6 @@ class KeybindDialog(QDialog):
         self._refresh()
 
     def _failed(self, message: str) -> None:
-        self.rescan_btn.setEnabled(True)
         self._show_message(f"The scan failed: {message}")
 
     def _set_stale(self, stale: bool) -> None:
@@ -850,6 +903,7 @@ class KeybindDialog(QDialog):
         if worker is not None and worker.isRunning():
             worker.done.disconnect()
             worker.failed.disconnect()
+            worker.finished.disconnect(self._enable_scan_controls)
             worker.finished.connect(lambda: _ORPHANS.discard(worker))
             # Prune too, in case one finished before its cleanup was connected.
             _ORPHANS.difference_update([w for w in _ORPHANS if w.isFinished()])

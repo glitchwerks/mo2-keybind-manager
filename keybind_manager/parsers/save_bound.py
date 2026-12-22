@@ -1,8 +1,8 @@
 """Mods whose MCM keeps its keys in the save (plain SkyUI MCM, no MCM Helper).
 
-Their binds cannot be read from files, so the UI names them in a "Can't
-read" list instead of implying their keys are free. A script extends SkyUI's
-menu base when its compiled ``.pex`` names ``SKI_ConfigBase``; mods that also
+Flag these under "Can't read" until a selected save supplies a verified
+key. A script extends SkyUI's menu base when its compiled ``.pex`` names
+``SKI_ConfigBase``. Mods that also
 ship an ``MCM/Config`` folder use MCM Helper and are read normally.
 """
 from __future__ import annotations

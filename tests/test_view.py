@@ -139,8 +139,8 @@ class TestFooter(unittest.TestCase):
         from keybind_manager.model import CantRead
         r = ScanResult([], [], {}, cant_read=[CantRead(f"Mod {i}", "save") for i in range(8)],
                        skipped={"MCM Helper": 20})
-        self.assertEqual(view.footer_text(r), "This list may be incomplete: binds stored in "
-                         "save games can't be read. 8 mods can't be read. 20 library binds "
+        self.assertEqual(view.footer_text(r), "Some saved keys may be unavailable. "
+                         "8 mods can't be read. 20 library binds "
                          "skipped.")
         details = view.footer_details(r)
         self.assertIn("Can't read (8), save:\n• Mod 0\n", details)

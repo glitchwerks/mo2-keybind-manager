@@ -201,6 +201,27 @@ class DirVfs:
         return out
 
 
+def profile_saves(organizer, profile: str) -> list[str]:
+    """List this profile's ESS files on the MO2 thread, newest first."""
+    active = organizer.profile()
+    if active.name() != profile:
+        raise ValueError("Profile changed. Reopen Keybind Manager.")
+    if active.localSavesEnabled():
+        folder = os.path.join(active.absolutePath(), "saves")
+    else:
+        folder = organizer.managedGame().savesDirectory().absolutePath()
+    if not folder:
+        return []
+    try:
+        entries = os.scandir(folder)
+    except FileNotFoundError:
+        return []
+    with entries:
+        saves = [(entry.stat().st_mtime_ns, entry.path) for entry in entries
+                 if entry.name.lower().endswith(".ess") and entry.is_file()]
+    return [path for _, path in sorted(saves, reverse=True)]
+
+
 class OrganizerVfs:
     """``Vfs`` over a live ``mobase.IOrganizer`` (duck-typed; no import).
 
