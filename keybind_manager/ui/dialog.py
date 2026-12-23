@@ -486,7 +486,7 @@ class KeybindDialog(QDialog):
                 self.save_box.setItemData(self.save_box.count() - 1, path,
                                           Qt.ItemDataRole.ToolTipRole)
             self.save_box.setCurrentIndex(self.save_box.findData(selected))
-            self.save_box.setToolTip(selected or "Select a save to read supported MCM keys.")
+            self.save_box.setToolTip(selected or "Select a save to check MCM and Favorites hotkeys.")
         finally:
             self.save_box.blockSignals(False)
         return selected
@@ -499,7 +499,8 @@ class KeybindDialog(QDialog):
         except (ValueError, OSError) as exc:
             QMessageBox.warning(self, "Cannot read Magelight settings", str(exc))
             return
-        ViewerKeyDialog(self, settings, self._full.binds).open()
+        notes = [c.picker_note for c in self._full.cant_read if c.picker_note]
+        ViewerKeyDialog(self, settings, self._full.binds, " ".join(notes)).open()
 
     def rescan(self) -> None:
         if self._worker is not None and self._worker.isRunning():

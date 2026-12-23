@@ -131,6 +131,7 @@ class SaveKeysParser:
 
     path: str
     profile: str
+    other_save_source: bool = False
     name = "Skyrim save"
 
     def parse(self, vfs: Vfs) -> ParseResult:
@@ -143,8 +144,9 @@ class SaveKeysParser:
             if files and files[0][1]:
                 enabled.append((rule, files[0][1][-1].origin))
         if not enabled:
-            result.warnings.append(
-                f"{filename}: no supported save-bound mods enabled")
+            if not self.other_save_source:
+                result.warnings.append(
+                    f"{filename}: no supported save-bound mods enabled")
             return result
         try:
             save = read_save(self.path)
