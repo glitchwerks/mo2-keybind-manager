@@ -656,6 +656,8 @@ class TestDialog(unittest.TestCase):
         wait_for(lambda: len(self.binds(d)) == 1, "only Sprint to remain")
         self.assertEqual(d.detail.action.text(), "Sprint")
         link = next(row for row in d.detail.findChildren(JumpRow) if "Open UI" in row.text())
+        # Qt can show the rebuilt detail widgets one event loop turn after the model changes.
+        wait_for(link.isVisible, "the Open UI warning link to appear")
         click(link)  # The target is filtered out, so jumping should clear the filter.
         self.assertEqual(d.filter_box.text(), "")
         self.assertEqual(d._current().action, "Open UI")
