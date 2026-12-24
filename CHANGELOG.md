@@ -5,6 +5,8 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-23
+
 ### Added
 
 - **Extended Hotkey System** (#47) is the first mod-specific hotkey handler.
@@ -14,15 +16,15 @@ All notable changes to this project are documented here. This project adheres to
 
 - **Saved MCM keys** let you select a Skyrim SE/AE save in Keybind Manager. OBody NG's saved Presets list key replaces the default in conflict checks and preserves an explicit unbind. The details pane shows the profile, save and original default.
 
-- **Optional in-game viewer** (#36) — Press F11 to browse the active profile in Magelight UI. Search by mod, action or key combination, filter by device and context, and resume where you left off. MO2 refreshes the list at game launch and respects hidden contexts and overrides. Use **Viewer key…** to check for conflicts and change the shortcut.
+- **Optional in-game viewer** (#36) — Install the viewer mod with Magelight UI 1.12.0 or newer. Press F11 by default to browse the active profile. Search by mod, action or key combination, filter by device and context, and resume where you left off. MO2 refreshes the list at launch with context overrides and hidden contexts applied. Save-only keys stay in MO2. Use **Viewer key…** to check for conflicts and change the shortcut.
 
-- **Plugin defaults** show OBody NG's initial Presets list key from the winning quest record. The details pane identifies the plugin, script property and winning mod. The active key remains unknown until checked in game, so this default stays out of conflict checks.
+- **Plugin defaults** show OBody NG's initial Presets list key from the winning quest record. The details pane identifies the plugin, script property and winning mod. Only a key confirmed by the selected save participates in conflict checks.
 
-- **Context overrides:** pick a bind's context from the dropdown in the detail pane, or press Ctrl+M (or the Contexts… button) to open the Mod contexts window and set a whole mod, including keys a later version adds, or any single key. Group by Context and the Overridden only toggle help review what you changed. Choose Use detected (or Detected) to clear an override. An overridden bind shows "(set by you)" and counts in conflicts. Overrides are stored per MO2 instance and shared across profiles; mod files are never changed.
+- **Context overrides** (#34) — Set a binding's context in the details pane or press Ctrl+M to manage individual bindings and whole mods. Whole-mod overrides include keys added in later versions. Use **Overridden only** to review changes and **Use detected** to clear an override. Overrides affect conflict checks and apply across profiles in the same MO2 instance. Mod files stay unchanged.
 
 ### Changed
 
-- **Skyrim Upscaler hotkeys are now Global**, since they work everywhere, so they are checked against binds in every context.
+- **Skyrim Upscaler hotkeys** now default to Global and are checked against bindings in every context.
 
 ### Fixed
 

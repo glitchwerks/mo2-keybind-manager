@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -18,13 +19,17 @@ from .helpers import TempTree  # noqa: E402
 
 
 class TestPackage(unittest.TestCase):
-    def test_version_read_from_plugin_tools(self):
-        self.assertRegex(package_plugin.plugin_version(), r"^\d+\.\d+\.\d+$")
+    def test_plugin_version_matches_latest_changelog_release(self):
+        with open(os.path.join(REPO_ROOT, "CHANGELOG.md"), encoding="utf-8") as changelog:
+            latest = re.search(r"^## \[(\d+\.\d+\.\d+)\] - ", changelog.read(), re.MULTILINE)
+        self.assertIsNotNone(latest)
+        self.assertEqual(package_plugin.plugin_version(), latest.group(1))
 
     def test_zip_layout(self):
         with tempfile.TemporaryDirectory() as tmp:
             zip_path = package_plugin.build_zip(dist_dir=tmp)
-            self.assertTrue(os.path.basename(zip_path).startswith("keybind-manager-"))
+            self.assertEqual(os.path.basename(zip_path),
+                             f"keybind-manager-{package_plugin.plugin_version()}.zip")
             with zipfile.ZipFile(zip_path) as zf:
                 names = zf.namelist()
         self.assertTrue(all(n.startswith("keybind_manager/") for n in names))
