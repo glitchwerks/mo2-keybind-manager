@@ -62,7 +62,7 @@ These are decided by the user. The builder does not revisit them.
 
 ### Where the logic lives
 
-`view.py` is Qt-free and `ui/` only paints (see the structure notes in `CLAUDE.md`). All tree, selection and visibility logic goes in `keybind_manager/view.py` so `tests/test_view.py` covers it without Qt. `ui/` reads the results and draws them.
+Keep tree, selection and visibility logic in `keybind_manager/view.py` so `tests/test_view.py` covers it without Qt. The [dialog](../../AGENTS.md#dialog) reads the results and draws them.
 
 ### Data the tree needs
 
@@ -132,7 +132,7 @@ This is today's `in_tab` behaviour (a context's binds plus the Global ones) carr
 - `keybind_manager/ui/theme.py` holds the palette and the dialog-scoped QSS; new styling goes there, not in widget code.
 - New icons `eye` and `eye_off` go through `paint_icon` / `make_icon` in `keybind_manager/ui/paint.py`.
 - Remove the `QTabBar` only. `self.stack` (a `QStackedWidget`) still switches between the table and the message label, so keep it.
-- Bumping `VERSION` and the CHANGELOG follow the normal release steps in `CLAUDE.md`; add an `[Unreleased]` entry in the implementing PR.
+- Add an `[Unreleased]` entry in the implementing PR. Follow the [release steps](../CONTRIBUTING.md#releases) when updating `VERSION` and the changelog.
 
 ## Test plan
 
@@ -157,4 +157,4 @@ Run the full suite from the repo root with `python -m unittest discover -s tests
 - `keybind_manager/ui/dialog.py`: `_build_controls`, `_build_body`, `_fill_context_menu`, `_fill_tabs`, `_apply_contexts`, `set_hidden`, `column_filter_menu`, `_restore` / `_save`.
 - `keybind_manager/view.py`: `ALL_CONTEXTS`, `contexts()`, `in_tab()`, `tab_conflicts()`, `visible()`, `Filter`, `footer_text()`.
 - `keybind_manager/ui/paint.py` (`make_icon`), `keybind_manager/ui/theme.py` (`PALETTE`), `keybind_manager/ui/widgets.py`.
-- `CLAUDE.md` for the Qt-free boundary and the test commands.
+- [Qt import boundaries](../../AGENTS.md#project-structure) and [test commands](../CONTRIBUTING.md#testing).

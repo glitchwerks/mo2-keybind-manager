@@ -189,7 +189,7 @@ git commit -m "feat: override storage parsing and set-by-you text (#34)"
 - [ ] **Step 2: Run to verify they fail**
 
 Run: `python -m unittest tests.test_dialog.TestContextOverridesDialog -v`
-Expected: FAIL (`AttributeError` on `context_box` / `_overrides`). Without PyQt6 the tests skip; install it per `CLAUDE.md` and set `REQUIRE_QT=1` so a skip cannot pass for a green run.
+Expect an `AttributeError` on `context_box` or `_overrides`. Follow the [testing instructions](../../CONTRIBUTING.md#testing) to install PyQt6 and set `REQUIRE_QT=1` so missing Qt fails the run instead of skipping these tests.
 
 - [ ] **Step 3: Add the dropdown to `DetailPane`** in the Context row below the key/value grid and above the layers label: a `QComboBox` (`context_box`) and a `QLabel` (`detected_label`), with the signal above. `show_detail` takes the new `choices` keyword and fills them as described in Interfaces; layout and wording beyond the pinned strings are the implementer's. The pane is fixed at 340 px, so the combo takes full width.
 
