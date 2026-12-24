@@ -1,13 +1,12 @@
 # Keybind Manager - Claude Assistant Guide
 
 Before starting work, read and follow [the contribution guide](docs/CONTRIBUTING.md).
-It is the source of truth for repository conventions. Keep changes to those
-conventions in the guide. Before opening a pull request, report which checks
-you ran and which you could not run.
+It is the source of truth for repository conventions. Before opening a pull
+request, check your changes against its [PR checklist](docs/CONTRIBUTING.md#pull-requests).
 
 ## Project Purpose
 
-A Mod Organizer 2 tool plugin that lists every Skyrim SE/AE keybind in the active profile (MCM Helper hotkeys and keymaps, `controlmap.txt`, SKSE plugin configs, ENB and ReShade), flags conflicts, and opens the file each bind came from. v1 is read-only.
+A Mod Organizer 2 tool plugin that lists Skyrim SE/AE keybinds in the active profile, flags conflicts, and opens the file each bind came from. It leaves mod bindings unchanged. The optional in-game viewer can save its own shortcut to Magelight settings.
 
 ## Guiding Principle
 

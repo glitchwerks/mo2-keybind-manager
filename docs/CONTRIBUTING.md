@@ -69,8 +69,9 @@ Follow the surrounding code's naming and formatting.
 Add tests for new behavior and a regression case for each bug fix. Use
 synthetic fixtures. Never commit real mod files, saves or Bethesda assets.
 
-Before pushing, run both suites from the repository root. These Bash commands
-assume an active Python environment with PyQt6 installed and Node.js 20+.
+Before pushing, run both suites from the repository root in Bash. Use Node.js
+20+ and an active Python environment with PyQt6 installed. If you use uv,
+install PyQt6 with `uv pip install PyQt6`.
 
 ```bash
 REQUIRE_QT=1 QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -t . -v
@@ -86,13 +87,14 @@ fail the run instead of skipping dialog tests.
   [Testing dialog interactions](../README.md#testing-dialog-interactions).
 - If scan output changes intentionally, [regenerate the golden scan](../README.md#fixtures-and-packaging)
   and review the diff before committing it.
-- For dialog or parser changes, [check in MO2](../README.md#checking-in-mo2)
-  and report any checks you could not run.
+- For dialog or parser changes, [check in MO2](../README.md#checking-in-mo2).
 
 ## Pull requests
 
 - Open one PR per issue. Use the [PR checklist](../.github/pull_request_template.md)
   and put `Closes #N` in the body. Repeat the keyword for each issue it closes.
+- Report which [checks](#testing) you ran, their results and any checks you
+  could not run.
 - Update the relevant design notes when behavior changes and the README when
   setup, usage, builds or development steps change.
 - Add user-visible changes under `[Unreleased]` in the [changelog](../CHANGELOG.md).
@@ -120,7 +122,8 @@ Versions follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
 1. Open a `chore/release-X.Y.Z` PR. Set `VERSION` in [plugin_tools.py](../keybind_manager/plugin_tools.py), update versioned examples in the README and move the `[Unreleased]` entries under `## [X.Y.Z] - YYYY-MM-DD`.
 2. After it merges, check out the merge commit on `main`. Run `git tag vX.Y.Z` then `git push origin vX.Y.Z`.
-3. From the tagged commit, run `python tools/package_plugin.py` to build `dist/keybind-manager-X.Y.Z.zip`. When shipping the optional viewer, run `python tools/package_viewer.py` and check the [viewer builds](design/in-game-keybind-viewer.md). The viewer version comes from its [manifest](../Magelight/KeybindManager/manifest.json).
-4. Create a GitHub Release for the tag. Use that version's changelog section as the notes and attach the release ZIPs.
+3. From the tagged commit, run `python tools/package_plugin.py` to build `dist/keybind-manager-X.Y.Z.zip`. This plugin already includes the exporter.
+4. When shipping the optional viewer, run `python tools/package_viewer.py` to build `dist/keybind-viewer-magelight-<version>.zip`. The viewer has its own version in the [manifest](../Magelight/KeybindManager/manifest.json). The script also creates a stamped exporter ZIP and a browser preview for [local testing](design/in-game-keybind-viewer.md).
+5. Create a GitHub Release for the tag. Use that version's changelog section as the notes. Attach the plugin ZIP and, if applicable, the Magelight viewer ZIP. See [v1.3.0](https://github.com/glitchwerks/mo2-keybind-manager/releases/tag/v1.3.0) for an example.
 
 Use the same process for patch releases from `main`.
