@@ -9,7 +9,7 @@ conflicts first, a filter box (`key:d`, `modifier:shift`, `action:"open map"`, w
 parentheses), a Keys popup (key groups, bare keys and modifiers), device and group-by switches, a Conflicts only
 box, and a details pane with the file each bind came from.
 
-**Status** — 1.2.0. Keybind Manager reads your mods without editing their bindings.
+**Version 1.3.0** — Keybind Manager reads your mods without editing their bindings.
 The optional viewer can save its own shortcut to Magelight settings.
 
 ## Why it exists
@@ -23,9 +23,16 @@ them to one key table, and shows where the same key is claimed twice.
 
 ## Install
 
-Needs Mod Organizer 2.5 or later (PyQt6). Unzip the release into MO2's
-`plugins/` folder, so that `plugins/keybind_manager/__init__.py` exists, and
-restart MO2. Don't install it as a mod: MO2 plugins live outside the mod list.
+Requires Mod Organizer 2.5 or later (PyQt6). Download the ZIPs you need from
+[Releases](https://github.com/glitchwerks/mo2-keybind-manager/releases).
+
+1. **MO2 plugin** — Close MO2 and extract `keybind-manager-1.3.0.zip` into
+   MO2's `plugins/` folder. Check that `plugins/keybind_manager/__init__.py`
+   exists, then restart MO2 and open **Tools → Keybind Manager**.
+2. **Optional in-game viewer** — With Magelight UI 1.12.0 or newer installed,
+   install `keybind-viewer-magelight-0.2.0.zip` as a mod and enable it in your
+   profile. The MO2 plugin already includes the exporter. See
+   [viewer setup](#optional-in-game-viewer) to check the shortcut before launch.
 
 ## How it compares with alternatives
 
@@ -158,8 +165,8 @@ A bind you changed shows "(set by you)" and counts in conflicts. The context com
 
 ## Optional in-game viewer
 
-Install the [viewer and matching MO2 plugin](docs/design/in-game-keybind-viewer.md)
-with Magelight UI 1.12.0 or newer. Press **F11** in Skyrim to browse by mod,
+After [installation](#install), check that the mod's `Magelight/KeybindManager/`
+folder appears under Data in MO2. Press **F11** by default in Skyrim to browse by mod,
 search actions or chords, and filter by context and device. The viewer remembers
 your choices per profile when local storage is available. **Reset** shows all visible bindings.
 
@@ -169,8 +176,10 @@ key or **Launcher only**. Saving updates Magelight settings for every profile
 using the same file. Launching SKSE or Nolvus Launcher through MO2 adds a scan
 and refreshes the key list in Overwrite after applying overrides and hidden contexts.
 
-Run `python tools/package_viewer.py` to build both ZIPs and a standalone browser
-preview in `dist/`. The preview uses sample data and works without Skyrim.
+Run `python tools/package_viewer.py` to build the viewer mod, a copy of the
+plugin stamped with the viewer version, and a standalone browser preview in
+`dist/`. The preview uses sample data and works without Skyrim. See the
+[viewer guide](docs/design/in-game-keybind-viewer.md) for testing these builds.
 Run `node --test tests/viewer.test.cjs` (Node.js 20+) alongside the Python suite.
 CI runs the viewer tests once per test matrix using Node.js 22.
 
@@ -250,7 +259,7 @@ deployed and the script exits 1. `--dry-run` previews every target.
 
 Deploy also writes a `BUILD` stamp into the installed folder: the git short SHA of the
 working copy, with `-dirty` appended if tracked files have uncommitted changes. The
-dialog title shows it (for example `Keybind Manager 1.2.0 · abc1234-dirty`), so you can
+dialog title shows it (for example `Keybind Manager 1.3.0 · abc1234-dirty`), so you can
 tell which build MO2 is running. Release zips have no `BUILD` file, so their title shows
 only the version.
 
