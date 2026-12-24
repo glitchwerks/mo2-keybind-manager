@@ -209,11 +209,17 @@ tags, supported versions and payload validation in the mod handler.
 
 ## Adding a plugin default
 
-Add a verified quest property to `RULES` in
-`keybind_manager/parsers/plugin_defaults.py` and a synthetic record in
-`tests/test_plugin_defaults.py`. Verify that the script uses the integer as
-a single Papyrus key code. Use the declaring plugin's local FormID. The scanner
-resolves each patch's master index and checks the winning record in load order.
+Copy the OBody NG entry in `keybind_manager/rules/plugin_defaults.json`.
+Set `plugin` to the declaring filename, `local` to its local FormID (one to
+six hexadecimal digits without a load-order prefix), and `editor_id` to the
+quest's Editor ID. Set `script` and `prop` to the attached script and integer
+auto-property. Give the control a unique `action` label within its mod.
+
+Verify that the script uses the integer as a single Papyrus key code and
+add a synthetic record to `tests/test_plugin_defaults.py`. The scanner reads
+the key from the winning plugin record. The same mapping identifies saved
+values and explicit clears. Rescan after editing. Invalid entries produce
+warnings and leave other mappings available.
 
 ## Development
 

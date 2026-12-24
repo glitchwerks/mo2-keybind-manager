@@ -1,9 +1,12 @@
 """Verified starting keys on Papyrus quest scripts in enabled plugins."""
 from __future__ import annotations
 
+import json
+import re
 import struct
 import zlib
 from dataclasses import dataclass
+from pathlib import Path
 
 from ..keycodes import is_valid_code
 from ..model import (GAMEPLAY, BindStatus, Keybind, KeyChord, ParseResult,
@@ -25,16 +28,55 @@ class Rule:
 
     @property
     def setting(self) -> str:
-        """Stable property identity shared with a future save reader."""
+        """Stable property identity shared with the save reader."""
         return (f"{self.plugin} / QUST {self.editor_id} ({self.local:06X})"
                 f" / {self.script}.{self.prop}")
 
 
-RULES = (
-    # #38: OBody NG 5.2.0 passes this single scan code to its DLL on load.
-    Rule("OBody.esp", 0xD6A, "OBodyNGQuest", "OBodyNGScript", "PresetKey",
-         "Presets list key"),
-)
+RULES_PATH = Path(__file__).resolve().parents[1] / "rules" / "plugin_defaults.json"
+
+
+def _rule(entry: object) -> Rule:
+    fields = {"plugin", "local", "editor_id", "script", "prop", "action"}
+    if not isinstance(entry, dict) or entry.keys() != fields:
+        raise ValueError("expected plugin, local, editor_id, script, prop and action")
+    if any(not isinstance(v, str) or not v.strip() or v != v.strip()
+           for v in entry.values()):
+        raise ValueError("expected nonempty strings without surrounding whitespace")
+    if not re.fullmatch(r'[^<>:"/\\|?*\x00-\x1f]+\.es[mpl]', entry["plugin"], re.I):
+        raise ValueError("expected a plugin filename")
+    if not re.fullmatch(r"[0-9a-fA-F]{1,6}", entry["local"]) or not int(entry["local"], 16):
+        raise ValueError("expected a nonzero local FormID in hex (up to six digits)")
+    return Rule(**{**entry, "local": int(entry["local"], 16)})
+
+
+def load_rules() -> tuple[list[Rule], list[str]]:
+    """Keep valid mappings even when a neighboring entry is invalid."""
+    try:
+        entries = json.loads(RULES_PATH.read_text(encoding="utf-8-sig"))
+        if not isinstance(entries, list):
+            raise ValueError("expected a list of mappings")
+    except (OSError, ValueError, RecursionError) as exc:
+        return [], [f"plugin_defaults.json: {read_error(exc)}"]
+    rules, warnings, seen = [], [], set()
+    for index, entry in enumerate(entries, 1):
+        try:
+            rule = _rule(entry)
+            identity = (rule.plugin.casefold(), rule.local, rule.script.casefold(),
+                        rule.prop.casefold())
+            if identity in seen:
+                raise ValueError("duplicate quest property")
+            seen.add(identity)
+            rules.append(rule)
+        except ValueError as exc:
+            warnings.append(f"plugin_defaults.json entry {index}: {exc}")
+    return rules, warnings
+
+
+def rules_for(vfs: Vfs) -> tuple[list[Rule], list[str]]:
+    """Use the captured mappings for both parsers on the worker thread."""
+    captured = getattr(vfs, "plugin_rules", None)
+    return captured if captured is not None else load_rules()
 
 
 def _read(rule: Rule, files: PluginFiles, result: ParseResult) -> None:
@@ -80,8 +122,15 @@ class PluginDefaultsParser:
     def parse(self, vfs: Vfs) -> ParseResult:
         """Read enabled declarations and patches in the captured profile."""
         result = ParseResult()
-        for rule in RULES:
-            _read(rule, vfs.plugin_files(rule.plugin), result)
+        rules, warnings = rules_for(vfs)
+        result.warnings.extend(warnings)
+        for rule in rules:
+            try:
+                files = vfs.plugin_files(rule.plugin)
+            except (ValueError, OSError) as exc:
+                result.warnings.append(f"{rule.plugin}: {read_error(exc)}")
+                continue
+            _read(rule, files, result)
         return result
 
 

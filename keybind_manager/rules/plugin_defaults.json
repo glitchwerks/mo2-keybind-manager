@@ -1,0 +1,10 @@
+[
+  {
+    "plugin": "OBody.esp",
+    "local": "000D6A",
+    "editor_id": "OBodyNGQuest",
+    "script": "OBodyNGScript",
+    "prop": "PresetKey",
+    "action": "Presets list key"
+  }
+]
