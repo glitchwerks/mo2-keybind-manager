@@ -11,11 +11,11 @@ Closes #
 ## Testing
 
 - [ ] Tests cover the new behavior
-- [ ] `python -m unittest discover -s tests -t . -v` passes
+- [ ] Ran the Python suite with offscreen Qt required and the Node viewer suite per `docs/CONTRIBUTING.md`. Report results and any skipped checks.
 - [ ] Checked in MO2 (dialog changes: screenshot below)
 
 ## Checklist
 
 - [ ] `CHANGELOG.md` `[Unreleased]` has an **Added** or **Changed** entry
-- [ ] Technical plan in `docs/design/` updated to match
+- [ ] Updated the architecture overview or relevant design notes in `docs/design/` to match
 - [ ] `README.md` updated if usage changed

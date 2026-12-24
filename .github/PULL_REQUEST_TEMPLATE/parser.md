@@ -9,9 +9,9 @@ Closes #
 ## Testing
 
 - [ ] Rule has a case in `tests/test_skse_rules.py`, or parser has a synthetic fixture under `tests/fixtures/`
-- [ ] New folder added to `snapshot.py` `FOLDERS`/`TREES`/`ROOT_FILES` if the parser reads one
+- [ ] Updated `keybind_manager/snapshot.py` and `tests/test_snapshot.py` if the source needs new MO2 lookups
 - [ ] Golden scan regenerated (`UPDATE_GOLDEN=1`) if scan output changed
-- [ ] `python -m unittest discover -s tests -t . -v` passes
+- [ ] Ran the Python suite with offscreen Qt required and the Node viewer suite per `docs/CONTRIBUTING.md`. Report results and any skipped checks.
 
 ## Checklist
 

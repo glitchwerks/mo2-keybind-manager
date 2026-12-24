@@ -37,16 +37,20 @@ The Task template defaults to `chore`. Switch to `docs` for documentation alone.
 
 ## Branches and commits
 
-Start a short-lived branch from an up-to-date `main`. Use `<type>/<short-name>`
+Start independent work on a short-lived branch from an up-to-date `main`. Use `<type>/<short-name>`
 with `fix`, `feat`, `docs` or `chore`, for example `fix/ini-bom`. Work in a
-separate Git worktree under `.worktrees/<branch-name>`.
+separate Git worktree under `.worktrees/<branch-name>`. For coordinated
+release work, follow the tracker’s base branch and PR targets. For example,
+[#53](https://github.com/glitchwerks/mo2-keybind-manager/issues/53) targets
+`feature-1.4.0` for its four feature PRs.
 
 Keep each commit focused. Use a short, imperative subject with a type prefix
 and the issue number, for example `test: exercise dialog shortcuts (#58)`.
 
 ## Coding conventions
 
-Read the relevant [design notes](design/README.md) before changing behavior.
+Start with the [architecture overview](design/README.md) and read the relevant
+design notes before changing behavior.
 Follow the surrounding code's naming and formatting.
 
 - Use only the standard library in the Python core. Use `snake_case` for functions
@@ -60,6 +64,10 @@ Follow the surrounding code's naming and formatting.
   Use explicit SKSE key rules. Cover each new rule in
   [test_skse_rules.py](../tests/test_skse_rules.py) and each new context
   entry in [test_scanner.py](../tests/test_scanner.py).
+- For [quest defaults](../README.md#adding-a-plugin-default), check the winning
+  record and how a save or explicit clear affects the same control. For
+  [behavior handlers](../README.md#adding-a-mod-behavior-handler), test
+  detection, missing data and the effect on existing rows.
 - In the [Magelight viewer](../Magelight/KeybindManager/viewer.js), use
   `camelCase` for functions and variables. Keep filtering and key matching
   testable in Node without a running game.
@@ -71,7 +79,8 @@ synthetic fixtures. Never commit real mod files, saves or Bethesda assets.
 
 Before pushing, run both suites from the repository root in Bash. Use Node.js
 20+ and an active Python environment with PyQt6 installed. If you use uv,
-install PyQt6 with `uv pip install PyQt6`.
+install PyQt6 with `uv pip install PyQt6`. In a linked worktree, activate the
+project environment first and run the commands from that worktree.
 
 ```bash
 REQUIRE_QT=1 QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -t . -v
