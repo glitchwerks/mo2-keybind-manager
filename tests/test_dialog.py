@@ -127,6 +127,75 @@ class TestDialog(unittest.TestCase):
             picker.save_button.click()
             self.assertEqual(json.loads(path.read_bytes())["hotkeys"]["KeybindManager/viewer"], 68)
 
+    def test_viewer_search_previews_uses_and_reservations_before_selection(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from keybind_manager.ui.viewer_key import ViewerKeyDialog
+
+        with TemporaryDirectory() as root:
+            path = Path(root) / "Magelight.json"
+            d = self.open(viewer_settings=(path, None))
+            d.viewer_button.click()
+            p = d.findChild(ViewerKeyDialog)
+            self.assertIn("In use", p.combo.itemText(p.combo.findData(0x22)))
+            self.assertIn("Reserved", p.combo.itemText(p.combo.findData(0xC9)))
+            p.search.setText("page")
+            self.assertEqual(p.combo.count(), 2)
+            p.search.setText("pageup")
+            self.assertEqual(p.combo.currentData(), 0xC9)
+            self.assertFalse(p.save_button.isEnabled())
+            p.search.setText("zzzz")
+            self.assertEqual(p.combo.count(), 0)
+            self.assertFalse(p.save_button.isEnabled())
+            p.search.setText("g")
+            self.assertEqual(p.combo.currentData(), 0x22)
+            self.assertIn("Toggle HUD", p.details.toPlainText())
+            p.search.setText("launcher")
+            self.assertEqual(p.combo.currentData(), 0)
+            p.reject()
+            self.assertFalse(path.exists())
+
+    def test_viewer_capture_rejects_combinations_and_never_saves_implicitly(self):
+        from PyQt6.QtCore import QEvent
+        from PyQt6.QtGui import QKeyEvent
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from keybind_manager.ui.viewer_key import ViewerKeyDialog
+
+        with TemporaryDirectory() as root:
+            path = Path(root) / "Magelight.json"
+            d = self.open(viewer_settings=(path, None))
+            d.viewer_button.click()
+            p = d.findChild(ViewerKeyDialog)
+            capture = p.findChild(QPushButton, "captureKey")
+            self.assertIsNotNone(capture)
+            capture.click()
+            QTest.keyClick(capture, Qt.Key.Key_G, Qt.KeyboardModifier.ControlModifier)
+            self.assertIn("one key", p.status.text())
+            self.assertEqual(p.combo.currentData(), 0x57)
+            self.assertFalse(p.save_button.isEnabled())
+            QTest.keyClick(capture, Qt.Key.Key_Escape)
+            self.assertTrue(p.isVisible())
+            self.assertEqual(p.combo.currentData(), 0x57)
+            for key, code in ((Qt.Key.Key_G, 34), (Qt.Key.Key_PageUp, 201),
+                              (Qt.Key.Key_Return, 28), (Qt.Key.Key_F10, 68)):
+                capture.click()
+                QTest.keyClick(capture, key)
+                self.assertEqual(p.combo.currentData(), code)
+                self.assertEqual(p.save_button.isEnabled(), code != 201)
+                self.assertFalse(path.exists())
+            with unittest.mock.patch("keybind_manager.ui.viewer_key.sys.platform", "win32"):
+                for key, scan_code, expected in ((Qt.Key.Key_PageUp, 0x149, 201),
+                                                 (Qt.Key.Key_Enter, 0x11C, 156),
+                                                 (Qt.Key.Key_F10, 0x44, 68)):
+                    capture.click()
+                    event = QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier,
+                                      scan_code, 0, 0)
+                    self.app.sendEvent(capture, event)
+                    self.assertEqual(p.combo.currentData(), expected)
+            p.save_button.click()
+            self.assertEqual(json.loads(path.read_bytes())["hotkeys"]["KeybindManager/viewer"], 68)
+
     def test_pills_match_the_mockup(self):
         d = self.open()
         texts = [p.text() for p in d.pills.values()]

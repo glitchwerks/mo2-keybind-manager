@@ -4,6 +4,10 @@ All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Changed
+
+- **Viewer key…** now supports search and single-key capture. The list
+  flags reserved keys and existing assignments before selection (#45).
 
 ### Added
 
