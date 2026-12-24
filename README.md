@@ -180,8 +180,7 @@ Run `python tools/package_viewer.py` to build the viewer mod, a copy of the
 plugin stamped with the viewer version, and a standalone browser preview in
 `dist/`. The preview uses sample data and works without Skyrim. See the
 [viewer guide](docs/design/in-game-keybind-viewer.md) for testing these builds.
-Run `node --test tests/viewer.test.cjs` (Node.js 20+) alongside the Python suite.
-CI runs the viewer tests once per test matrix using Node.js 22.
+The [testing guide](docs/CONTRIBUTING.md#testing) covers the automated viewer tests.
 
 ## Adding an SKSE plugin
 
@@ -217,16 +216,12 @@ resolves each patch's master index and checks the winning record in load order.
 
 ## Development
 
-The core is standard library only; the dialog uses PyQt6 (MO2 2.5+). Run the
-tests from the repo root:
+Start with the [contribution guide](docs/CONTRIBUTING.md) for issue templates,
+coding conventions, test commands, branches, commits, pull requests and releases.
 
-```bash
-python -m unittest discover -s tests -t . -v
-```
-
-`tests/test_dialog.py` runs the dialog offscreen when PyQt6 is installed
-(`pip install PyQt6`) and is skipped otherwise; CI installs it and sets
-`REQUIRE_QT=1` so a missing Qt fails instead of skipping.
+The core uses the Python standard library. The dialog uses PyQt6 (MO2 2.5+).
+Follow the [testing instructions](docs/CONTRIBUTING.md#testing) to run the
+Python and viewer suites with the same settings as CI.
 
 ### Testing dialog interactions
 
@@ -253,9 +248,6 @@ Rebuild the bundled vanilla table with `python tools/build_vanilla_table.py
 <controlmap.txt>...` (one vanilla file, or several mod copies for a consensus).
 
 Build the release zip with `python tools/package_plugin.py`.
-
-Contributing: issue types, labels, branching and the release process are in
-[docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
 ### Deploying to MO2
 
