@@ -35,7 +35,7 @@ These are decided by the user. The builder does not revisit them.
 
 ## Non-goals
 
-- No writes to mod files. v1 is read-only (`CLAUDE.md`), and these plugins have no such setting.
+- The [plugin leaves mod bindings unchanged](../../AGENTS.md#project-purpose). These plugins have no setting for context overrides.
 - No per-profile overrides.
 - No new custom context names. Choices are Global and the contexts already in the scan.
 - No import or export of overrides.
@@ -55,7 +55,7 @@ Granularity: per-mod only cannot express a mod with mixed contexts (Photo Mode, 
 
 ### Where the logic lives
 
-`scanner.py` is Qt-free and `ui/` only paints (see `CLAUDE.md`). The override step goes in `keybind_manager/scanner.py` beside `apply_contexts`, taking the overrides as plain data, `{"binds": {stable_key: context}, "mods": {mod: context}}`.
+The [scanner runs without Qt](../../AGENTS.md#project-structure). The override step goes in `keybind_manager/scanner.py` beside `apply_contexts`, taking the overrides as plain data, `{"binds": {stable_key: context}, "mods": {mod: context}}`.
 
 `scan(vfs, ...)` today parses, applies rules, numbers the binds and runs `conflicts.find`. Split it so the second half is callable on its own. Roughly: `scan` parses and applies the framework and context rules, then calls a function that applies overrides, numbers the binds and runs the engine. `ScanWorker` passes the current overrides into `scan`. The dialog keeps the rule-resolved binds from the last scan so it can call the second half again when an override changes. Names and signatures are the builder's.
 
@@ -180,4 +180,4 @@ Run the full suite from the repo root with `python -m unittest discover -s tests
 - `keybind_manager/view.py`: `GROUPINGS`, the Keys popup helpers (the pattern for pure window logic).
 - `keybind_manager/plugin_tools.py`: the persistent store wrapper over `organizer.persistent` / `setPersistent`.
 - `keybind_manager/rules/skse_keybinds.json`: the Skyrim Upscaler rule.
-- `CLAUDE.md` for the invariants and the test command.
+- [Binding invariants](../../AGENTS.md#invariants) and [test commands](../CONTRIBUTING.md#testing).

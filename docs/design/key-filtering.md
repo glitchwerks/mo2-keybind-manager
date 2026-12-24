@@ -123,7 +123,7 @@ Tree behavior:
 
 ### Where the logic lives
 
-`view.py` is Qt-free and `ui/` only wires and paints (see `CLAUDE.md`). The query parser and evaluator are in `keybind_manager/query.py`, which is Qt-free. The parser takes the text and returns a `Query` carrying either an expression or a `ParseError` with a message and a position. `Filter.accepts` evaluates the parsed query against a bind.
+The [dialog](../../AGENTS.md#dialog) keeps filtering in `view.py` and query parsing and evaluation in `keybind_manager/query.py`. Both modules run without Qt. The parser takes the text and returns a `Query` carrying either an expression or a `ParseError` with a message and a position. `Filter.accepts` evaluates the parsed query against a bind.
 
 `Filter` is a frozen dataclass. In this revision it loses `excluded` and gains `keys: frozenset[str]` of bare key labels and `key_groups: frozenset[str]` of group names, alongside the existing `modifiers`. `view.KEY_GROUPS` is the ordered tuple of group names (the table order above), and `view.key_group(bind) -> str` returns a bind's group from its chord code. `accepts` passes a bind when:
 
@@ -169,7 +169,7 @@ Code:
 - `keybind_manager/ui/dialog.py`: the imports of both classes; `self._excluded`; the `FilterHeader(...)` construction and its `filter_clicked` connection in the tree setup (a plain `QHeaderView` keeps sorting through `sectionClicked`, so keep that wiring); `open_column_filter`, `column_filter_menu`, `set_column_filter` and `clear_column_filters`, plus the `clear_column_filters()` call in `jump_to`; the `not self._excluded` clause in `_refresh`'s empty-table branch; and `_build_modifiers_button`, `modifiers`, `set_modifiers` and `_modifiers_changed`, which the Keys popup replaces.
 - `keybind_manager/view.py`: `Filter.excluded` and its loop in `accepts`.
 - `keybind_manager/ui/paint.py`: the `funnel` and `funnel_on` icons, once nothing else draws them.
-- `CLAUDE.md` mentions `FilterHeader` and `ColumnFilterMenu` and "header-column exclusions" in its project structure. It is a harness file, so the router updates it in the implementing PR.
+- The [dialog notes](../../AGENTS.md#dialog) describe the Keys popup that replaced the header filters.
 
 Tests:
 
@@ -236,4 +236,4 @@ Run the full suite from the repo root with `python -m unittest discover -s tests
 - `keybind_manager/ui/widgets.py`: `FilterHeader`, `ColumnFilterMenu` (both to be removed).
 - `keybind_manager/ui/dialog.py`: `filter_box`, `_filter_timer`, `current_filter`, `column_filter_menu`, `set_column_filter`, `_build_modifiers_button`, `_restore`, `_save`, `jump_to`, the controls row (built in `_build_header`).
 - `keybind_manager/ui/paint.py`: the `funnel` icons.
-- `CLAUDE.md` for the Qt-free boundary and the test command.
+- [Qt import boundaries](../../AGENTS.md#project-structure) and [test commands](../CONTRIBUTING.md#testing).
