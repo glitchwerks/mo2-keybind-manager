@@ -7,9 +7,11 @@ request, check your changes against its [PR checklist](docs/CONTRIBUTING.md#pull
 ## Project purpose
 
 Keybind Manager is a Mod Organizer 2 (MO2) tool for Skyrim SE/AE. It lists
-keybinds in the active profile, flags conflicts and opens the file each bind
-came from. It leaves mod bindings unchanged. The optional in-game viewer can
-save its own shortcut to Magelight settings.
+supported bindings in the active profile, flags conflicts and opens text
+sources. It leaves mod bindings and saves unchanged. The MO2 plugin can
+export a key list and save the viewer shortcut to Magelight settings.
+See the [architecture overview](docs/design/README.md)
+for the dialog scan, launch export and source priority.
 
 Choose the simplest solution that fully solves the current problem. Keep
 complexity that the behavior requires, avoid building for hypothetical needs
@@ -28,29 +30,37 @@ view logic run without Qt.
   and `DirVfs` reads a folder tree for tests. For ENB and ReShade, `root_files`
   checks Root Builder `Root/` folders before the game folder.
 - In `snapshot.py`, `capture(vfs)` collects lookups from `FOLDERS`, `TREES`
-  and `ROOT_FILES` on the UI thread. The worker reads a `SnapshotVfs`. Follow
+  and `ROOT_FILES` on the UI thread, along with plugin and patch candidates.
+  The worker reads a `SnapshotVfs`. Follow
   the [coding conventions](docs/CONTRIBUTING.md#coding-conventions) when adding a source.
-- `model.py` defines frozen data classes. `keycodes.py` translates key codes.
+- `model.py` defines frozen bindings and source records. `keycodes.py` translates key codes.
   The INI and JSON readers in `textlines.py` preserve line and column numbers.
-- Each source in `parsers/` exposes a `PARSER` with `name` and
-  `parse(vfs) -> ParseResult`. Registration lives in `parsers/__init__.py`.
+- Each parser registered in `parsers/__init__.py` exposes a `PARSER` with
+  `name` and `parse(vfs) -> ParseResult`.
   `rules/skse_keybinds.json` holds a hand-written rule for each SKSE plugin.
-- `scanner.py` runs the parsers, applies `rules/frameworks.json` and
-  `rules/contexts.json`, numbers binds and runs the engine in `conflicts.py`.
-  `summary()` provides the counts in the dialog and `to_json()` produces the
-  golden scan.
+- `scanner.py` adds `SaveKeysParser` for a selected save. After parsing,
+  `handlers/` applies mod behavior such as Extended Hotkey System. The scanner
+  applies `rules/frameworks.json` and `rules/contexts.json`, merges saved values
+  with defaults and calls `reapply` to apply context overrides, number rows
+  and rebuild findings in `conflicts.py`.
+  `summary()` supplies the counts and `to_json()` produces the golden scan.
+- `viewer.py` exports a separate launch scan without a save. The shortcut
+  picker in `ui/viewer_key.py` checks the full dialog scan, including hidden
+  contexts, through `viewer_key.py`.
 
 ### Dialog
 
 - `view.py` handles row marks, filtering, grouping, sorting and detail text.
   `visible()` accounts for hidden contexts. The Keys popup uses `Filter.keys`,
   `key_groups` and `modifiers`. `KEY_GROUPS` and `key_group` group codes by range.
-  `key_counts`, `group_counts`, `modifier_counts` and `keys_button_text`
+  `grouped_key_counts`, `modifier_counts` and `keys_button_text`
   supply the popup counts and button label.
 - `query.py` handles text filters with `key:`, `modifier:`, `mod:`, `action:`,
   `OR`, `NOT` and parentheses.
 - `ui/dialog.py` owns the layout and `ScanWorker`. `ui/bind_model.py` rebuilds
   the model from `view.group` and uses one delegate to paint every cell.
+  `ui/sidebar.py` handles context selection and hiding. `ui/mod_contexts.py`
+  edits inherited and individual overrides.
   `ui/widgets.py` contains `KeysPopup`. `ui/paint.py` draws icons and key caps.
   `ui/theme.py` defines the palette, fonts and dialog-scoped QSS.
 
@@ -65,11 +75,13 @@ view logic run without Qt.
 ## Invariants
 
 - Normalize keys to Papyrus codes (keyboard 1–237, mouse 256–265, gamepad 266–281).
-- A user value replaces its default. Keep one bind per control with the default
-  preserved as a layer.
-- For MCM and SKSE, `Keybind.mod` identifies the mod that first shipped the
-  declaring file. For `controlmap.txt`, the winning provider owns the whole
+- A user keymap value, saved quest key or explicit clear supersedes its
+  matching default. Keep the default source as a layer on that row.
+- For MCM and SKSE config rules, `Keybind.mod` identifies the mod that first
+  shipped the declaring file. For `controlmap.txt`, the winning provider owns the whole
   map ([#22](https://github.com/glitchwerks/mo2-keybind-manager/issues/22)).
   The bundled fallback belongs to Vanilla.
-- Exclude **Unbound** and **No key yet** binds from the conflict engine.
-- Identify SKSE keys only through explicit rules. Never infer them from setting names.
+- Use `Keybind.counts` for chord comparisons. Unbound, unregistered,
+  replaced, unconfirmed and plugin-default rows stay out. The engine
+  reports unpaired modifiers separately.
+- Identify SKSE config keys only through explicit rules. Never infer them from setting names.

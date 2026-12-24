@@ -15,7 +15,7 @@ Fixes #
 ## Testing
 
 - [ ] Regression test added that fails without this fix
-- [ ] `python -m unittest discover -s tests -t . -v` passes
+- [ ] Ran the Python suite with offscreen Qt required and the Node viewer suite per `docs/CONTRIBUTING.md`. Report results and any skipped checks.
 - [ ] Golden scan regenerated (`UPDATE_GOLDEN=1`) if scan output changed
 - [ ] Checked in MO2 with the reporter's setup, if reproducible
 
