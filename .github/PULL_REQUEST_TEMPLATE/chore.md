@@ -10,7 +10,7 @@ Closes #
 
 ## Testing
 
-- [ ] `python -m unittest discover -s tests -t . -v` passes
+- [ ] Ran the Python suite with offscreen Qt required and the Node viewer suite per `docs/CONTRIBUTING.md`. Report results and any skipped checks.
 - [ ] Refactor only: no behavior change, golden scan unchanged
 
 ## Checklist

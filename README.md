@@ -2,15 +2,34 @@
 
 ## What it is
 
-A Mod Organizer 2 tool plugin for Skyrim SE/AE that lists every keybind in the
-active profile, flags conflicts, and opens the file each bind came from.
-Tools > Keybind Manager opens the main dialog: every bind grouped by key with
-conflicts first, a filter box (`key:d`, `modifier:shift`, `action:"open map"`, with `OR`, `NOT` and
-parentheses), a Keys popup (key groups, bare keys and modifiers), device and group-by switches, a Conflicts only
-box, and a details pane with the file each bind came from.
+Keybind Manager scans supported keybindings in the active Skyrim SE/AE
+profile. Open **Tools → Keybind Manager** in Mod Organizer 2 (MO2) to see
+which mods share a key and where each binding came from. By default, the
+table groups bindings by key and lists conflicts first. MO2 remembers your
+grouping and device choices.
 
-**Version 1.3.0** — Keybind Manager reads your mods without editing their bindings.
-The optional viewer can save its own shortcut to Magelight settings.
+Keybind Manager leaves mod bindings and saves unchanged. MO2 stores your
+display preferences and context overrides. With the optional viewer enabled,
+the plugin also writes a launch export to Overwrite. Saving a viewer shortcut
+updates Magelight settings.
+
+The [1.4.0 development build](https://github.com/glitchwerks/mo2-keybind-manager/issues/53)
+adds optional checks for assumed defaults, sidebar expansion controls and
+viewer shortcut search and capture. The installation steps below cover the
+1.3.0 release.
+
+## Finding a conflict
+
+1. Press **Ctrl+F** and enter `key:d` for D with any modifiers, or
+   `key:d modifier:none` for D alone. Try `action:"open map"` or use
+   [the Keys popup](docs/design/key-filtering.md#keys-popup) to browse.
+2. Pick a mod in the [sidebar](docs/design/context-sidebar.md). Global rows
+   can still appear because they can conflict with that mod. The eye or
+   **H** hides a context and recalculates conflicts. Filtering alone keeps
+   the summary counts intact.
+3. Select a row to compare its winning source and any overridden copies.
+   For supported character-specific controls, [choose a save](#checking-a-saved-key)
+   before interpreting the results.
 
 ## Why it exists
 
@@ -41,7 +60,7 @@ Without this plugin, finding keybind conflicts means one of:
 - **Opening each mod's MCM in game** and reading its hotkey page. This misses
   mods that keep keys in files rather than an MCM, and it shows one mod at a
   time, so you compare by memory.
-- **Reading config files by hand or with grep.** This finds every file, but
+- **Reading config files by hand or with grep.** For file-based keys,
   you have to know which files hold keys, translate key codes yourself, and
   work out which copy wins in a modded load order.
 - **Finding conflicts by trial in game**, when a key does two things or nothing.
@@ -49,7 +68,7 @@ Without this plugin, finding keybind conflicts means one of:
 
 Keybind Manager does the file reading and code translation for you, honors
 MO2's virtual file system (winning copy, Overwrite, Root Builder `Root/`
-folders), and reports conflicts with the source file and line. Select a Skyrim
+folders), and reports conflicts with source details where available. Select a Skyrim
 save to check supported MCM controls and Extended Hotkey System assignments.
 
 ## Browsing contexts
@@ -62,7 +81,8 @@ you left it until you close the dialog.
 
 ## Opening files
 
-Open source file starts VS Code at the bind's line. To use another editor, set
+**Open source file** opens a text source in VS Code at the recorded line
+when available. To use another editor, set
 Settings > Plugins > Keybind Manager > `editor_command` to its command line, with
 `{path}` and `{line}` where the file and line go:
 
@@ -71,29 +91,38 @@ Settings > Plugins > Keybind Manager > `editor_command` to its command line, wit
 | Notepad++ | `"C:\Program Files\Notepad++\notepad++.exe" -n{line} "{path}"` |
 | Sublime Text | `"C:\Program Files\Sublime Text\subl.exe" "{path}:{line}"` |
 
-With no editor found, the file opens in Windows' default app and the dialog says
-which setting and line to look for. The real file is opened, never through MO2's
-virtual file system, so an edit lands in that mod's own file.
+If the editor cannot start, the plugin asks Windows to open the file in its
+default app and shows the setting and line when available. Check the path
+before editing. It points to the physical file, which may belong to a patch,
+Overwrite or the plugin itself.
 
 ## What it reads
 
 | Source | Files | Notes |
 |---|---|---|
-| MCM Helper hotkeys | `MCM/Config/<Mod>/keybinds.json` + `MCM/Settings/keybinds.json` | user keys from Overwrite |
+| MCM Helper hotkeys | `MCM/Config/<Mod>/keybinds.json` + `MCM/Settings/keybinds.json` | the winning user file may come from Overwrite or a mod |
 | MCM Helper keymaps | `MCM/Config/<Mod>/config.json` + `settings.ini` + `MCM/Settings/<Mod>.ini` | user value replaces default; modifiers paired |
-| Vanilla controls | winning `Interface/Controls/PC/controlmap.txt`, else the bundled vanilla table, with `ControlMap_Custom.txt` applied over it | contexts from block order and headers; `!0,Event` references resolved |
-| SKSE plugins | `SKSE/Plugins/*.ini`, `.json`, `.toml` named in `rules/skse_keybinds.json` (19 plugins) | modifiers as a second setting, a value table, on/off flags or combo values like `0x2A+0x2F` |
+| Vanilla controls | winning `Interface/Controls/PC/controlmap.txt`, else the bundled vanilla table, with supported text remaps applied | contexts from block order and headers; `!0,Event` references resolved |
+| SKSE plugins | INI and JSON files named in the [19 plugin rules](keybind_manager/rules/skse_keybinds.json) | modifiers as a second setting, a value table, on/off flags or combo values like `0x2A+0x2F` |
 | ENB | `enblocal.ini` `[INPUT]` in the game folder or a Root Builder `Root/` folder | VK codes; `KeyCombination` held with the keys ENB documents as combinations; Global |
 | ReShade | `ReShade.ini` `[INPUT]`, same folders | `vk,ctrl,shift,alt`; Global |
 | Plugin default | Enabled ESP, ESM and ESL quest records | OBody NG's Presets list key, including changes from patches |
 | Save game | Selected Skyrim SE/AE `.ess` | OBody NG's Presets list key for the selected character |
 | Extended Hotkey System (EHS) | Matching `.skse` co-save beside the selected `.ess` | Saved keyboard and mouse Favorites for normal and vampire forms |
-| Can't read | Other plain SkyUI MCMs and `GlobalValue` keymaps | check these keys in game |
+| Can't read | Other plain SkyUI MCMs and `GlobalValue` or `PropertyValue` keymaps | check these keys in game |
 
 **Vanilla controls** appear under the provider of the winning `controlmap.txt`.
 Each copy replaces the whole map. A value of `0xff` leaves that device unbound,
 even if another copy assigns a key. If no loose file wins, the controls appear
-under **Vanilla**.
+under **Vanilla**. The [bundled fallback](keybind_manager/assets/README.md#vanilla-controls)
+is a consensus of ten mod-supplied maps. Verify uncertain assignments in game.
+
+**In-game remaps** have limited support. The plugin looks for
+`ControlMap_Custom.txt` in the game's Documents directory, then in the game
+folder. It overlays readable control-map text by context, event and device.
+A binary file containing null bytes or a file with no readable entries
+produces a warning and leaves the base map in place. Check remaps in game
+if the displayed key differs.
 
 ### Checking a saved key
 
@@ -129,6 +158,7 @@ is separate from confirmed totals. Save warnings remain visible.
 The setting starts off and is remembered when you close the dialog. A saved
 key always takes precedence, even when it matches the default. **Unbound**
 suppresses the default entirely.
+The mod can still appear under **Known limits** when the saved key is unknown.
 
 Select the row to see the declaring plugin, quest, script property and winning
 file. You can show a binary plugin or save in its folder or copy its path.
@@ -144,8 +174,9 @@ the same keys still count.
 
 Select a save to check its matching SKSE co-save. For example, picking
 `Hero.ess` reads `Hero.skse` in the same folder. With a readable EHS record,
-the original slots show **Replaced**. Only saved EHS assignments enter conflict
-checks and **Viewer key…**. Assigning **1** leaves **Num 1** independent.
+the original slots show **Replaced**. For these slots, conflict checks and
+**Viewer key…** use only saved EHS assignments. Assigning **1** leaves
+**Num 1** independent.
 The details show the save, profile and saved item slot or spell/shout FormID.
 The scanner cannot verify that the target still exists in game.
 
@@ -156,26 +187,32 @@ unknown. A missing or invalid co-save also produces a warning. Support covers
 in SKSE format 1 files up to 128 MiB. DLL presence indicates profile setup.
 Check the SKSE log to confirm the plugin loaded.
 
-Known gap: in-game remaps (`ControlMap_Custom.txt`) are not read. The one real
-copy checked (shipped by Complete Controller Setup) is binary, not text. The
-plugin looks in `Documents\My Games\Skyrim Special Edition`, then the game
-folder, and warns and keeps the base map when the file is not text.
-
 ## Conflict levels
+
+Global bindings are checked against every visible context. Left and right
+modifiers count separately. **Conflicts only** includes warnings and excludes
+rows marked solely as Same mod.
 
 | Level | Rule |
 |---|---|
 | Conflict | same key, same modifiers, same context, different mods |
-| Same mod | as above, but every bind is from one mod (usually intended) |
+| Same mod | one owner for every bind in a conflict, overlap or modifier warning |
 | Overlap | same key and context, bare vs with modifiers (G vs LShift + G) |
 | Modifier warning | a bare key that another bind uses as its modifier |
+| Assumed | possible conflict or overlap involving a plugin default when **Assumed/Default Conflicts** is on |
 | Unpaired | a modifier setting with no key to pair with |
 
 ## Setting a context yourself
 
-If the plugin guesses a bind's context wrong, pick the right one in the detail pane. The **Contexts…** button (or Ctrl+M) opens the Mod contexts window, where you can set a whole mod, including keys a later version adds, or a single key. Group by Context and Overridden only help you review what you changed. Choose Use detected (or Detected, or Mod setting for a single key) to clear an override.
+Use the detail pane for a single binding. Open **Contexts…** (**Ctrl+M**)
+for a mod-wide default that includes new bindings. Individual choices take
+precedence. **Use detected** in the pane removes the individual choice, so
+a mod-wide setting can still apply. Choose **Detected** on the mod row to
+remove that setting too.
 
-A bind you changed shows "(set by you)" and counts in conflicts. The context comes from the bind's own override first, then the mod's, then the plugin's rules, and is otherwise assumed to be Gameplay. Overrides are stored per MO2 instance and shared across profiles. Your mod files are never changed.
+[Context overrides](docs/design/context-overrides.md) take effect immediately
+and are shared across profiles in the same MO2 instance. They change where
+an eligible key is checked. A context change alone cannot confirm a plugin default.
 
 ## Optional in-game viewer
 
@@ -194,15 +231,17 @@ accept one key. A modifier combination leaves the previous choice intact.
 actions and contexts before choosing **Save anyway**. **Reserved** keys
 cannot be saved. Choose **Launcher only** to disable the shortcut.
 Saving updates Magelight settings for every profile
-using the same file. Launching SKSE or Nolvus Launcher through MO2 adds a scan
-and refreshes the key list in Overwrite after applying overrides and hidden contexts.
+using the same file. Launching `skse64_loader.exe`
+or `NolvusLauncher.exe` through MO2 refreshes
+`Overwrite/SKSE/Plugins/KeybindManager/viewer.json` with context overrides
+applied and hidden contexts omitted. **Refresh** in game rereads that file.
+Relaunch through MO2 to scan again.
 
 Run `python tools/package_viewer.py` to build the viewer mod, a copy of the
 plugin stamped with the viewer version, and a standalone browser preview in
 `dist/`. The preview uses sample data and works without Skyrim. See the
 [viewer guide](docs/design/in-game-keybind-viewer.md) for testing these builds.
-Run `node --test tests/viewer.test.cjs` (Node.js 20+) alongside the Python suite.
-CI runs the viewer tests once per test matrix using Node.js 22.
+The [testing guide](docs/CONTRIBUTING.md#testing) covers the automated viewer tests.
 
 ## Adding an SKSE plugin
 
@@ -244,28 +283,41 @@ warnings and leave other mappings available.
 
 ## Development
 
-The core is standard library only; the dialog uses PyQt6 (MO2 2.5+). Run the
-tests from the repo root:
+See the [architecture overview](docs/design/README.md) for the scan pipeline,
+source ownership, dialog and viewer. Start with the
+[contribution guide](docs/CONTRIBUTING.md) for issue templates,
+coding conventions, test commands, branches, commits, pull requests and releases.
 
-```bash
-python -m unittest discover -s tests -t . -v
-```
+The core uses the Python standard library. The dialog uses PyQt6 (MO2 2.5+).
+Follow the [testing instructions](docs/CONTRIBUTING.md#testing) to run the
+Python and viewer suites with the same settings as CI.
 
-`tests/test_dialog.py` runs the dialog offscreen when PyQt6 is installed
-(`pip install PyQt6`) and is skipped otherwise; CI installs it and sets
-`REQUIRE_QT=1` so a missing Qt fails instead of skipping.
+### Testing dialog interactions
+
+Run `REQUIRE_QT=1 QT_QPA_PLATFORM=offscreen python -m unittest tests.test_dialog -v`
+in Bash to exercise the dialog against synthetic profiles without launching MO2.
+The same tests run under normal test discovery.
+
+For shortcuts, start with focus on another control and check where focus lands.
+Use PyQt6 `QTest` to type and click visible widgets. Check the resulting rows,
+selection or detail text. Calling a handler directly can hide a disconnected
+signal. For example, the Ctrl+F test waits for typing to update the table
+through the filter timer. Use a bounded wait that processes Qt events for
+asynchronous changes. Derive click positions from widget geometry and the
+active Qt style. Mock external effects such as clipboard writes and file
+manager launches at the OS boundary.
+
+### Fixtures and packaging
 
 The golden scan (`tests/test_golden.py`) reproduces the mockup's 19 binds and
 summary counts; after an intended change, regenerate `golden_scan.json` with
 `UPDATE_GOLDEN=1 python -m unittest tests.test_golden` and review the diff.
 
-Rebuild the bundled vanilla table with `python tools/build_vanilla_table.py
-<controlmap.txt>...` (one vanilla file, or several mod copies for a consensus).
+See [plugin assets](keybind_manager/assets/README.md) for the vanilla table.
+Run `python tools/build_vanilla_table.py "path/to/controlmap.txt"` to rebuild
+it from a local file. Additional input paths enable consensus mode.
 
 Build the release zip with `python tools/package_plugin.py`.
-
-Contributing: issue types, labels, branching and the release process are in
-[docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
 ### Deploying to MO2
 
@@ -273,11 +325,13 @@ To test a working copy in MO2 without building a zip, copy `.env.example` to `.e
 and set `MO2_DIR` to the MO2 install folder (the one that contains `plugins/`), then run:
 
 ```bash
-python tools/deploy.py            # replace plugins/keybind_manager
 python tools/deploy.py --dry-run  # preview only
+python tools/deploy.py            # replace plugins/keybind_manager
 ```
 
-Restart MO2 afterwards. Only `plugins/keybind_manager/` is touched; `.env` is gitignored.
+Deployment replaces the entire `plugins/keybind_manager/` folder in each
+target. Back up any local changes first. A failed copy can leave a partial
+install. Fix the reported problem and rerun deployment before restarting MO2.
 
 To deploy to several MO2 installs at once, separate the folders with `;`
 (for example `MO2_DIR=C:/Modding/MO2;D:/Test/MO2`). Every folder is checked first and
@@ -292,17 +346,19 @@ only the version.
 
 ### Checking in MO2
 
-Unzip the release into MO2's `plugins/` folder, restart MO2, then:
+Use the installed release or the deployed working copy. Restart MO2 and
+confirm the version and any build stamp before testing.
 
-1. Tools > Keybind Manager opens the dialog and the scan finishes within a second or two.
+1. Tools > Keybind Manager opens the dialog and the scan completes. Review any warnings.
 2. Select a Skyrim save and check OBody NG's Presets list key against the MCM
    for that save. Clear the selection to check the plugin default again.
 3. For patched MCM and SKSE settings, the original mod stays listed and the
    path points to the winning copy. For `controlmap.txt`, the sidebar, Mod
    column and details show the winning provider. Earlier files appear under
    Overridden copies.
-4. Open source file opens VS Code at the bind's line; Show in folder and Copy path act
-   on the real file, not a VFS path.
+4. For a text source, check that **Open source file** opens the configured
+   editor at the recorded line. For a save, check that editing is disabled.
+   **Show in folder** and **Copy path** should use the physical path.
 5. Closing and reopening keeps the window size and Group by choice.
 6. MO2's own windows keep their theme after the dialog closes.
 7. With EHS enabled, compare a save with no assignments against a separate
