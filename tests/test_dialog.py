@@ -13,7 +13,8 @@ try:
     from PyQt6.QtGui import QKeySequence, QShortcut
     from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QLabel, QLayout,
-                                 QMessageBox, QPlainTextEdit, QPushButton, QSplitter, QTabBar)
+                                 QMessageBox, QPlainTextEdit, QPushButton, QSplitter, QStyle,
+                                 QStyleOptionViewItem, QTabBar)
 
     from keybind_manager.ui.bind_model import ID_ROLE, KIND_ROLE
     from keybind_manager.ui.dialog import KeybindDialog, show_once
@@ -42,6 +43,22 @@ class MemoryStore:
 
     def set(self, key, value):
         self.data[key] = value
+
+
+def click(widget):
+    """Send a left click to a visible control, including its mouse event handlers."""
+    if not widget.isVisible() or not widget.isEnabled():
+        raise AssertionError(f"Cannot click hidden or disabled control: {widget!r}")
+    QTest.mouseClick(widget, Qt.MouseButton.LeftButton)
+
+
+def wait_for(condition, description):
+    """Keep Qt processing input and timers until the expected UI change."""
+    deadline = time.monotonic() + 3
+    while not condition():
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"Timed out waiting for {description}")
+        QTest.qWait(10)
 
 
 @unittest.skipIf(QApplication is None, "PyQt6 not available")
@@ -627,7 +644,7 @@ class TestDialog(unittest.TestCase):
         made[-1].reject()
 
     def test_modifier_warning_tooltip_and_jump(self):
-        d = self.open()
+        d = self.wide(self.open())
         sprint = next(b for b in d.result.binds if b.action == "Sprint")
         row = d._find_row(sprint.id)
         tip = row.siblingAtColumn(1).data(Qt.ItemDataRole.ToolTipRole)
@@ -635,12 +652,14 @@ class TestDialog(unittest.TestCase):
         d.tree.setCurrentIndex(row)
         rows = d.detail.findChildren(JumpRow)
         self.assertEqual(len(rows), 2)
-        d.filter_box.setText("sprint")                 # the combo is filtered out...
-        d._refresh()
-        rows = d.detail.findChildren(JumpRow)
-        rows[0].clicked.emit()                                # ...so the jump clears the filter
+        QTest.keyClicks(d.filter_box, "sprint")
+        wait_for(lambda: len(self.binds(d)) == 1, "only Sprint to remain")
+        self.assertEqual(d.detail.action.text(), "Sprint")
+        link = next(row for row in d.detail.findChildren(JumpRow) if "Open UI" in row.text())
+        click(link)  # The target is filtered out, so jumping should clear the filter.
         self.assertEqual(d.filter_box.text(), "")
-        self.assertIn(d._current().action, ("Toggle on-screen display", "Open UI"))
+        self.assertEqual(d._current().action, "Open UI")
+        self.assertEqual(d.detail.action.text(), "Open UI")
 
     def test_selection_fills_the_detail_pane(self):
         d = self.open()
@@ -649,8 +668,38 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(d.detail.action.text(), "Open UI")
         self.assertEqual(d.detail.path.text(), target.source.real_path)
         self.assertTrue(d.detail.open_btn.isEnabled())
-        d._copy_path()
-        self.assertEqual(QApplication.clipboard().text(), target.source.real_path)
+
+    def selected_source(self):
+        d = self.wide(self.open())
+        target = next(b for b in d.result.binds if b.action == "Open UI")
+        d.tree.setCurrentIndex(d._find_row(target.id))
+        return d, target.source.real_path
+
+    def test_copy_path_button_copies_the_selected_source(self):
+        d, path = self.selected_source()
+        with unittest.mock.patch("keybind_manager.ui.dialog.QGuiApplication.clipboard") as clipboard:
+            click(d.detail.copy_btn)
+            clipboard.return_value.setText.assert_called_once_with(path)
+        self.assertTrue(d.detail.notice.isVisible())
+        self.assertEqual(d.detail.notice.text(), "Path copied.")
+
+    def test_show_in_folder_button_reveals_the_selected_source(self):
+        d, source = self.selected_source()
+        path = os.path.normpath(source)
+        # Exercise Explorer on the Linux CI runners too.
+        with (unittest.mock.patch("keybind_manager.ui.dialog.sys") as system,
+              unittest.mock.patch("keybind_manager.ui.dialog.subprocess.Popen") as launch,
+              unittest.mock.patch("keybind_manager.ui.dialog.QDesktopServices.openUrl") as open_url):
+            system.platform = "win32"
+            click(d.detail.folder_btn)
+            launch.assert_called_once_with(["explorer", "/select,", path])
+            open_url.assert_not_called()
+            system.platform = "linux"
+            click(d.detail.folder_btn)
+            launch.assert_called_once()
+            open_url.assert_called_once()
+            folder = open_url.call_args.args[0].toLocalFile()
+            self.assertEqual(os.path.normpath(folder), os.path.dirname(path))
 
     def test_one_gesture_opens_once(self):
         d = self.open()
@@ -1033,6 +1082,62 @@ class TestKeyFilterDialog(unittest.TestCase):
         dialog.filter_box.setText(text)
         dialog._refresh()
         return self.binds(dialog)
+
+    def test_ctrl_f_and_typing_update_results_through_the_filter_timer(self):
+        d = self.open()
+        d.show()
+        d.activateWindow()
+        d.tree.setFocus()
+        wait_for(d.tree.hasFocus, "initial focus on the results")
+        QTest.keyClick(d.tree, Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
+        wait_for(d.filter_box.hasFocus, "Ctrl+F to focus the filter")
+        QTest.keyClicks(d.filter_box, "key:g")
+        matches = ["Target lock", "Toggle HUD", "Toggle UI"]
+        wait_for(lambda: sorted(self.binds(d)) == matches, "the three G bindings")
+
+        QTest.keyClicks(d.filter_box, " OR")
+        wait_for(lambda: d.filter_box.property("queryError"), "incomplete query error")
+        self.assertTrue(d.filter_box.toolTip())
+        self.assertEqual(sorted(self.binds(d)), matches)
+        QTest.keyClicks(d.filter_box, " action:sprint")
+        wait_for(lambda: not d.filter_box.property("queryError"), "query correction")
+        self.assertEqual(d.filter_box.toolTip(), "")
+        self.assertCountEqual(self.binds(d), matches + ["Sprint"])
+
+        QTest.keyClick(d.filter_box, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+        QTest.keyClick(d.filter_box, Qt.Key.Key_Backspace)
+        self.assertEqual(d.filter_box.text(), "")
+        wait_for(lambda: len(self.binds(d)) == 19, "all bindings after clearing")
+
+    def test_mouse_selects_key_and_modifier_then_clears_both(self):
+        d = self.open()
+        d.show()
+        popup = d.keys_popup
+        self.addCleanup(popup.hide)
+        click(d.keys_button)
+        wait_for(popup.isVisible, "Keys popup")
+        QTest.keyClicks(popup.key_search, "g")
+        tree = popup.key_tree
+        item = self.keys_item(d, "key_tree", "G")
+        tree.scrollToItem(item)
+        # Ask the active style for the checkbox hit area, independent of DPI.
+        option = QStyleOptionViewItem()
+        option.initFrom(tree)
+        option.rect = tree.visualItemRect(item)
+        option.features |= QStyleOptionViewItem.ViewItemFeature.HasCheckIndicator
+        indicator = tree.style().subElementRect(
+            QStyle.SubElement.SE_ItemViewItemCheckIndicator, option, tree)
+        self.assertTrue(indicator.isValid())
+        self.assertTrue(tree.viewport().rect().contains(indicator.center()))
+        QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, pos=indicator.center())
+        self.assertTrue(self.is_checked(d, "key_tree", "G"))
+        self.assertCountEqual(self.binds(d), ["Target lock", "Toggle HUD", "Toggle UI"])
+        click(popup.modifier_buttons["Shift"])
+        self.assertEqual(self.binds(d), ["Toggle UI"])
+        click(popup.clear_button)
+        self.assertFalse(self.is_checked(d, "key_tree", "G"))
+        self.assertFalse(popup.modifier_buttons["Shift"].isChecked())
+        self.assertEqual(len(self.binds(d)), 19)
 
     def with_shift_ctrl_bind(self, dialog):
         """Rescan result where the Shift+G bind also needs Ctrl."""
