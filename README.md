@@ -217,6 +217,9 @@ resolves each patch's master index and checks the winning record in load order.
 
 ## Development
 
+Start with the [contribution guide](docs/CONTRIBUTING.md) for issue templates,
+coding conventions, test commands, branches, commits, pull requests and releases.
+
 The core is standard library only; the dialog uses PyQt6 (MO2 2.5+). Run the
 tests from the repo root:
 
@@ -253,9 +256,6 @@ Rebuild the bundled vanilla table with `python tools/build_vanilla_table.py
 <controlmap.txt>...` (one vanilla file, or several mod copies for a consensus).
 
 Build the release zip with `python tools/package_plugin.py`.
-
-Contributing: issue types, labels, branching and the release process are in
-[docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
 ### Deploying to MO2
 

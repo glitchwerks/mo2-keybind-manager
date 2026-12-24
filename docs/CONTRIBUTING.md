@@ -1,23 +1,25 @@
 # Contributing
 
-Working agreements for this repo. Keep it simple; add process only when a problem shows up.
+This guide defines the working agreements for contributors and coding agents.
+Update it here when a convention changes. For local deployment and manual
+checks in MO2, see [Development](../README.md#development).
 
 ## Issues
 
-Blank issues are disabled. Pick a template:
+Search open issues first. Track one problem per issue and use the matching
+[issue template](../.github/ISSUE_TEMPLATE). Blank issues are disabled.
 
 | Template | Use when |
 | --- | --- |
 | Bug report | The plugin crashes, misreads a file, or shows a wrong bind or conflict. |
 | Feature request | You want new behavior in the dialog or scan. |
 | Parser / rule request | A mod or SKSE plugin keybind source is missing or read wrong. Give the mod, a link, the config file path and example bind lines. Do not attach Bethesda or other copyrighted files. |
-| Task | Maintainer chore: CI, release, refactor, docs. |
-
-Search open issues first. One problem per issue.
+| Task | Maintenance such as CI, releases, refactoring or documentation. |
 
 ## Labels
 
-One type label per issue. No priority labels; order work by milestone or by judgment.
+Use one type label per issue. Order work by milestone or by judgment.
+The Task template defaults to `chore`. Switch to `docs` for documentation alone.
 
 | Label | Color | Meaning |
 | --- | --- | --- |
@@ -27,21 +29,77 @@ One type label per issue. No priority labels; order work by milestone or by judg
 | `chore` | `cfd3d7` | CI, release, refactor, tooling. |
 | `parser` | `5319e7` | A parser, `rules/*.json` entry, or SKSE keybind source. Combines with a type label. |
 | `needs-info` | `fbca04` | Waiting on the reporter. |
-| `needs-review` | `0e8a16` | PR only. Requests a CodeRabbit review. See Branching and release. |
+| `needs-review` | `0e8a16` | PR only. See [CodeRabbit review](#coderabbit-review-needs-review). |
 | `blocked` | `b60205` | Waiting on something outside this repo. |
 | `good first issue` | `7057ff` | Small and well scoped. |
-| `duplicate` | `cccccc` | Already tracked elsewhere; link it and close. |
-| `wontfix` | `ffffff` | Out of scope (v1 is read-only); explain and close. |
+| `duplicate` | `cccccc` | Link to the existing issue and close the duplicate. |
+| `wontfix` | `ffffff` | Explain why the request is out of scope and close it. |
 
-## Branching and release
+## Branches and commits
 
-Trunk-based. `main` is always releasable and changes only through a PR whose Tests workflow passes.
+Start a short-lived branch from an up-to-date `main`. Use `<type>/<short-name>`
+with `fix`, `feat`, `docs` or `chore`, for example `fix/ini-bom`. Work in a
+separate Git worktree under `.worktrees/<branch-name>`.
 
-- Branch from an up-to-date `main`: `<type>/<short-name>` with type `fix`, `feat`, `docs` or `chore` (for example `fix/ini-bom`). Keep branches short-lived.
-- One PR per issue. Put `Closes #N` in the PR body.
-- Merge with a merge commit, as the history already does. Do not squash or rebase.
-- Run `python -m unittest discover -s tests -t . -v` before pushing.
-- Add a line under `[Unreleased]` in `CHANGELOG.md` for every user-visible change. Docs-only and internal changes need none.
+Keep each commit focused. Use a short, imperative subject with a type prefix
+and the issue number, for example `test: exercise dialog shortcuts (#58)`.
+
+## Coding conventions
+
+Read the relevant [design notes](design/README.md) before changing behavior.
+Follow the surrounding code's naming and formatting.
+
+- Use only the standard library in the Python core. Use `snake_case` for functions
+  and variables, `PascalCase` for classes and type hints on public interfaces.
+  Keep MO2 and Qt imports in the plugin entry points and UI.
+- Read mod files through the VFS. Capture MO2 data on the UI thread and pass
+  the snapshot to the worker. If a parser needs a new folder or root file,
+  update [snapshot.py](../keybind_manager/snapshot.py) and its
+  [tests](../tests/test_snapshot.py).
+- Report malformed mod files as warnings so the rest of the scan can finish.
+  Use explicit SKSE key rules. Cover each new rule in
+  [test_skse_rules.py](../tests/test_skse_rules.py) and each new context
+  entry in [test_scanner.py](../tests/test_scanner.py).
+- In the [Magelight viewer](../Magelight/KeybindManager/viewer.js), use
+  `camelCase` for functions and variables. Keep filtering and key matching
+  testable in Node without a running game.
+
+## Testing
+
+Add tests for new behavior and a regression case for each bug fix. Use
+synthetic fixtures. Never commit real mod files, saves or Bethesda assets.
+
+Before pushing, run both suites from the repository root. These Bash commands
+assume an active Python environment with PyQt6 installed and Node.js 20+.
+
+```bash
+REQUIRE_QT=1 QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -t . -v
+node --test tests/viewer.test.cjs
+```
+
+The [Tests workflow](../.github/workflows/test.yml) runs Python 3.11 through
+3.13 with offscreen Qt on pushes and pull requests. It runs the viewer suite
+once on Node.js 22. Setting `REQUIRE_QT=1` makes a missing PyQt6 installation
+fail the run instead of skipping dialog tests.
+
+- For UI changes, exercise visible controls and verify the result. See
+  [Testing dialog interactions](../README.md#testing-dialog-interactions).
+- If scan output changes intentionally, [regenerate the golden scan](../README.md#fixtures-and-packaging)
+  and review the diff before committing it.
+- For dialog or parser changes, [check in MO2](../README.md#checking-in-mo2)
+  and report any checks you could not run.
+
+## Pull requests
+
+- Open one PR per issue. Use the [PR checklist](../.github/pull_request_template.md)
+  and put `Closes #N` in the body. Repeat the keyword for each issue it closes.
+- Update the relevant design notes when behavior changes and the README when
+  setup, usage, builds or development steps change.
+- Add user-visible changes under `[Unreleased]` in the [changelog](../CHANGELOG.md).
+  Skip this for documentation-only and internal changes.
+- Check review feedback and wait for the Tests workflow to pass on the latest
+  commit. Keep `main` releasable by merging through a PR with a merge commit.
+  Do not squash or rebase.
 
 ### CodeRabbit review (`needs-review`)
 
@@ -56,13 +114,13 @@ CodeRabbit does not review PRs by default. It reviews only a PR labeled `needs-r
 
 If signals disagree, any "apply" row wins. When CodeRabbit requests changes, fix or resolve every comment, nits included: its verdict does not clear until all are addressed, and it will not re-scan to notice.
 
-### Releasing
+## Releases
 
 Versions follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
-1. Open a `chore/release-X.Y.Z` PR that sets `VERSION` in `keybind_manager/plugin_tools.py` and moves the `[Unreleased]` entries under `## [X.Y.Z] - YYYY-MM-DD`.
-2. After it merges, tag the merge commit on `main`: `git tag vX.Y.Z` then `git push origin vX.Y.Z`.
-3. Run `python tools/package_plugin.py` to build `dist/keybind-manager-X.Y.Z.zip`.
-4. Create a GitHub Release for the tag. Paste that version's changelog section as the notes and attach the zip.
+1. Open a `chore/release-X.Y.Z` PR. Set `VERSION` in [plugin_tools.py](../keybind_manager/plugin_tools.py), update versioned examples in the README and move the `[Unreleased]` entries under `## [X.Y.Z] - YYYY-MM-DD`.
+2. After it merges, check out the merge commit on `main`. Run `git tag vX.Y.Z` then `git push origin vX.Y.Z`.
+3. From the tagged commit, run `python tools/package_plugin.py` to build `dist/keybind-manager-X.Y.Z.zip`. When shipping the optional viewer, run `python tools/package_viewer.py` and check the [viewer builds](design/in-game-keybind-viewer.md). The viewer version comes from its [manifest](../Magelight/KeybindManager/manifest.json).
+4. Create a GitHub Release for the tag. Use that version's changelog section as the notes and attach the release ZIPs.
 
-Patch releases are another release from `main`; no release branches unless a need appears.
+Use the same process for patch releases from `main`.
