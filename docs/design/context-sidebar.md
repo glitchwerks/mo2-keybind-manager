@@ -22,6 +22,7 @@ These are decided by the user. The builder does not revisit them.
 - Global is pinned directly below "All" and above the other contexts. It is a context row like the others: expandable to the mods that declare Global binds (ENB, ReShade and so on), selectable, and it carries its own eye icon. Among the regular contexts below it, Gameplay stays first, then the rest by name.
 - Global binds are shown alongside, matching today's `view.in_tab()` rule. While Global's eye is on, selecting any context, or a set of its mods, shows that selection's own binds plus the Global binds. Selecting the Global row itself, or some of its mods, shows only those Global binds. "All" shows everything. This keeps a Global key that collides with a context's key visible next to the bind it collides with.
 - Selecting a context row selects all of its mods, so the table shows every bind in that context, including mods added by a later scan.
+- Right-click the sidebar for **Expand All** or **Collapse All** (#51). Both include Global and hidden contexts, preserve filters and selections, and keep the expansion state through rescans in the same session.
 - Selection:
   - Plain click replaces the selection.
   - Ctrl/cmd-click adds or removes a mod, or a whole context. If every mod of the context is already selected, ctrl/cmd-click on the context removes them.

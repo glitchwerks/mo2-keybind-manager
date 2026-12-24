@@ -159,6 +159,20 @@ class ContextSidebar(QTreeView):
         self.folded: set[str] = set()            # contexts the user collapsed
         self.expanded.connect(lambda i: self.folded.discard(i.data(ROW_ROLE).context))
         self.collapsed.connect(lambda i: self.folded.add(i.data(ROW_ROLE).context))
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
+        self.addAction("Expand All").triggered.connect(lambda: self._expand_contexts(True))
+        self.addAction("Collapse All").triggered.connect(lambda: self._expand_contexts(False))
+
+    def _expand_contexts(self, expanded: bool) -> None:
+        """Use the same signals as individual folds and keep focus on a visible row."""
+        parent = self.currentIndex().parent()
+        if not expanded and parent.isValid():
+            self.setCurrentIndex(parent)
+        model = self.model()
+        for i in range(model.rowCount()):
+            index = model.index(i, 0)
+            if index.data(ROW_ROLE).kind == "context":
+                self.setExpanded(index, expanded)
 
     # ---- state ---------------------------------------------------------------
 
