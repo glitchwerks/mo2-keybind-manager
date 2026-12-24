@@ -112,9 +112,15 @@ default may still be available.
 
 **Plugin default** shows the initial key from the winning quest record.
 For example, OBody NG 5.2.0 ships with **O**. Your character may use a different
-key. Plugin defaults stay out of conflict
-checks even if you change the context. The mod can still appear under **Known
-limits** because the saved key is unknown.
+key. Enable **Assumed/Default Conflicts** to check for possible conflicts and
+overlaps when no save is selected or the save cannot confirm a key. For
+example, OBody's default **O** may overlap Open Animation Replacer's
+**LShift + O**. Select either row for details. The count beside the checkbox
+is separate from confirmed totals. Save warnings remain visible.
+
+The setting starts off and is remembered when you close the dialog. A saved
+key always takes precedence, even when it matches the default. **Unbound**
+suppresses the default entirely.
 
 Select the row to see the declaring plugin, quest, script property and winning
 file. You can show a binary plugin or save in its folder or copy its path.

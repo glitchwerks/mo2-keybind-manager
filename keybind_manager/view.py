@@ -24,7 +24,8 @@ COLUMNS = ("", "Key", "Mod", "Action", "Context", "Source", "Set in", "")
 SORTABLE = {1: "key", 2: "mod", 3: "action", 4: "context", 5: "source", 6: "set_in"}
 
 # Shown by "Conflicts only"; Same mod notes are left out, as the plan says.
-WARNINGS = (Severity.CONFLICT, Severity.OVERLAP, Severity.MODIFIER_WARNING, Severity.UNPAIRED)
+WARNINGS = (Severity.CONFLICT, Severity.OVERLAP, Severity.MODIFIER_WARNING,
+            Severity.UNPAIRED, Severity.ASSUMED)
 UNPAIRED_GROUP = "Unpaired modifiers"
 UNBOUND_GROUP = "Unbound"
 NO_MODIFIER = {
@@ -277,6 +278,27 @@ def visible(result: ScanResult, hidden) -> ScanResult:
     findings = conflicts.find(binds)
     return dataclasses.replace(result, binds=binds, findings=findings,
                                by_bind=conflicts.by_bind(findings))
+
+
+def with_assumed_defaults(result: ScanResult) -> ScanResult:
+    """Supplement the visible scan without changing a binding or confirmed group."""
+    defaults = {b.id: b for b in result.binds
+                if b.status is BindStatus.PLUGIN_DEFAULT and b.chord}
+    if not defaults:
+        return result
+    findings = list(result.findings)
+    by_id = {b.id: b for b in result.binds}
+    for f in conflicts.find(result.binds, include_defaults=True):
+        if f.severity not in (Severity.CONFLICT, Severity.OVERLAP):
+            continue
+        if defaults.keys().isdisjoint(f.bind_ids):
+            continue
+        members = ", ".join(
+            f"{by_id[i].mod} · {by_id[i].action}" + (" (default)" if i in defaults else "")
+            for i in f.bind_ids)
+        text = f"Assumed {f.severity.name.lower()} — {f.summary}. {members}"
+        findings.append(Finding(Severity.ASSUMED, f.bind_ids, text))
+    return dataclasses.replace(result, findings=findings, by_bind=conflicts.by_bind(findings))
 
 
 def is_combo(b: Keybind) -> bool:
@@ -899,7 +921,7 @@ def group_label(g: ModGroup) -> str:
 LIMITS = ("Select a save to read supported SkyUI MCM keys and Extended Hotkey System "
           "Favorites. Other keys in save games "
           "may be unavailable, including MCM Helper GlobalValue keymaps. "
-          "Plugin defaults are excluded from conflicts. Mod hotkeys are treated as "
+          "Plugin defaults are excluded from confirmed conflicts. Mod hotkeys are treated as "
           "Gameplay context. Left and right Shift/Ctrl/Alt are separate keys.")
 
 

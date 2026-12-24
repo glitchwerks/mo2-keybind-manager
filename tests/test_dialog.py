@@ -773,6 +773,60 @@ class TestDialog(unittest.TestCase):
                 self.assertFalse(picker.details.toPlainText())
                 picker.reject()
 
+    def test_assumed_conflicts_follow_saved_key_and_preserve_confirmed_counts(self):
+        from keybind_manager.model import Severity
+        from keybind_manager.scanner import summary
+        from .helpers import TempTree
+        from .test_plugin_defaults import BASE, plugin
+        from .test_save_keys import save_bytes
+
+        files = {BASE: plugin(), "bad.ess": b"", "same.ess": save_bytes(24),
+                 "changed.ess": save_bytes(33), "clear.ess": save_bytes(-1),
+                 "mods/OAR/SKSE/Plugins/OpenAnimationReplacer.ini":
+                     "[UI]\nbEnableUI = true\nuToggleUIKey = 24\nuToggleUIKeyShift = 1\n"
+                     "uToggleUIKeyCtrl = 0\nuToggleUIKeyAlt = 0\n"}
+        with TempTree(files) as root:
+            paths = [os.path.join(root, name) for name in files if name.endswith(".ess")]
+            store = MemoryStore()
+            d = KeybindDialog(lambda: DirVfs(root, load_order=("OBody.esp",)),
+                              "NAC", store, saves=lambda: paths)
+            self.addCleanup(d.deleteLater)
+            self.addCleanup(d.reject)
+            self.app.processEvents()
+
+            def wait_row():
+                self.assertTrue(d._worker.wait(5000))
+                self.app.processEvents()
+                return next(b for b in d.result.binds if b.mod == "OBody Next Generation")
+
+            row = wait_row()
+            before = summary(d.result)
+            self.assertNotIn(row.id, d.result.by_bind)
+            self.assertFalse(d.assume_defaults.isChecked())
+            d.assume_defaults.click()
+            self.assertEqual(summary(d.result), before)
+            self.assertFalse(row.counts)
+            for index in (0, 1, 2, 3, 4, 0):
+                d.save_box.setCurrentIndex(index)
+                row = wait_row()
+                findings = d.result.by_bind.get(row.id, [])
+                assumed = [f for f in findings if f.severity is Severity.ASSUMED]
+                self.assertEqual(len(assumed), int(index in (0, 1)))
+                if assumed:
+                    self.assertIn("LShift + O", assumed[0].summary)
+                    self.assertIn("OBody", assumed[0].summary)
+                    self.assertIn("Assumed", view.detail(row, d.result).notes[0][1])
+                if index == 1:
+                    self.assertTrue(any("bad.ess" in w for w in d.result.warnings))
+                if index == 2:
+                    self.assertEqual([f.severity for f in findings], [Severity.OVERLAP])
+                if index == 4:
+                    self.assertIsNone(row.chord)
+            d._save()
+            self.assertEqual(store.data["assume_defaults"], "1")
+            d.assume_defaults.click()
+            self.assertNotIn(row.id, d.result.by_bind)
+
     def test_choose_change_and_clear_profile_save(self):
         from pathlib import Path
         from keybind_manager.ui.viewer_key import ViewerKeyDialog

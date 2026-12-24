@@ -152,6 +152,13 @@ class KeybindDialog(QDialog):
         titles.addWidget(title)
         titles.addWidget(self.profile_label)
         top.addLayout(titles, 1)
+        self.assume_defaults = QCheckBox("Assumed/Default Conflicts")
+        self.assume_defaults.setToolTip(
+            "Check plugin defaults when the active key is unknown. "
+            "Assumed conflicts and overlaps are separate from confirmed counts.")
+        self.assume_defaults.setChecked(self._store.get("assume_defaults", "") == "1")
+        self.assume_defaults.toggled.connect(self._apply_contexts)
+        top.addWidget(self.assume_defaults)
         self.save_box = QComboBox()
         self.save_box.setAccessibleName("Skyrim save")
         self.save_box.setFixedWidth(280)
@@ -613,6 +620,11 @@ class KeybindDialog(QDialog):
         if self._full is None:
             return
         result = view.visible(self._full, self._hidden)
+        if self.assume_defaults.isChecked():
+            result = view.with_assumed_defaults(result)
+        count = sum(f.severity is Severity.ASSUMED for f in result.findings)
+        self.assume_defaults.setText("Assumed/Default Conflicts" +
+                                     (f" ({count})" if self.assume_defaults.isChecked() else ""))
         self.result = result
         self._by_id = {b.id: b for b in result.binds}
         self._update_contexts_window()
@@ -885,6 +897,7 @@ class KeybindDialog(QDialog):
         return value.split() if isinstance(value, str) else [str(v) for v in value]
 
     def _save(self) -> None:
+        self._store.set("assume_defaults", "1" if self.assume_defaults.isChecked() else "")
         self._store.set("geometry", bytes(self.saveGeometry().toHex()).decode("ascii"))
         self._store.set("group_by", self.grouping.value())
         self._store.set("device", self.device.value())

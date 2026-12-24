@@ -32,7 +32,7 @@ class BindStatus(Enum):
     SET_IN_GAME = "Set in game"                   # user file has a value
     REPLACED = "Replaced"                         # another handler supplies the live bindings
     UNCONFIRMED = "Unconfirmed"                   # handler lacks usable assignment data
-    PLUGIN_DEFAULT = "Active key unknown"         # never counts in conflicts
+    PLUGIN_DEFAULT = "Active key unknown"         # excluded from confirmed counts
     DEFAULT = "Default, not yet saved in game"    # only the mod's default exists
     NO_KEY = "No key yet"                         # declared, never registered
     UNBOUND = "Unbound"                           # user cleared it (-1, 0, 0xff)
@@ -52,6 +52,7 @@ class Severity(Enum):
     MODIFIER_WARNING = 3
     UNPAIRED = 4
     SAME_MOD = 5   # a would-be Conflict where every bind has the same owner
+    ASSUMED = 6    # depends on a plugin default, never a confirmed finding
 
 
 @dataclass(frozen=True)
