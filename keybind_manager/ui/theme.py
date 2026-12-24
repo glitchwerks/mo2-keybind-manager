@@ -55,11 +55,13 @@ SEVERITY = {
     Severity.MODIFIER_WARNING: ("stamina", "stamina_bg", "stamina_text", "stamina_row"),
     Severity.UNPAIRED: ("mute", "head", "soft", None),
     Severity.SAME_MOD: ("mute", "head", "soft", None),
+    Severity.ASSUMED: ("gold", "badge_gold", "gold_hi", None),
 }
 ICONS = {
     Severity.CONFLICT: "conflict", Severity.OVERLAP: "overlap",
     Severity.MODIFIER_WARNING: "modifier", Severity.UNPAIRED: "unpaired",
     Severity.SAME_MOD: "same",
+    Severity.ASSUMED: "overlap",
 }
 
 

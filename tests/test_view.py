@@ -4,7 +4,7 @@ import unittest
 from dataclasses import replace
 
 from keybind_manager import conflicts, scanner, view
-from keybind_manager.model import GLOBAL, ScanResult, Severity
+from keybind_manager.model import GLOBAL, BindStatus, ScanResult, Severity
 from keybind_manager.scanner import scan
 from keybind_manager.vfs import DirVfs
 
@@ -115,6 +115,18 @@ class TestGroups(unittest.TestCase):
 
 
 class TestContexts(unittest.TestCase):
+    def test_assumed_exact_match_preserves_the_original_confirmed_group(self):
+        default = bind(3, 24, mod="C", status=BindStatus.PLUGIN_DEFAULT)
+        result = self.result([bind(1, 24), bind(2, 24, mod="B"), default])
+        shown = view.with_assumed_defaults(result)
+        self.assertEqual(scanner.summary(shown), scanner.summary(result))
+        self.assertEqual([(f.severity, f.bind_ids) for f in shown.findings],
+                         [(Severity.CONFLICT, (1, 2)), (Severity.ASSUMED, (1, 2, 3))])
+        self.assertTrue(view.Filter(conflicts_only=True).accepts(default, shown))
+        self.assertNotIn(3, result.by_bind)
+        self.assertFalse(view.with_assumed_defaults(
+            view.visible(result, {"Gameplay"})).findings)
+
     @staticmethod
     def result(binds):
         findings = conflicts.find(binds)
