@@ -228,6 +228,23 @@ python -m unittest discover -s tests -t . -v
 (`pip install PyQt6`) and is skipped otherwise; CI installs it and sets
 `REQUIRE_QT=1` so a missing Qt fails instead of skipping.
 
+### Testing dialog interactions
+
+Run `REQUIRE_QT=1 QT_QPA_PLATFORM=offscreen python -m unittest tests.test_dialog -v`
+in Bash to exercise the dialog against synthetic profiles without launching MO2.
+The same tests run under normal test discovery.
+
+For shortcuts, start with focus on another control and check where focus lands.
+Use PyQt6 `QTest` to type and click visible widgets. Check the resulting rows,
+selection or detail text. Calling a handler directly can hide a disconnected
+signal. For example, the Ctrl+F test waits for typing to update the table
+through the filter timer. Use a bounded wait that processes Qt events for
+asynchronous changes. Derive click positions from widget geometry and the
+active Qt style. Mock external effects such as clipboard writes and file
+manager launches at the OS boundary.
+
+### Fixtures and packaging
+
 The golden scan (`tests/test_golden.py`) reproduces the mockup's 19 binds and
 summary counts; after an intended change, regenerate `golden_scan.json` with
 `UPDATE_GOLDEN=1 python -m unittest tests.test_golden` and review the diff.
