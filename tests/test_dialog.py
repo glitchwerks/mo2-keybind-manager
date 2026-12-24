@@ -211,6 +211,41 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(next(r for r in tree if r.key == self.MENU).conflicts, 0)
         self.assertEqual(d.selection_text.text(), "Showing 19 binds")
 
+    def test_sidebar_bulk_actions_keep_selection_hidden_contexts_and_filters(self):
+        d = self.shown(self.open())
+        d.set_bind_override(d.result.binds[0].stable_key, "Global")
+        d.set_hidden({"Menu Mode"})
+        sb = d.sidebar
+        self.assertEqual(sb.contextMenuPolicy(), Qt.ContextMenuPolicy.ActionsContextMenu)
+        actions = {a.text(): a for a in sb.actions()}
+        key = self.gameplay_mods(d)[0]
+        self.click_row(d, key)
+        d.filter_box.setText("key:g")
+        selection = sb.selection
+        contexts = {"Global", "Gameplay", "Menu Mode"}
+
+        def check(folded):
+            self.assertEqual(sb.folded, folded)
+            for ctx in contexts:
+                idx = self.index_of(d, (ctx, None))
+                self.assertEqual(sb.isExpanded(idx), ctx not in folded)
+            self.assertEqual(sb.selection, selection)
+            self.assertEqual(d._hidden, {"Menu Mode"})
+            self.assertEqual(d.filter_box.text(), "key:g")
+
+        actions["Collapse All"].trigger()
+        check(contexts)
+        d.rescan()
+        self.assertTrue(d._worker.wait(5000))
+        self.app.processEvents()
+        check(contexts)
+        sb.expand(self.index_of(d, self.GAMEPLAY))
+        check(contexts - {"Gameplay"})
+        actions["Expand All"].trigger()
+        check(set())
+        sb.collapse(self.index_of(d, self.MENU))
+        check({"Menu Mode"})
+
     def test_clicking_a_context_filters_the_table_but_not_the_pills(self):
         d = self.shown(self.open())
         self.click_row(d, self.MENU)

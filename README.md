@@ -52,6 +52,14 @@ MO2's virtual file system (winning copy, Overwrite, Root Builder `Root/`
 folders), and reports conflicts with the source file and line. Select a Skyrim
 save to check supported MCM controls and Extended Hotkey System assignments.
 
+## Browsing contexts
+
+Right-click the left sidebar and choose **Expand All** to see each context's
+mods, including Global. **Collapse All** leaves the context names visible.
+Use the arrow beside a context to change it individually. Your filters,
+selection and hidden contexts stay in place. Rescanning keeps the tree as
+you left it until you close the dialog.
+
 ## Opening files
 
 Open source file starts VS Code at the bind's line. To use another editor, set

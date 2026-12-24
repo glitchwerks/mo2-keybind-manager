@@ -5,6 +5,11 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- **Expand All** and **Collapse All** in the context sidebar's right-click
+  menu keep your selection, filters and hidden contexts intact (#51).
+
 ## [1.3.0] - 2026-12-23
 
 ### Added
