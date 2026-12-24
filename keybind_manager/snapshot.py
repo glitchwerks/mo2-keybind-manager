@@ -48,6 +48,7 @@ class SnapshotVfs:
         self._custom = custom
         self.misses: set[str] = set()
         self.plugins: dict[str, PluginFiles] = {}
+        self.plugin_rules = plugin_defaults.load_rules()
         self.plugin_errors: dict[str, str] = {}
 
     def plugin_files(self, declaring: str) -> PluginFiles:
@@ -121,7 +122,8 @@ def capture(vfs: Vfs) -> SnapshotVfs:
     roots = {name.casefold(): vfs.root_files(name) for name in ROOT_FILES}
     snap = SnapshotVfs(files, names, dirs, covered, roots, vfs.overwrite_root(),
                        vfs.mods_root(), vfs.custom_controlmap())
-    for name in {rule.plugin for rule in plugin_defaults.RULES}:
+    rules, _ = snap.plugin_rules
+    for name in {rule.plugin for rule in rules}:
         try:
             snap.plugins[name] = vfs.plugin_files(name)
         except Exception as exc:  # Keep unrelated sources available.

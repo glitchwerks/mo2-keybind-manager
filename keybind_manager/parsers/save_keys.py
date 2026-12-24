@@ -11,7 +11,7 @@ from ..model import (GAMEPLAY, BindStatus, Keybind, KeyChord, ParseResult,
                      SetIn, SourceRef)
 from ..vfs import Vfs, read_error
 from .ess import Reader, Save, read_save
-from .plugin_defaults import RULES, Rule
+from .plugin_defaults import Rule, rules_for
 
 
 def _slot(reader: Reader, rule: Rule) -> tuple[int, int, int]:
@@ -139,8 +139,12 @@ class SaveKeysParser:
         result = ParseResult()
         filename = os.path.basename(self.path)
         enabled = []
-        for rule in RULES:
-            files = vfs.plugin_files(rule.plugin)
+        rules, _ = rules_for(vfs)
+        for rule in rules:
+            try:
+                files = vfs.plugin_files(rule.plugin)
+            except (ValueError, OSError):
+                continue  # The plugin defaults parser reports the lookup error.
             if files and files[0][1]:
                 enabled.append((rule, files[0][1][-1].origin))
         if not enabled:
