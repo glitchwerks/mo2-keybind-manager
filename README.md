@@ -171,8 +171,15 @@ search actions or chords, and filter by context and device. The viewer remembers
 your choices per profile when local storage is available. **Reset** shows all visible bindings.
 
 With the companion enabled, **Viewer key…** in Keybind Manager checks the shortcut
-against the full profile, including hidden contexts and modified chords. Choose a
-key or **Launcher only**. Saving updates Magelight settings for every profile
+against the full profile, including hidden contexts and modified chords. Type a
+key name to narrow the list or click **Capture key** and press a key. **Esc**
+cancels capture. [Magelight's viewer shortcuts](https://github.com/Severause/MagelightUI/blob/main/docs/TROUBLESHOOTING.md#magelightjson)
+accept one key. A modifier combination leaves the previous choice intact.
+
+**In use** marks keys with known assignments. Select one to see the mods,
+actions and contexts before choosing **Save anyway**. **Reserved** keys
+cannot be saved. Choose **Launcher only** to disable the shortcut.
+Saving updates Magelight settings for every profile
 using the same file. Launching SKSE or Nolvus Launcher through MO2 adds a scan
 and refreshes the key list in Overwrite after applying overrides and hidden contexts.
 
