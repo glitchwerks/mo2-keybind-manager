@@ -27,7 +27,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, Q
 from .. import opener, view
 from ..build_info import read_build, window_title
 from ..model import ScanResult, Severity
-from ..scanner import (Overrides, dump_overrides, load_overrides, reapply, scan, summary,
+from ..scanner import (Overrides, dump_overrides, load_overrides, reapply, scan, summary_with_rows,
                        with_override)
 from ..snapshot import capture
 from ..vfs import Vfs
@@ -180,10 +180,20 @@ class KeybindDialog(QDialog):
 
         pills = QHBoxLayout()
         pills.setSpacing(theme.SP_S)
-        self.pills: dict[str, QLabel] = {}
+        self.pills: dict[str, QLabel | QPushButton] = {}
+        self._summary_rows: dict[str, frozenset[int]] = {}
+        self._category = ""
         for key, tone in (("binds", ""), ("conflicts", "conflict"), ("overlaps", "overlap"),
-                          ("sources", ""), ("modifier", "modifier"), ("unbound", "muted")):
-            pill = QLabel()
+                          ("sources", ""), ("modifier", "modifier"), ("unbound", "muted"),
+                          ("unpaired", "muted")):
+            if tone:
+                pill = QPushButton()
+                pill.setAutoDefault(False)
+                pill.setCheckable(True)
+                pill.setCursor(Qt.CursorShape.PointingHandCursor)
+                pill.clicked.connect(lambda checked, k=key: self._set_category(k if checked else ""))
+            else:
+                pill = QLabel()
             pill.setObjectName("pill")
             if tone:
                 pill.setProperty("tone", tone)
@@ -629,13 +639,14 @@ class KeybindDialog(QDialog):
         self._by_id = {b.id: b for b in result.binds}
         self._update_contexts_window()
         self.sidebar.set_rows(view.build_tree(self._full, self._hidden))
-        s = summary(result)
+        s, self._summary_rows = summary_with_rows(result)
         self.pills["binds"].setText(f"{s.binds} binds")
         self.pills["conflicts"].setText(f"{s.conflicts} conflicts · {s.conflict_binds} binds")
         self.pills["overlaps"].setText(f"{s.overlaps} overlap warnings")
         self.pills["sources"].setText(f"{s.sources} sources")
         self.pills["modifier"].setText(f"{s.modifier_warnings} modifier warnings")
-        self.pills["unbound"].setText(f"{s.unbound} unbound · {s.unpaired} unpaired")
+        self.pills["unbound"].setText(f"{s.unbound} unbound")
+        self.pills["unpaired"].setText(f"{s.unpaired} unpaired")
         self._refresh()
 
     def _failed(self, message: str) -> None:
@@ -647,7 +658,9 @@ class KeybindDialog(QDialog):
             pill.setProperty("stale", stale)
             pill.style().unpolish(pill)
             pill.style().polish(pill)
-            pill.setToolTip("From the previous scan" if stale else "")
+            hint = "Filter by this count. Select again to clear." if isinstance(pill, QPushButton) else ""
+            pill.setToolTip("From the previous scan" if stale else hint)
+            pill.setEnabled(not stale)
 
     def _show_message(self, text: str) -> None:
         self._status = text
@@ -658,10 +671,16 @@ class KeybindDialog(QDialog):
 
     # ---- table --------------------------------------------------------------
 
+    def _set_category(self, key: str) -> None:
+        if self._category:
+            self.pills[self._category].setChecked(False)
+        self._category = key
+        self._refresh()
+
     def current_filter(self) -> view.Filter:
         return view.Filter(self._query_text(), self.device.value(),
                            self.conflicts_only.isChecked(), self.modifiers, self.key_filter,
-                           self.key_groups)
+                           self.key_groups, self._summary_rows.get(self._category))
 
     def _query_text(self) -> str:
         """The box text, or the last text that parsed while the box holds a bad one."""
@@ -750,6 +769,7 @@ class KeybindDialog(QDialog):
             self._keys_changed()
             self.device.set_value("All")
             self.conflicts_only.setChecked(False)
+            self._set_category("")
             self.sidebar.select(view.ALL_KEY)
             self._refresh()
             target = self._find_row(bind_id)

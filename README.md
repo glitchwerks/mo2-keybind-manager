@@ -192,6 +192,11 @@ Global bindings are checked against every visible context. Left and right
 modifiers count separately. **Conflicts only** includes warnings and excludes
 rows marked solely as Same mod.
 
+Select a summary count for conflicts, overlap warnings, modifier warnings,
+unbound keys or unpaired modifiers to filter the table. Use **Tab** and
+**Space** for keyboard access. Select the same count again to clear it.
+Other filters stay in effect, so the table may show fewer rows than the total.
+
 | Level | Rule |
 |---|---|
 | Conflict | same key, same modifiers, same context, different mods |

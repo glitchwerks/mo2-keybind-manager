@@ -436,11 +436,17 @@ def groups(*names):
 class TestFilterKeyGroups(unittest.TestCase):
     LETTERS = {1, 2, 3, 4, 5, 11}
 
-    def test_key_groups_is_the_last_field_and_defaults_empty(self):
+    def test_summary_ids_follow_key_groups_and_default_to_no_filter(self):
         names = [f.name for f in dataclasses.fields(view.Filter) if f.init]
         self.assertEqual(names, ["text", "device", "conflicts_only", "modifiers", "keys",
-                                 "key_groups"])
+                                 "key_groups", "summary_ids"])
+        self.assertIsNone(view.Filter().summary_ids)
         self.assertEqual(view.Filter().key_groups, frozenset())
+
+    def test_summary_ids_intersect_groups_and_distinguish_empty_from_unfiltered(self):
+        self.assertEqual(ids(view.Filter(summary_ids=frozenset())), set())
+        flt = view.Filter(key_groups=groups("Letters"), summary_ids=frozenset({1, 6}))
+        self.assertEqual(ids(flt), {1})
 
     def test_empty_groups_and_keys_filter_nothing(self):
         self.assertEqual(ids(view.Filter(key_groups=frozenset())), {b.id for b in BINDS})

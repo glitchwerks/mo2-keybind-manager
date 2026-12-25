@@ -217,7 +217,52 @@ class TestDialog(unittest.TestCase):
         d = self.open()
         texts = [p.text() for p in d.pills.values()]
         self.assertEqual(texts, ["19 binds", "4 conflicts · 9 binds", "1 overlap warnings",
-                                 "12 sources", "1 modifier warnings", "1 unbound · 1 unpaired"])
+                                 "12 sources", "1 modifier warnings", "1 unbound", "1 unpaired"])
+
+    def test_summary_buttons_switch_clear_and_preserve_totals(self):
+        d = self.shown(self.open())
+        totals = [p.text() for p in d.pills.values()]
+        for key, count in (("conflicts", 9), ("overlaps", 1), ("modifier", 1),
+                           ("unbound", 1), ("unpaired", 1)):
+            click(d.pills[key])
+            self.assertEqual(len(self.binds(d)), count, key)
+            self.assertEqual([k for k, p in d.pills.items()
+                              if isinstance(p, QPushButton) and p.isChecked()], [key])
+            self.assertEqual([p.text() for p in d.pills.values()], totals)
+        button = d.pills["unpaired"]
+        button.setFocus()
+        QTest.keyClick(button, Qt.Key.Key_Space)
+        self.assertEqual(len(self.binds(d)), 19)
+        QTest.keyClick(button, Qt.Key.Key_Space)
+        self.assertIsNotNone(d._current().unpaired_modifier)
+        d.jump_to(next(b.id for b in d.result.binds if b.chord))
+        self.assertFalse(button.isChecked())
+
+    def test_summary_filter_intersects_other_filters_and_survives_rescan(self):
+        d = self.shown(self.open())
+        d.set_key_filter(["G"])
+        d.filter_box.setText("mod:animation")
+        d.device.set_value("Keyboard")
+        click(d.pills["overlaps"])
+        self.assertEqual(self.binds(d), ["Open Animation Replacer"])
+        self.click_row(d, self.MENU_MOD)
+        self.assertIs(d.stack.currentWidget(), d.message)
+        self.assertEqual(d.pills["overlaps"].text(), "1 overlap warnings")
+        self.click_row(d, view.ALL_KEY)
+        self.click_eye(d, self.GAMEPLAY)
+        self.assertEqual(d.pills["overlaps"].text(), "0 overlap warnings")
+        self.click_eye(d, self.GAMEPLAY)
+        previous = d.result
+        click(d.rescan_btn)
+        wait_for(lambda: d.result is not previous, "rescan with overlap filter")
+        self.assertTrue(d.pills["overlaps"].isChecked())
+        self.assertEqual(self.binds(d), ["Open Animation Replacer"])
+        d.set_key_filter(["F"])
+        self.assertEqual(self.binds(d), [])
+        click(d.pills["overlaps"])
+        self.assertEqual(d.key_filter, {"F"})
+        self.assertEqual(d.filter_box.text(), "mod:animation")
+        self.assertEqual(d.device.value(), "Keyboard")
 
     def test_grouped_by_key_conflicts_first(self):
         d = self.open()

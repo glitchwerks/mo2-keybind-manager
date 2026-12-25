@@ -5,6 +5,11 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- Select a summary count to filter the table by conflicts, overlap or modifier
+  warnings, unbound keys or unpaired modifiers. Select it again to clear (#66).
+
 ## [1.4.0] - 2026-12-24
 
 ### Added
