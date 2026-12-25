@@ -51,8 +51,8 @@ class Severity(Enum):
     OVERLAP = 2
     MODIFIER_WARNING = 3
     UNPAIRED = 4
-    SAME_MOD = 5   # a would-be Conflict where every bind has the same owner
-    ASSUMED = 6    # depends on a plugin default, never a confirmed finding
+    ASSUMED = 5    # depends on a plugin default, never a confirmed finding
+    SAME_MOD = 6   # a would-be Conflict where every bind has the same owner
 
 
 @dataclass(frozen=True)

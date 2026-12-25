@@ -115,6 +115,18 @@ class TestGroups(unittest.TestCase):
 
 
 class TestContexts(unittest.TestCase):
+    def test_same_mod_note_does_not_hide_an_assumed_conflict(self):
+        binds = [bind(1, 24, mod="A"), bind(2, 24, mod="A"),
+                 bind(3, 24, mod="B", status=BindStatus.PLUGIN_DEFAULT)]
+        result = self.result(binds)
+        warnings = view.Filter(conflicts_only=True)
+        self.assertIs(view.row_severity(binds[0], result), Severity.SAME_MOD)
+        self.assertEqual([b.id for b in binds if warnings.accepts(b, result)], [])
+
+        shown = view.with_assumed_defaults(result)
+        self.assertEqual([b.id for b in binds if warnings.accepts(b, shown)], [1, 2, 3])
+        self.assertIs(view.row_severity(binds[0], shown), Severity.ASSUMED)
+
     def test_assumed_exact_match_preserves_the_original_confirmed_group(self):
         default = bind(3, 24, mod="C", status=BindStatus.PLUGIN_DEFAULT)
         result = self.result([bind(1, 24), bind(2, 24, mod="B"), default])
