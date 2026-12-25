@@ -1,7 +1,7 @@
 # Keybind Manager architecture
 
-This describes the 1.4.0 development branch (#53) and the optional 0.2.0
-Magelight viewer. The plugin still reports 1.3.0 until release preparation.
+This guide covers the 1.4.0 MO2 plugin (#53) and the optional 0.2.0
+Magelight viewer.
 For installation see the [README](../../README.md#install). For tests
 and releases see [Contributing](../CONTRIBUTING.md). Version sources are
 `keybind_manager/plugin_tools.py:L9-L9` and `Magelight/KeybindManager/manifest.json:L1-L6`.

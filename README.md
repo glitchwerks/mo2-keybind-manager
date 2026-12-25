@@ -13,10 +13,9 @@ display preferences and context overrides. With the optional viewer enabled,
 the plugin also writes a launch export to Overwrite. Saving a viewer shortcut
 updates Magelight settings.
 
-The [1.4.0 development build](https://github.com/glitchwerks/mo2-keybind-manager/issues/53)
-adds optional checks for assumed defaults, sidebar expansion controls and
-viewer shortcut search and capture. The installation steps below cover the
-1.3.0 release.
+[Version 1.4.0](CHANGELOG.md#140---2026-12-24) adds optional checks for
+assumed defaults, sidebar expansion controls and viewer shortcut search
+and capture.
 
 ## Finding a conflict
 
@@ -45,7 +44,7 @@ them to one key table, and shows where the same key is claimed twice.
 Requires Mod Organizer 2.5 or later (PyQt6). Download the ZIPs you need from
 [Releases](https://github.com/glitchwerks/mo2-keybind-manager/releases).
 
-1. **MO2 plugin** — Close MO2 and extract `keybind-manager-1.3.0.zip` into
+1. **MO2 plugin** — Close MO2 and extract `keybind-manager-1.4.0.zip` into
    MO2's `plugins/` folder. Check that `plugins/keybind_manager/__init__.py`
    exists, then restart MO2 and open **Tools → Keybind Manager**.
 2. **Optional in-game viewer** — With Magelight UI 1.12.0 or newer installed,
@@ -340,7 +339,7 @@ deployed and the script exits 1. `--dry-run` previews every target.
 
 Deploy also writes a `BUILD` stamp into the installed folder: the git short SHA of the
 working copy, with `-dirty` appended if tracked files have uncommitted changes. The
-dialog title shows it (for example `Keybind Manager 1.3.0 · abc1234-dirty`), so you can
+dialog title shows it (for example `Keybind Manager 1.4.0 · abc1234-dirty`), so you can
 tell which build MO2 is running. Release zips have no `BUILD` file, so their title shows
 only the version.
 
