@@ -411,6 +411,59 @@ class TestDialog(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(d.minimumSizeHint().width(), before)
 
+    def test_summary_filter_rebuilds_while_mods_are_excluded_and_restored(self):
+        d = self.shown(self.open())
+        d.set_key_filter(["Mouse 4"])
+        click(d.pills["conflicts"])
+        first, second = ("Gameplay", "Wheeler"), ("Gameplay", "SmoothCam")
+        self.assertEqual(len(self.binds(d)), 3)
+        self.click_eye(d, first)
+        self.assertCountEqual(self.binds(d), ["Better Third Person Selection", "SmoothCam"])
+        self.click_eye(d, second)
+        self.assertEqual(self.binds(d), [])
+        self.click_eye(d, first)
+        self.click_eye(d, second)
+        self.assertEqual(len(self.binds(d)), 3)
+        d.set_key_filter([])
+        click(d.pills["unpaired"])
+        self.assertEqual(self.binds(d), ["Dual Wield Parrying"])
+        self.click_eye(d, ("Gameplay", "Dual Wield Parrying"))
+        self.assertEqual(self.binds(d), [])
+        self.assertEqual(d.pills["unpaired"].text(), "0 unpaired")
+
+    def test_mod_conflict_toggle_keeps_rows_and_recomputes_badges(self):
+        store = MemoryStore()
+        d = self.shown(self.open(store))
+        self.click_eye(d, self.MENU)
+        key = ("Gameplay", "Wheeler")
+        self.click_eye(d, key)
+        self.assertEqual(self.binds(d).count("Wheeler"), 2)
+        self.assertEqual(d.pills["conflicts"].text(), "4 conflicts · 8 binds")
+        self.assertEqual(d.sidebar.rows[0].conflicts, 8)
+        self.assertIn("1 mod excluded", d.selection_text.text())
+        self.assertIn("Wheeler", d.selection_text.toolTip())
+        self.assertIn("excluded", self.tip(d, key))
+        d.conflicts_only.setChecked(True)
+        self.assertNotIn("Wheeler", self.binds(d))
+        self.assertIn("SmoothCam", self.binds(d))
+        second = ("Gameplay", "SmoothCam")
+        self.click_eye(d, second)
+        self.assertEqual(d.pills["conflicts"].text(), "3 conflicts · 6 binds")
+        self.assertNotIn("Better Third Person Selection", self.binds(d))
+        QTest.keyClick(d.sidebar, Qt.Key.Key_X)
+        self.assertEqual(d.pills["conflicts"].text(), "4 conflicts · 8 binds")
+        previous = d.result
+        click(d.rescan_btn)
+        wait_for(lambda: d.result is not previous, "rescan with an excluded mod")
+        self.assertNotIn("Wheeler", self.binds(d))
+        d.accept()
+        again = self.shown(self.open(store))
+        self.assertEqual(again.sidebar.rows[0].conflicts, 8)
+        self.click_eye(again, key)
+        self.assertEqual(again.sidebar.rows[0].conflicts, 9)
+        self.assertEqual(again._hidden, {"Menu Mode"})
+        self.assertEqual(again.selection_text.toolTip(), "")
+
     def test_hiding_through_the_eye_drops_rows_pills_and_conflicts(self):
         store = MemoryStore()
         d = self.shown(self.open(store))
@@ -717,7 +770,7 @@ class TestDialog(unittest.TestCase):
 
     def test_a_mod_row_tooltip_is_the_mod_and_its_context(self):
         d = self.open()
-        self.assertEqual(self.tip(d, self.MENU_MOD), "Better Control Map (Menu Mode)")
+        self.assertIn("Better Control Map (Menu Mode)", self.tip(d, self.MENU_MOD))
 
     def test_the_all_row_has_a_short_tooltip(self):
         d = self.open()

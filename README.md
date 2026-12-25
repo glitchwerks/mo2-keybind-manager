@@ -78,6 +78,12 @@ Use the arrow beside a context to change it individually. Your filters,
 selection and hidden contexts stay in place. Rescanning keeps the tree as
 you left it until you close the dialog.
 
+Clear a mod's checkbox or focus the mod and press **X** to exclude it from
+conflict checks in every context. Check it again to restore it. The footer
+shows how many mods are excluded. Hover over the count for their names.
+MO2 remembers these choices. You can still browse their bindings, and the
+viewer shortcut check and launch export stay unchanged.
+
 ## Opening files
 
 **Open source file** opens a text source in VS Code at the recorded line
