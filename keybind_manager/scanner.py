@@ -213,7 +213,7 @@ def summary_with_rows(result: ScanResult) -> tuple[Summary, dict[str, frozenset[
                               if not by_id[i].chord.modifiers),
         "unbound": frozenset(b.id for b in result.binds if b.chord is None
                              and b.unpaired_modifier is None and b.status is not BindStatus.SAME_AS_GAME),
-        "unpaired": frozenset(b.id for b in result.binds if b.unpaired_modifier is not None),
+        "unpaired": frozenset(ids(Severity.UNPAIRED)),
     }
     return Summary(
         binds=len(result.binds),

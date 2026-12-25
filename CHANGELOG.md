@@ -9,6 +9,8 @@ All notable changes to this project are documented here. This project adheres to
 
 - Select a summary count to filter the table by conflicts, overlap or modifier
   warnings, unbound keys or unpaired modifiers. Select it again to clear (#66).
+- Exclude a mod from conflict checks across all contexts with its sidebar
+  checkbox or **X**. Its bindings remain available in the full list (#68).
 
 ## [1.4.0] - 2026-12-24
 

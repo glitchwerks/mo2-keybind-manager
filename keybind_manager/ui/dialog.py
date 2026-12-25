@@ -106,6 +106,7 @@ class KeybindDialog(QDialog):
         self.result: ScanResult | None = None     # the scan as shown: hidden contexts left out
         self._full: ScanResult | None = None      # the whole scan
         self._hidden: set[str] = set()            # contexts the user hid
+        self._excluded_mods: set[str] = set()
         self._overrides: Overrides = {"binds": {}, "mods": {}}    # the user's contexts
         self._by_id = {}
         self._worker: ScanWorker | None = None
@@ -364,6 +365,7 @@ class KeybindDialog(QDialog):
         self.sidebar = ContextSidebar()
         self.sidebar.selection_changed.connect(self._refresh)
         self.sidebar.hide_requested.connect(self._toggle_context)
+        self.sidebar.mod_toggled.connect(self._toggle_mod)
 
         self.stack = QStackedWidget()
         self.stack.addWidget(self.tree)
@@ -620,6 +622,11 @@ class KeybindDialog(QDialog):
     def _toggle_context(self, ctx: str) -> None:
         self.set_hidden(self._hidden ^ {ctx})
 
+    def _toggle_mod(self, mod: str) -> None:
+        self._excluded_mods ^= {mod}
+        self._store.set("excluded_mods", "\n".join(sorted(self._excluded_mods)))
+        self._apply_contexts()
+
     def set_hidden(self, hidden) -> None:
         """Hide exactly these contexts (others shown)."""
         self._hidden = set(hidden)
@@ -629,16 +636,16 @@ class KeybindDialog(QDialog):
     def _apply_contexts(self) -> None:
         if self._full is None:
             return
-        result = view.visible(self._full, self._hidden)
-        if self.assume_defaults.isChecked():
-            result = view.with_assumed_defaults(result)
+        result = view.visible(self._full, self._hidden, self._excluded_mods,
+                              assume_defaults=self.assume_defaults.isChecked())
         count = sum(f.severity is Severity.ASSUMED for f in result.findings)
         self.assume_defaults.setText("Assumed/Default Conflicts" +
                                      (f" ({count})" if self.assume_defaults.isChecked() else ""))
         self.result = result
         self._by_id = {b.id: b for b in result.binds}
+        self.sidebar.set_rows(view.build_tree(self._full, self._hidden, self._excluded_mods,
+                                              shown=result))
         self._update_contexts_window()
-        self.sidebar.set_rows(view.build_tree(self._full, self._hidden))
         s, self._summary_rows = summary_with_rows(result)
         self.pills["binds"].setText(f"{s.binds} binds")
         self.pills["conflicts"].setText(f"{s.conflicts} conflicts · {s.conflict_binds} binds")
@@ -742,6 +749,10 @@ class KeybindDialog(QDialog):
         added = has_global and view.adds_global(self.sidebar.selection, self._hidden)
         parts = [view.selection_summary(self.sidebar.selection, shown, self.sidebar.rows, added),
                  view.hidden_text(n_hidden)]
+        excluded = sorted({r.mod for r in self.sidebar.rows if r.excluded}, key=str.casefold)
+        if excluded:
+            parts.append(f"{len(excluded)} mod{'s' if len(excluded) != 1 else ''} excluded from conflicts")
+        self.selection_text.setToolTip("\n".join(excluded))
         self.selection_text.setText(" · ".join(p for p in parts if p))
 
     def _first_bind(self) -> QModelIndex | None:
@@ -909,6 +920,7 @@ class KeybindDialog(QDialog):
         self._keys_changed()
         self._hidden = {c for c in str(self._store.get("hidden_contexts", "") or "").split("\n")
                         if c}
+        self._excluded_mods = set(str(self._store.get("excluded_mods", "") or "").splitlines())
         self._overrides = load_overrides(self._store.get("context_overrides"))
 
     def _store_names(self, key: str) -> list[str]:
