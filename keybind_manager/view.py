@@ -520,6 +520,7 @@ class Filter:
     keys: frozenset[str] = frozenset()
     # Key group names (KEY_GROUPS); a bind in any checked group passes, ORed with ``keys``.
     key_groups: frozenset[str] = frozenset()
+    summary_ids: frozenset[int] | None = None
     # ``text`` parsed once here, not per bind; a bad one is in ``error`` and accepts all.
     parsed: query.Query = field(init=False, repr=False, compare=False)
 
@@ -531,6 +532,8 @@ class Filter:
         return self.parsed.error
 
     def accepts(self, b: Keybind, result: ScanResult) -> bool:
+        if self.summary_ids is not None and b.id not in self.summary_ids:
+            return False
         if self.device != "All" and device(b) != self.device:
             return False
         if (self.keys or self.key_groups) and key_parts(b)[1] not in self.keys \
