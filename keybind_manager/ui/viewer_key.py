@@ -81,7 +81,7 @@ class ViewerKeyDialog(QDialog):
         layout.addWidget(buttons)
         self.combo.currentIndexChanged.connect(self.update_conflicts)
         self.search.textChanged.connect(self._filter)
-        self.search.returnPressed.connect(self.combo.showPopup)
+        self.search.installEventFilter(self)
         for button in buttons.buttons():
             button.setAutoDefault(False)
         self._filter("")
@@ -117,6 +117,10 @@ class ViewerKeyDialog(QDialog):
             self.update_conflicts()
 
     def eventFilter(self, obj, event):
+        if (obj is self.search and event.type() == QEvent.Type.KeyPress
+                and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)):
+            self.combo.showPopup()
+            return True  # Keep the key from activating the dialog's default Save button.
         if obj is self.capture and self.capture.isChecked():
             if event.type() == QEvent.Type.FocusOut:
                 self.capture.setChecked(False)

@@ -1211,6 +1211,27 @@ class TestDialog(unittest.TestCase):
         self.assertTrue(d.save_box.isEnabled())
         self.assertTrue(d.rescan_btn.isEnabled())
 
+    def test_viewer_search_enter_opens_choices_without_saving(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from keybind_manager.ui.viewer_key import ViewerKeyDialog
+
+        for key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            with self.subTest(key=key), TemporaryDirectory() as root:
+                path = Path(root) / "Magelight.json"
+                d = self.open(viewer_settings=(path, None))
+                d.viewer_button.click()
+                picker = d.findChild(ViewerKeyDialog)
+                picker.search.setFocus()
+                picker.search.setText("F10")
+                self.assertTrue(picker.save_button.isEnabled())
+                QTest.keyClick(picker.search, key)
+                self.assertFalse(path.exists())
+                self.assertTrue(picker.isVisible())
+                self.assertTrue(picker.combo.view().isVisible())
+                picker.combo.hidePopup()
+                picker.reject()
+
 
 @unittest.skipIf(QApplication is None, "PyQt6 not available")
 class TestKeyFilterDialog(unittest.TestCase):
