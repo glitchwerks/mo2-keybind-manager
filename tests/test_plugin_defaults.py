@@ -2,12 +2,17 @@
 from __future__ import annotations
 
 import dataclasses
+import json
+from pathlib import Path
 import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
 import zlib
 from struct import pack
 
 from keybind_manager import conflicts, view
 from keybind_manager.model import BindStatus, KeyChord, ParseResult
+from keybind_manager.parsers import plugin_defaults
 from keybind_manager.scanner import reapply, scan, to_json
 from keybind_manager.snapshot import capture
 from keybind_manager.vfs import DirVfs, OrganizerVfs
@@ -58,6 +63,58 @@ MASTERS = ("Skyrim.esm", "obody.ESP", "Other.esm")
 
 class TestPluginDefaults(unittest.TestCase):
     """Exercise real scan output, including source details and conflicts."""
+
+    def test_rules_travel_with_plugin(self):
+        from tools.deploy import deploy
+        from tools.package_plugin import build_zip
+
+        path = "keybind_manager/rules/plugin_defaults.json"
+        with TempTree({"plugins/placeholder": ""}) as root:
+            with ZipFile(build_zip(root)) as archive:
+                self.assertIn(path, archive.namelist())
+                data = archive.read(path)
+            deploy(root)
+            self.assertEqual((Path(root) / "plugins" / path).read_bytes(), data)
+            self.assertEqual(json.loads(data)[0]["plugin"], "OBody.esp")
+
+    def test_snapshot_freezes_an_additional_mapping_and_skips_invalid_entries(self):
+        from .test_save_keys import save_bytes
+
+        rule = dict(plugin="Example.esm", local="001ABC", editor_id="AnotherQuest",
+                    script="InputScript", prop="Toggle", action="Toggle light")
+        obody = dict(plugin="OBody.esp", local="000D6A", editor_id="OBodyNGQuest",
+                     script="OBodyNGScript", prop="PresetKey", action="Custom label")
+        bad = [None, {}, dict(rule, local="1000000"), dict(rule, local=True),
+               dict(rule, script=" "), dict(rule, plugin="../Example.esm"),
+               dict(rule, action="Duplicate")]
+        files = {BASE: plugin(), "Hero.ess": save_bytes(33),
+                 "mods/Example/Example.esm": plugin(
+                     35, local=0x1ABC, script=b"InputScript", prop=b"Toggle"
+                 ).replace(b"OBodyNGQuest", b"AnotherQuest"),
+                 "rules.json": json.dumps([rule, *bad, obody])}
+        with TempTree(files) as root:
+            path = Path(root) / "rules.json"
+            with patch.object(plugin_defaults, "RULES_PATH", path, create=True):
+                snap = capture(DirVfs(root, load_order=("Example.esm", "OBody.esp")))
+                path.write_text("[]", encoding="utf-8")
+                result = scan(snap, save_path=str(Path(root) / "Hero.ess"))
+        rows = [(b.action, b.chord.code) for b in result.binds
+                if b.mod in ("Example", "OBody Next Generation")]
+        self.assertEqual(rows, [("Toggle light", 35), ("Custom label", 33)])
+        self.assertEqual(sum("plugin_defaults.json" in w for w in result.warnings),
+                         len(bad))
+
+    def test_missing_or_invalid_file_preserves_other_sources(self):
+        for data in (None, "{", "{}", b"\xff"):
+            with self.subTest(data=data), TempTree({BASE: plugin()}) as root:
+                path = Path(root) / "rules.json"
+                if data is not None:
+                    path.write_bytes(data if isinstance(data, bytes) else data.encode())
+                with patch.object(plugin_defaults, "RULES_PATH", path, create=True):
+                    result = scan(capture(DirVfs(root, load_order=("OBody.esp",))))
+                self.assertTrue(any("plugin_defaults.json" in w for w in result.warnings))
+                self.assertTrue(result.binds)
+                self.assertFalse(any(b.mod == "OBody Next Generation" for b in result.binds))
 
     def test_organizer_limits_reads_to_active_declaring_and_dependent_files(self):
         class Plugins:

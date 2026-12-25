@@ -1,7 +1,8 @@
 # Keybind Manager architecture
 
-This describes the 1.3.0 plugin on `main` and the optional 0.2.0 Magelight
-viewer. For installation see the [README](../../README.md#install). For tests
+This guide covers the 1.4.0 MO2 plugin (#53) and the optional 0.2.0
+Magelight viewer.
+For installation see the [README](../../README.md#install). For tests
 and releases see [Contributing](../CONTRIBUTING.md). Version sources are
 `keybind_manager/plugin_tools.py:L9-L9` and `Magelight/KeybindManager/manifest.json:L1-L6`.
 
@@ -13,7 +14,7 @@ and releases see [Contributing](../CONTRIBUTING.md). Version sources are
 | **Launch through MO2** | With the companion enabled, the launch callback takes a fresh snapshot for `skse64_loader.exe` or `NolvusLauncher.exe`. There is no selected save. | A filtered JSON export in Overwrite for the [in-game viewer](in-game-keybind-viewer.md). The callback allows launch even if export fails. |
 
 See `keybind_manager/plugin_tools.py:L19-L48` and `L81-L96`,
-`keybind_manager/ui/dialog.py:L47-L67`, `L494-L546` and `L919-L944`, and
+`keybind_manager/ui/dialog.py:L47-L67`, `L501-L553` and `L932-L957`, and
 `keybind_manager/viewer.py:L18-L52`.
 
 ### Capture and file priority
@@ -30,7 +31,7 @@ See `keybind_manager/vfs.py:L235-L256` and `L266-L325`.
 listings and plugin candidates. It leaves file contents for the readers. This
 lets the dialog worker use a `SnapshotVfs` without calling MO2. The scanner
 warns about uncaptured lookups. Tests use `DirVfs` over synthetic profiles
-(`keybind_manager/snapshot.py:L1-L13` and `L100-L129`,
+(`keybind_manager/snapshot.py:L1-L13` and `L101-L131`,
 `keybind_manager/scanner.py:L95-L99`, `keybind_manager/vfs.py:L126-L165`).
 
 ### From a source to a row
@@ -45,7 +46,7 @@ A row's **owner** determines the mod label and same-mod comparisons. Its
 **source** records where the displayed value came from. Layers retain
 superseded values or copies when available. For example, patching a keymap
 can change the source without changing the owner
-(`keybind_manager/model.py:L68-L112`, `keybind_manager/conflicts.py:L44-L51`).
+(`keybind_manager/model.py:L69-L113`, `keybind_manager/conflicts.py:L44-L51`).
 
 | Source | Resolution | Evidence |
 | --- | --- | --- |
@@ -53,7 +54,7 @@ can change the source without changing the owner
 | SKSE settings | Explicit rules supply config paths and setting names. Later files in a rule can override individual settings. The first available config's original provider owns the bind. | `keybind_manager/parsers/skse_rules.py:L162-L210` |
 | ENB and ReShade | Read the winning INI's input section. Lower copies can supply layers for the same key. The earliest matching origin determines the owner, with the INI type used for game-root or Overwrite origins. These keys start in Global. | `keybind_manager/parsers/game_root.py:L15-L41` and `L57-L65` |
 | Game controls | One winning loose map owns the entire table. Without a loose map, Vanilla owns the fallback. Readable custom text changes matching context, event and device entries. | `keybind_manager/parsers/controlmap.py:L212-L283`, `tests/test_controlmap.py:L99-L122` |
-| Quest defaults and saves | The OBody NG rule identifies the quest property. The reader checks the latest matching record first. A saved value or explicit clear replaces the matching default and retains its source as a layer. | `keybind_manager/parsers/plugin_defaults.py:L33-L72`, `keybind_manager/parsers/save_keys.py:L129-L171`, `keybind_manager/scanner.py:L102-L118` |
+| Quest defaults and saves | The [quest rules](../../keybind_manager/rules/plugin_defaults.json) map a plugin, quest and script property to an action. Both the plugin and save readers use these mappings. The reader checks the latest matching record first. A saved value or explicit clear replaces the matching default and retains its source as a layer. | `keybind_manager/parsers/plugin_defaults.py:L36-L114`, `keybind_manager/parsers/save_keys.py:L129-L175`, `keybind_manager/scanner.py:L102-L118` |
 
 ### What a save can establish
 
@@ -63,8 +64,8 @@ missing selection and reports the reason. The ESS reader and SKSE co-save
 handler can contribute independently. A valid saved key or explicit clear
 supersedes the OBody quest default. A missing or ambiguous value cannot
 confirm a key (`keybind_manager/vfs.py:L204-L222`,
-`keybind_manager/ui/dialog.py:L466-L492`, `tests/test_save_keys.py:L78-L128`,
-`tests/test_plugin_defaults.py:L227-L254`, `tests/test_hotkey_handlers.py:L201-L215`).
+`keybind_manager/ui/dialog.py:L473-L499`, `tests/test_save_keys.py:L78-L128`,
+`tests/test_plugin_defaults.py:L284-L311`, `tests/test_hotkey_handlers.py:L201-L215`).
 
 The save-bound MCM detector looks for script evidence to flag possible gaps.
 It does not decode arbitrary SkyUI controls. A confirmed save row removes
@@ -88,13 +89,18 @@ GlobalValue or PropertyValue have a separate limitation
    `reapply` resolves [context overrides](context-overrides.md), numbers rows
    and rebuilds findings. Numeric IDs belong to one result. Stored overrides
    use owner and setting (`keybind_manager/scanner.py:L84-L138` and `L173-L179`,
-   `keybind_manager/model.py:L105-L112`).
-3. Exact matches, overlaps and modifier warnings require a chord with status
+   `keybind_manager/model.py:L106-L113`).
+3. Confirmed exact matches, overlaps and modifier warnings require a chord with status
    `DEFAULT` or `SET_IN_GAME`. A quest's `PLUGIN_DEFAULT` is only a starting
    value. Global participates across contexts. A group with one owner becomes
    a **Same mod** note. A separate pass reports unpaired modifiers even though
-   they lack a chord (`keybind_manager/model.py:L29-L45` and `L110-L112`,
-   `keybind_manager/conflicts.py:L28-L109`).
+   they lack a chord (`keybind_manager/model.py:L29-L45` and `L111-L113`,
+   `keybind_manager/conflicts.py:L28-L110`).
+4. With **Assumed/Default Conflicts** enabled, the dialog checks visible rows again
+   with plugin defaults included. It adds only conflicts and overlaps involving
+   those defaults, with a separate count. Saved keys and explicit clears still
+   take precedence (#50, `keybind_manager/view.py:L283-L301`,
+   `keybind_manager/ui/dialog.py:L622-L630`, `tests/test_dialog.py:L931-L984`).
 
 ### Which rows does each view use?
 
@@ -105,16 +111,16 @@ GlobalValue or PropertyValue have a separate limitation
 | Mod contexts and Viewer key | Both use the full dialog scan, including hidden contexts. Shortcut checks consider eligible keys and modifiers, including supported saved keys. |
 | In-game viewer | Uses eligible chords from the launch scan after applying overrides and excluding hidden contexts. It cannot see the dialog's save or table filters. |
 
-See `keybind_manager/ui/dialog.py:L494-L503`, `L577-L580`, `L612-L627` and
-`L672-L689`, `keybind_manager/viewer_key.py:L31-L36` and
+See `keybind_manager/ui/dialog.py:L501-L510`, `L584-L587`, `L619-L639` and
+`L684-L701`, `keybind_manager/viewer_key.py:L31-L36` and
 `keybind_manager/viewer.py:L18-L52`.
 
 ## Release boundaries
 
 [The 1.4.0 tracker](https://github.com/glitchwerks/mo2-keybind-manager/issues/53)
 covers JSON quest mappings, opt-in checks for assumed defaults, sidebar
-Expand All and Collapse All, and shortcut search and capture. Those changes
-are on `feature-1.4.0` (PRs #54–#57), outside the 1.3.0 behavior above.
+Expand All and Collapse All, and shortcut search and capture. These changes
+landed in PRs #54–#57 after the 1.3.0 release.
 [Live input monitoring](https://github.com/glitchwerks/mo2-keybind-manager/issues/37)
 is a separate proposal.
 

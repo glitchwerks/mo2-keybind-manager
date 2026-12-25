@@ -8,10 +8,14 @@ which mods share a key and where each binding came from. By default, the
 table groups bindings by key and lists conflicts first. MO2 remembers your
 grouping and device choices.
 
-**Version 1.3.0** leaves mod bindings and saves unchanged. MO2 stores your
+Keybind Manager leaves mod bindings and saves unchanged. MO2 stores your
 display preferences and context overrides. With the optional viewer enabled,
 the plugin also writes a launch export to Overwrite. Saving a viewer shortcut
 updates Magelight settings.
+
+[Version 1.4.0](CHANGELOG.md#140---2026-12-24) adds optional checks for
+assumed defaults, sidebar expansion controls and viewer shortcut search
+and capture.
 
 ## Finding a conflict
 
@@ -40,7 +44,7 @@ them to one key table, and shows where the same key is claimed twice.
 Requires Mod Organizer 2.5 or later (PyQt6). Download the ZIPs you need from
 [Releases](https://github.com/glitchwerks/mo2-keybind-manager/releases).
 
-1. **MO2 plugin** — Close MO2 and extract `keybind-manager-1.3.0.zip` into
+1. **MO2 plugin** — Close MO2 and extract `keybind-manager-1.4.0.zip` into
    MO2's `plugins/` folder. Check that `plugins/keybind_manager/__init__.py`
    exists, then restart MO2 and open **Tools → Keybind Manager**.
 2. **Optional in-game viewer** — With Magelight UI 1.12.0 or newer installed,
@@ -65,6 +69,14 @@ Keybind Manager does the file reading and code translation for you, honors
 MO2's virtual file system (winning copy, Overwrite, Root Builder `Root/`
 folders), and reports conflicts with source details where available. Select a Skyrim
 save to check supported MCM controls and Extended Hotkey System assignments.
+
+## Browsing contexts
+
+Right-click the left sidebar and choose **Expand All** to see each context's
+mods, including Global. **Collapse All** leaves the context names visible.
+Use the arrow beside a context to change it individually. Your filters,
+selection and hidden contexts stay in place. Rescanning keeps the tree as
+you left it until you close the dialog.
 
 ## Opening files
 
@@ -136,8 +148,16 @@ default may still be available.
 
 **Plugin default** shows the initial key from the winning quest record.
 For example, OBody NG 5.2.0 ships with **O**. Your character may use a different
-key. Plugin defaults stay out of conflict checks even if you change the context.
-The mod can still appear under **Known limits** because the saved key is unknown.
+key. Enable **Assumed/Default Conflicts** to check for possible conflicts and
+overlaps when no save is selected or the save cannot confirm a key. For
+example, OBody's default **O** may overlap Open Animation Replacer's
+**LShift + O**. Select either row for details. The count beside the checkbox
+is separate from confirmed totals. Save warnings remain visible.
+
+The setting starts off and is remembered when you close the dialog. A saved
+key always takes precedence, even when it matches the default. **Unbound**
+suppresses the default entirely.
+The mod can still appear under **Known limits** when the saved key is unknown.
 
 Select the row to see the declaring plugin, quest, script property and winning
 file. You can show a binary plugin or save in its folder or copy its path.
@@ -178,6 +198,7 @@ rows marked solely as Same mod.
 | Same mod | one owner for every bind in a conflict, overlap or modifier warning |
 | Overlap | same key and context, bare vs with modifiers (G vs LShift + G) |
 | Modifier warning | a bare key that another bind uses as its modifier |
+| Assumed | possible conflict or overlap involving a plugin default when **Assumed/Default Conflicts** is on |
 | Unpaired | a modifier setting with no key to pair with |
 
 ## Setting a context yourself
@@ -190,7 +211,7 @@ remove that setting too.
 
 [Context overrides](docs/design/context-overrides.md) take effect immediately
 and are shared across profiles in the same MO2 instance. They change where
-an eligible key is checked. A plugin default stays out of conflict checks.
+an eligible key is checked. A context change alone cannot confirm a plugin default.
 
 ## Optional in-game viewer
 
@@ -200,8 +221,15 @@ search actions or chords, and filter by context and device. The viewer remembers
 your choices per profile when local storage is available. **Reset** shows all visible bindings.
 
 With the companion enabled, **Viewer key…** in Keybind Manager checks the shortcut
-against the full profile, including hidden contexts and modified chords. Choose a
-key or **Launcher only**. Saving updates Magelight settings for every profile
+against the full profile, including hidden contexts and modified chords. Type a
+key name to narrow the list or click **Capture key** and press a key. **Esc**
+cancels capture. [Magelight's viewer shortcuts](https://github.com/Severause/MagelightUI/blob/main/docs/TROUBLESHOOTING.md#magelightjson)
+accept one key. A modifier combination leaves the previous choice intact.
+
+**In use** marks keys with known assignments. Select one to see the mods,
+actions and contexts before choosing **Save anyway**. **Reserved** keys
+cannot be saved. Choose **Launcher only** to disable the shortcut.
+Saving updates Magelight settings for every profile
 using the same file. Launching `skse64_loader.exe`
 or `NolvusLauncher.exe` through MO2 refreshes
 `Overwrite/SKSE/Plugins/KeybindManager/viewer.json` with context overrides
@@ -240,11 +268,17 @@ tags, supported versions and payload validation in the mod handler.
 
 ## Adding a plugin default
 
-Add a verified quest property to `RULES` in
-`keybind_manager/parsers/plugin_defaults.py` and a synthetic record in
-`tests/test_plugin_defaults.py`. Verify that the script uses the integer as
-a single Papyrus key code. Use the declaring plugin's local FormID. The scanner
-resolves each patch's master index and checks the winning record in load order.
+Copy the OBody NG entry in `keybind_manager/rules/plugin_defaults.json`.
+Set `plugin` to the declaring filename, `local` to its local FormID (one to
+six hexadecimal digits without a load-order prefix), and `editor_id` to the
+quest's Editor ID. Set `script` and `prop` to the attached script and integer
+auto-property. Give the control a unique `action` label within its mod.
+
+Verify that the script uses the integer as a single Papyrus key code and
+add a synthetic record to `tests/test_plugin_defaults.py`. The scanner reads
+the key from the winning plugin record. The same mapping identifies saved
+values and explicit clears. Rescan after editing. Invalid entries produce
+warnings and leave other mappings available.
 
 ## Development
 
@@ -305,7 +339,7 @@ deployed and the script exits 1. `--dry-run` previews every target.
 
 Deploy also writes a `BUILD` stamp into the installed folder: the git short SHA of the
 working copy, with `-dirty` appended if tracked files have uncommitted changes. The
-dialog title shows it (for example `Keybind Manager 1.3.0 · abc1234-dirty`), so you can
+dialog title shows it (for example `Keybind Manager 1.4.0 · abc1234-dirty`), so you can
 tell which build MO2 is running. Release zips have no `BUILD` file, so their title shows
 only the version.
 

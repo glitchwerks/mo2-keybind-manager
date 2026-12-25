@@ -22,7 +22,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from .keycodes import chord_label, label
-from .model import GLOBAL, Finding, Keybind, Severity
+from .model import GLOBAL, BindStatus, Finding, Keybind, Severity
 
 
 def _contexts(binds: list[Keybind]) -> set[str]:
@@ -51,8 +51,9 @@ def _note(text: str, group) -> str:
     return f"{text} (all from {next(iter(owners))})" if len(owners) == 1 else text
 
 
-def find(binds: list[Keybind]) -> list[Finding]:
-    bound = [b for b in binds if b.counts]
+def find(binds: list[Keybind], *, include_defaults: bool = False) -> list[Finding]:
+    bound = [b for b in binds if b.counts or (
+        include_defaults and b.status is BindStatus.PLUGIN_DEFAULT and b.chord)]
     found: dict[tuple, Finding] = {}
 
     def add(severity: Severity, members, summary: str):

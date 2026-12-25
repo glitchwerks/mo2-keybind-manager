@@ -5,6 +5,27 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
+### Added
+
+- **Assumed/Default Conflicts** checks for possible conflicts and overlaps
+  when a save cannot confirm a plugin key. Turn it on to see a separate
+  count without changing confirmed totals. Saved keys and explicit clears
+  take precedence (#50).
+- **Expand All** and **Collapse All** in the context sidebar's right-click
+  menu keep your selection, filters and hidden contexts intact. The tree
+  remembers its expansion state across rescans in the same session (#51).
+
+### Changed
+
+- **Viewer key…** supports search and single-key capture. The list flags
+  reserved keys and existing assignments. Select an occupied key to see
+  which mods, actions and contexts use it before saving (#45).
+- **Quest key mappings** now live in `keybind_manager/rules/plugin_defaults.json`.
+  The plugin and save readers use the same mapping for OBody NG. Contributors
+  can add supported quest properties without editing Python (#43).
+
 ## [1.3.0] - 2026-12-23
 
 ### Added

@@ -6,7 +6,7 @@ from typing import List, Optional
 import mobase
 from PyQt6.QtGui import QIcon
 
-VERSION = mobase.VersionInfo(1, 3, 0)
+VERSION = mobase.VersionInfo(1, 4, 0)
 LOG = logging.getLogger(__name__)
 
 

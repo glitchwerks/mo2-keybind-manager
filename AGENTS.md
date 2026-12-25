@@ -38,6 +38,7 @@ view logic run without Qt.
 - Each parser registered in `parsers/__init__.py` exposes a `PARSER` with
   `name` and `parse(vfs) -> ParseResult`.
   `rules/skse_keybinds.json` holds a hand-written rule for each SKSE plugin.
+  `rules/plugin_defaults.json` maps quest properties for the plugin and save readers.
 - `scanner.py` adds `SaveKeysParser` for a selected save. After parsing,
   `handlers/` applies mod behavior such as Extended Hotkey System. The scanner
   applies `rules/frameworks.json` and `rules/contexts.json`, merges saved values
@@ -81,7 +82,8 @@ view logic run without Qt.
   shipped the declaring file. For `controlmap.txt`, the winning provider owns the whole
   map ([#22](https://github.com/glitchwerks/mo2-keybind-manager/issues/22)).
   The bundled fallback belongs to Vanilla.
-- Use `Keybind.counts` for chord comparisons. Unbound, unregistered,
-  replaced, unconfirmed and plugin-default rows stay out. The engine
-  reports unpaired modifiers separately.
+- Use `Keybind.counts` for confirmed chord comparisons. Unbound, unregistered,
+  replaced, unconfirmed and plugin-default rows stay out. The optional
+  `view.with_assumed_defaults` check counts possible conflicts and overlaps
+  separately. The engine reports unpaired modifiers separately.
 - Identify SKSE config keys only through explicit rules. Never infer them from setting names.

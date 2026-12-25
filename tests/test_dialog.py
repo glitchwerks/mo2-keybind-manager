@@ -144,6 +144,75 @@ class TestDialog(unittest.TestCase):
             picker.save_button.click()
             self.assertEqual(json.loads(path.read_bytes())["hotkeys"]["KeybindManager/viewer"], 68)
 
+    def test_viewer_search_previews_uses_and_reservations_before_selection(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from keybind_manager.ui.viewer_key import ViewerKeyDialog
+
+        with TemporaryDirectory() as root:
+            path = Path(root) / "Magelight.json"
+            d = self.open(viewer_settings=(path, None))
+            d.viewer_button.click()
+            p = d.findChild(ViewerKeyDialog)
+            self.assertIn("In use", p.combo.itemText(p.combo.findData(0x22)))
+            self.assertIn("Reserved", p.combo.itemText(p.combo.findData(0xC9)))
+            p.search.setText("page")
+            self.assertEqual(p.combo.count(), 2)
+            p.search.setText("pageup")
+            self.assertEqual(p.combo.currentData(), 0xC9)
+            self.assertFalse(p.save_button.isEnabled())
+            p.search.setText("zzzz")
+            self.assertEqual(p.combo.count(), 0)
+            self.assertFalse(p.save_button.isEnabled())
+            p.search.setText("g")
+            self.assertEqual(p.combo.currentData(), 0x22)
+            self.assertIn("Toggle HUD", p.details.toPlainText())
+            p.search.setText("launcher")
+            self.assertEqual(p.combo.currentData(), 0)
+            p.reject()
+            self.assertFalse(path.exists())
+
+    def test_viewer_capture_rejects_combinations_and_never_saves_implicitly(self):
+        from PyQt6.QtCore import QEvent
+        from PyQt6.QtGui import QKeyEvent
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from keybind_manager.ui.viewer_key import ViewerKeyDialog
+
+        with TemporaryDirectory() as root:
+            path = Path(root) / "Magelight.json"
+            d = self.open(viewer_settings=(path, None))
+            d.viewer_button.click()
+            p = d.findChild(ViewerKeyDialog)
+            capture = p.findChild(QPushButton, "captureKey")
+            self.assertIsNotNone(capture)
+            capture.click()
+            QTest.keyClick(capture, Qt.Key.Key_G, Qt.KeyboardModifier.ControlModifier)
+            self.assertIn("one key", p.status.text())
+            self.assertEqual(p.combo.currentData(), 0x57)
+            self.assertFalse(p.save_button.isEnabled())
+            QTest.keyClick(capture, Qt.Key.Key_Escape)
+            self.assertTrue(p.isVisible())
+            self.assertEqual(p.combo.currentData(), 0x57)
+            for key, code in ((Qt.Key.Key_G, 34), (Qt.Key.Key_PageUp, 201),
+                              (Qt.Key.Key_Return, 28), (Qt.Key.Key_F10, 68)):
+                capture.click()
+                QTest.keyClick(capture, key)
+                self.assertEqual(p.combo.currentData(), code)
+                self.assertEqual(p.save_button.isEnabled(), code != 201)
+                self.assertFalse(path.exists())
+            with unittest.mock.patch("keybind_manager.ui.viewer_key.sys.platform", "win32"):
+                for key, scan_code, expected in ((Qt.Key.Key_PageUp, 0x149, 201),
+                                                 (Qt.Key.Key_Enter, 0x11C, 156),
+                                                 (Qt.Key.Key_F10, 0x44, 68)):
+                    capture.click()
+                    event = QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier,
+                                      scan_code, 0, 0)
+                    self.app.sendEvent(capture, event)
+                    self.assertEqual(p.combo.currentData(), expected)
+            p.save_button.click()
+            self.assertEqual(json.loads(path.read_bytes())["hotkeys"]["KeybindManager/viewer"], 68)
+
     def test_pills_match_the_mockup(self):
         d = self.open()
         texts = [p.text() for p in d.pills.values()]
@@ -227,6 +296,41 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(gameplay.binds, 18)
         self.assertEqual(next(r for r in tree if r.key == self.MENU).conflicts, 0)
         self.assertEqual(d.selection_text.text(), "Showing 19 binds")
+
+    def test_sidebar_bulk_actions_keep_selection_hidden_contexts_and_filters(self):
+        d = self.shown(self.open())
+        d.set_bind_override(d.result.binds[0].stable_key, "Global")
+        d.set_hidden({"Menu Mode"})
+        sb = d.sidebar
+        self.assertEqual(sb.contextMenuPolicy(), Qt.ContextMenuPolicy.ActionsContextMenu)
+        actions = {a.text(): a for a in sb.actions()}
+        key = self.gameplay_mods(d)[0]
+        self.click_row(d, key)
+        d.filter_box.setText("key:g")
+        selection = sb.selection
+        contexts = {"Global", "Gameplay", "Menu Mode"}
+
+        def check(folded):
+            self.assertEqual(sb.folded, folded)
+            for ctx in contexts:
+                idx = self.index_of(d, (ctx, None))
+                self.assertEqual(sb.isExpanded(idx), ctx not in folded)
+            self.assertEqual(sb.selection, selection)
+            self.assertEqual(d._hidden, {"Menu Mode"})
+            self.assertEqual(d.filter_box.text(), "key:g")
+
+        actions["Collapse All"].trigger()
+        check(contexts)
+        d.rescan()
+        self.assertTrue(d._worker.wait(5000))
+        self.app.processEvents()
+        check(contexts)
+        sb.expand(self.index_of(d, self.GAMEPLAY))
+        check(contexts - {"Gameplay"})
+        actions["Expand All"].trigger()
+        check(set())
+        sb.collapse(self.index_of(d, self.MENU))
+        check({"Menu Mode"})
 
     def test_clicking_a_context_filters_the_table_but_not_the_pills(self):
         d = self.shown(self.open())
@@ -824,6 +928,60 @@ class TestDialog(unittest.TestCase):
                 self.assertFalse(picker.details.toPlainText())
                 picker.reject()
 
+    def test_assumed_conflicts_follow_saved_key_and_preserve_confirmed_counts(self):
+        from keybind_manager.model import Severity
+        from keybind_manager.scanner import summary
+        from .helpers import TempTree
+        from .test_plugin_defaults import BASE, plugin
+        from .test_save_keys import save_bytes
+
+        files = {BASE: plugin(), "bad.ess": b"", "same.ess": save_bytes(24),
+                 "changed.ess": save_bytes(33), "clear.ess": save_bytes(-1),
+                 "mods/OAR/SKSE/Plugins/OpenAnimationReplacer.ini":
+                     "[UI]\nbEnableUI = true\nuToggleUIKey = 24\nuToggleUIKeyShift = 1\n"
+                     "uToggleUIKeyCtrl = 0\nuToggleUIKeyAlt = 0\n"}
+        with TempTree(files) as root:
+            paths = [os.path.join(root, name) for name in files if name.endswith(".ess")]
+            store = MemoryStore()
+            d = KeybindDialog(lambda: DirVfs(root, load_order=("OBody.esp",)),
+                              "NAC", store, saves=lambda: paths)
+            self.addCleanup(d.deleteLater)
+            self.addCleanup(d.reject)
+            self.app.processEvents()
+
+            def wait_row():
+                self.assertTrue(d._worker.wait(5000))
+                self.app.processEvents()
+                return next(b for b in d.result.binds if b.mod == "OBody Next Generation")
+
+            row = wait_row()
+            before = summary(d.result)
+            self.assertNotIn(row.id, d.result.by_bind)
+            self.assertFalse(d.assume_defaults.isChecked())
+            d.assume_defaults.click()
+            self.assertEqual(summary(d.result), before)
+            self.assertFalse(row.counts)
+            for index in (0, 1, 2, 3, 4, 0):
+                d.save_box.setCurrentIndex(index)
+                row = wait_row()
+                findings = d.result.by_bind.get(row.id, [])
+                assumed = [f for f in findings if f.severity is Severity.ASSUMED]
+                self.assertEqual(len(assumed), int(index in (0, 1)))
+                if assumed:
+                    self.assertIn("LShift + O", assumed[0].summary)
+                    self.assertIn("OBody", assumed[0].summary)
+                    self.assertIn("Assumed", view.detail(row, d.result).notes[0][1])
+                if index == 1:
+                    self.assertTrue(any("bad.ess" in w for w in d.result.warnings))
+                if index == 2:
+                    self.assertEqual([f.severity for f in findings], [Severity.OVERLAP])
+                if index == 4:
+                    self.assertIsNone(row.chord)
+            d._save()
+            self.assertEqual(store.data["assume_defaults"], "1")
+            d.assume_defaults.click()
+            self.assertNotIn(row.id, d.result.by_bind)
+
     def test_choose_change_and_clear_profile_save(self):
         from pathlib import Path
         from keybind_manager.ui.viewer_key import ViewerKeyDialog
@@ -1052,6 +1210,27 @@ class TestDialog(unittest.TestCase):
         self.assertIsNone(d._worker)
         self.assertTrue(d.save_box.isEnabled())
         self.assertTrue(d.rescan_btn.isEnabled())
+
+    def test_viewer_search_enter_opens_choices_without_saving(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from keybind_manager.ui.viewer_key import ViewerKeyDialog
+
+        for key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            with self.subTest(key=key), TemporaryDirectory() as root:
+                path = Path(root) / "Magelight.json"
+                d = self.open(viewer_settings=(path, None))
+                d.viewer_button.click()
+                picker = d.findChild(ViewerKeyDialog)
+                picker.search.setFocus()
+                picker.search.setText("F10")
+                self.assertTrue(picker.save_button.isEnabled())
+                QTest.keyClick(picker.search, key)
+                self.assertFalse(path.exists())
+                self.assertTrue(picker.isVisible())
+                self.assertTrue(picker.combo.view().isVisible())
+                picker.combo.hidePopup()
+                picker.reject()
 
 
 @unittest.skipIf(QApplication is None, "PyQt6 not available")

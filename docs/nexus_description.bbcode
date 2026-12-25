@@ -5,7 +5,7 @@ Find key conflicts in your active Mod Organizer 2 profile for Skyrim Special or 
 
 [size=4][b]Install[/b][/size]
 [list]
-[*]Close MO2 (2.5 or later). Extract [i]keybind-manager-1.3.0.zip[/i] into its [i]plugins[/i] folder. Check for [i]plugins\keybind_manager\__init__.py[/i] and restart MO2.
+[*]Close MO2 (2.5 or later). Extract [i]keybind-manager-1.4.0.zip[/i] into its [i]plugins[/i] folder. Check for [i]plugins\keybind_manager\__init__.py[/i] and restart MO2.
 [*]Optional in-game viewer. Install Magelight UI 1.12.0 or newer and enable [i]keybind-viewer-magelight-0.2.0.zip[/i] as a mod. The MO2 plugin includes the exporter. Check [b]Viewer key…[/b] before launching SKSE or Nolvus Launcher through MO2. Press F11 by default to browse the launch scan.
 [/list]
 
@@ -20,7 +20,7 @@ Find key conflicts in your active Mod Organizer 2 profile for Skyrim Special or 
 [/list]
 
 [size=4][b]Investigate a conflict[/b][/size]
-Press Ctrl+F and try [i]key:g[/i] or [i]key:g modifier:shift[/i]. Pick a mod in the sidebar to narrow the list. Global bindings can match every context. Use the eye to exclude a context from conflict checks. Press Ctrl+M to correct a context for one key or a whole mod.
+Press Ctrl+F and try [i]key:g[/i] or [i]key:g modifier:shift[/i]. Pick a mod in the sidebar to narrow the list. Right-click the tree for [b]Expand All[/b] and [b]Collapse All[/b]. Global bindings can match every context. Use the eye to exclude a context from conflict checks. Press Ctrl+M to correct a context for one key or a whole mod.
 
 [list]
 [*][b]Conflict[/b] — different mods use the same key and modifiers in the same context.
@@ -35,7 +35,7 @@ Press Ctrl+F and try [i]key:g[/i] or [i]key:g modifier:shift[/i]. Pick a mod in 
 [size=4][b]Known limits[/b][/size]
 [list]
 [*]Check unsupported SkyUI MCM keys, GlobalValue and PropertyValue keymaps and binary in-game remaps in Skyrim.
-[*]An unconfirmed quest default or Favorites slot stays out of conflict checks. The in-game viewer scans before character selection and omits save-only assignments.
+[*]Unconfirmed quest defaults and Favorites slots stay out of confirmed conflicts. The optional Assumed/Default Conflicts check lists possible conflicts and overlaps for quest defaults separately. The in-game viewer scans before character selection and omits save-only assignments.
 [*]Mods without a known context can appear as Gameplay (assumed). Left and right modifiers are distinct in conflict checks.
 [*]For new SKSE rules, include the mod name, config path and relevant example settings in your request. Keep game files and saves private.
 [/list]

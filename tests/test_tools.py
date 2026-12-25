@@ -25,6 +25,15 @@ class TestPackage(unittest.TestCase):
         self.assertIsNotNone(latest)
         self.assertEqual(package_plugin.plugin_version(), latest.group(1))
 
+    def test_install_guides_name_the_current_plugin_zip(self):
+        expected = f"keybind-manager-{package_plugin.plugin_version()}.zip"
+        for guide in ("README.md", "docs/design/in-game-keybind-viewer.md",
+                      "docs/nexus_description.bbcode"):
+            with self.subTest(guide=guide):
+                with open(os.path.join(REPO_ROOT, guide), encoding="utf-8") as source:
+                    names = re.findall(r"keybind-manager-\d+\.\d+\.\d+\.zip", source.read())
+                self.assertEqual(set(names), {expected})
+
     def test_zip_layout(self):
         with tempfile.TemporaryDirectory() as tmp:
             zip_path = package_plugin.build_zip(dist_dir=tmp)

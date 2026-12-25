@@ -5,8 +5,8 @@ only** and the [sidebar selection](context-sidebar.md). Each condition must
 pass. The text query can express alternatives and negation that the popup
 cannot represent, so editing either leaves the other intact. These controls
 replaced per-column exclusion menus in #23
-(`keybind_manager/ui/dialog.py:L192-L214` and `L649-L684`,
-`keybind_manager/view.py:L490-L524`).
+(`keybind_manager/ui/dialog.py:L199-L221` and `L661-L696`,
+`keybind_manager/view.py:L512-L546`).
 
 ## Query examples
 
@@ -23,7 +23,7 @@ values ignore case. `mod:` and `action:` match substrings. `modifier:` takes
 `shift`, `ctrl`, `alt` or `none`. The filter folds left and right modifier
 names together. Conflict checks preserve the underlying codes
 (`keybind_manager/query.py:L45-L54` and `L128-L145`,
-`keybind_manager/view.py:L461-L472`, `keybind_manager/conflicts.py:L54-L66`).
+`keybind_manager/view.py:L483-L494`, `keybind_manager/conflicts.py:L54-L67`).
 
 The operators are uppercase. `NOT` or a leading minus binds first, then
 `AND` (also implicit between terms), then `OR`. Parentheses override that order.
@@ -31,7 +31,7 @@ Ctrl+F focuses the box. Typing restarts a 150 ms timer. A malformed expression
 gets an outline and tooltip with the error position. The dialog retains the
 last valid query until the input is fixed or cleared
 (`tests/test_query.py:L125-L232`, `keybind_manager/ui/dialog.py:L124-L130`,
-`L192-L197` and `L649-L671`). The [in-game viewer](in-game-keybind-viewer.md)
+`L199-L204` and `L661-L683`). The [in-game viewer](in-game-keybind-viewer.md)
 has its own search implementation.
 
 ## Keys popup
@@ -51,10 +51,10 @@ has its own search implementation.
   summarizes the rest as `+N more`. Modifiers follow separately. The tooltip
   lists the full selection. The key tree is 120–280 px high and 100–340 px wide.
 
-See `keybind_manager/view.py:L511-L524` and `L540-L613`,
-`keybind_manager/ui/dialog.py:L270-L291`,
+See `keybind_manager/view.py:L533-L546` and `L562-L635`,
+`keybind_manager/ui/dialog.py:L277-L298`,
 `keybind_manager/ui/widgets.py:L359-L374`, `L425-L440` and `L548-L596`,
-and `tests/test_dialog.py:L1750-L1817` and `L1838-L1899`.
+and `tests/test_dialog.py:L1929-L1996` and `L2017-L2078`.
 
 ### Key groups
 
@@ -64,25 +64,26 @@ Keyboard A and gamepad A can share a label. They have separate counts in
 Letters and Gamepad, while checking the individual label can match both.
 Use the device selector to distinguish them. An unpaired modifier appears as
 `?` under Modifier keys. A row without a key or modifier appears as **—**
-under Other (`keybind_manager/view.py:L310-L351` and `L551-L573`).
+under Other (`keybind_manager/view.py:L332-L373` and `L573-L595`).
 
 A checked group includes keys that appear in later scans. A partially checked
 group has individual checks without a group selection. Unchecking one member
 of a selected group drops the group and keeps the other listed members as
 individual labels. This avoids a separate exclusion list
 (`keybind_manager/ui/widgets.py:L526-L542` and `L566-L583`,
-`tests/test_dialog.py:L1810-L1837` and `L1917-L1949`).
+`tests/test_dialog.py:L1989-L2016` and `L2096-L2128`).
 
 ## Row marks and persistence
 
 **Conflicts only** includes conflicts, overlaps, modifier warnings and unpaired
-modifiers. A bare key overlapping a combo marks the combo. A bare key used as
+modifiers. It also includes assumed conflicts and overlaps when enabled (#50).
+A bare key overlapping a combo marks the combo. A bare key used as
 a modifier gets the modifier warning. Same-mod notes alone do not qualify
-(`keybind_manager/view.py:L26-L28`, `L286-L307` and `L511-L518`).
+(`keybind_manager/view.py:L26-L29`, `L308-L329` and `L533-L540`).
 
 MO2 remembers device, grouping, key labels, group names and modifiers.
 The text query and Conflicts only start fresh. A jump to a binding outside
 the current filters clears them and selects All. Hidden contexts remain hidden
-(`keybind_manager/ui/dialog.py:L732-L747` and `L867-L898`).
+(`keybind_manager/ui/dialog.py:L744-L759` and `L879-L911`).
 
 [Architecture](README.md) · [Query tests](../../tests/test_query.py) · [Key filter tests](../../tests/test_view_key_filter.py)
