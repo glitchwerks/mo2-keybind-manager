@@ -54,7 +54,7 @@ has its own search implementation.
 See `keybind_manager/view.py:L533-L546` and `L562-L635`,
 `keybind_manager/ui/dialog.py:L277-L298`,
 `keybind_manager/ui/widgets.py:L359-L374`, `L425-L440` and `L548-L596`,
-and `tests/test_dialog.py:L1908-L1975` and `L1996-L2057`.
+and `tests/test_dialog.py:L1929-L1996` and `L2017-L2078`.
 
 ### Key groups
 
@@ -71,7 +71,7 @@ group has individual checks without a group selection. Unchecking one member
 of a selected group drops the group and keeps the other listed members as
 individual labels. This avoids a separate exclusion list
 (`keybind_manager/ui/widgets.py:L526-L542` and `L566-L583`,
-`tests/test_dialog.py:L1968-L1995` and `L2075-L2107`).
+`tests/test_dialog.py:L1989-L2016` and `L2096-L2128`).
 
 ## Row marks and persistence
 

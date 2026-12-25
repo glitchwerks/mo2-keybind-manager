@@ -20,7 +20,7 @@ opening a menu. The later Contexts… button opens the override editor (#17,
 
 See `keybind_manager/ui/sidebar.py:L153-L209` and `L259-L291`,
 `keybind_manager/view.py:L130-L210`, `keybind_manager/ui/dialog.py:L124-L130`
-and `L396-L434`, and `tests/test_dialog.py:L388-L417` and `L632-L648`.
+and `L396-L434`, and `tests/test_dialog.py:L300-L333`, `L388-L417` and `L632-L648`.
 
 ### Why Global rows can appear in a selection
 

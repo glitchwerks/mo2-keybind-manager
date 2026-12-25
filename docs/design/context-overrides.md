@@ -21,7 +21,7 @@ action's choice restores Global. Clearing the mod's choice leaves any
 individual choices in force. If the winning control map changes owner,
 overrides keyed to the previous owner no longer apply (#22,
 `keybind_manager/model.py:L89-L113`, `keybind_manager/scanner.py:L51-L57`
-and `L124-L137`, `tests/test_dialog.py:L2443-L2466`).
+and `L124-L137`, `tests/test_dialog.py:L2464-L2487`).
 
 The override changes context only. A plugin default, unbound key or
 unconfirmed Favorites slot stays out of confirmed chord comparisons. The optional
@@ -68,7 +68,7 @@ Two timing details matter when changing the UI (#34, PR #35).
 - The worker receives the choices at scan start. When the result arrives,
   the dialog reapplies the latest choices so an edit made during a scan
   survives (`keybind_manager/ui/dialog.py:L47-L66` and `L539-L552`,
-  `tests/test_dialog.py:L2699-L2718`).
+  `tests/test_dialog.py:L2720-L2739`).
 
 ## Storage and recovery
 
