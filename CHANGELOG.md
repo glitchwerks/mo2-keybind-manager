@@ -5,6 +5,8 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-26
+
 ### Added
 
 - Select a summary count to filter the table by conflicts, overlap or modifier

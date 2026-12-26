@@ -25,6 +25,17 @@ class TestPackage(unittest.TestCase):
         self.assertIsNotNone(latest)
         self.assertEqual(package_plugin.plugin_version(), latest.group(1))
 
+    def test_readme_links_to_current_changelog_section(self):
+        version = package_plugin.plugin_version()
+        with open(os.path.join(REPO_ROOT, "CHANGELOG.md"), encoding="utf-8") as changelog:
+            heading = re.escape(f"## [{version}] - ")
+            release = re.search("^" + heading + r"(\d{4}-\d{2}-\d{2})$",
+                                changelog.read(), re.MULTILINE)
+        self.assertIsNotNone(release)
+        anchor = version.replace(".", "") + "---" + release.group(1)
+        with open(os.path.join(REPO_ROOT, "README.md"), encoding="utf-8") as readme:
+            self.assertIn(f"[Version {version}](CHANGELOG.md#{anchor})", readme.read())
+
     def test_install_guides_name_the_current_plugin_zip(self):
         expected = f"keybind-manager-{package_plugin.plugin_version()}.zip"
         for guide in ("README.md", "docs/design/in-game-keybind-viewer.md",

@@ -1,6 +1,6 @@
 # Keybind Manager architecture
 
-This guide covers the 1.4.0 MO2 plugin (#53) and the optional 0.2.0
+This guide covers the 1.5.0 MO2 plugin (#69) and the optional 0.2.0
 Magelight viewer.
 For installation see the [README](../../README.md#install). For tests
 and releases see [Contributing](../CONTRIBUTING.md). Version sources are
@@ -14,7 +14,7 @@ and releases see [Contributing](../CONTRIBUTING.md). Version sources are
 | **Launch through MO2** | With the companion enabled, the launch callback takes a fresh snapshot for `skse64_loader.exe` or `NolvusLauncher.exe`. There is no selected save. | A filtered JSON export in Overwrite for the [in-game viewer](in-game-keybind-viewer.md). The callback allows launch even if export fails. |
 
 See `keybind_manager/plugin_tools.py:L19-L48` and `L81-L96`,
-`keybind_manager/ui/dialog.py:L47-L67`, `L501-L553` and `L932-L957`, and
+`keybind_manager/ui/dialog.py:L47-L67`, `L517-L572` and `L983-L1009`, and
 `keybind_manager/viewer.py:L18-L52`.
 
 ### Capture and file priority
@@ -64,7 +64,7 @@ missing selection and reports the reason. The ESS reader and SKSE co-save
 handler can contribute independently. A valid saved key or explicit clear
 supersedes the OBody quest default. A missing or ambiguous value cannot
 confirm a key (`keybind_manager/vfs.py:L204-L222`,
-`keybind_manager/ui/dialog.py:L473-L499`, `tests/test_save_keys.py:L78-L128`,
+`keybind_manager/ui/dialog.py:L489-L515`, `tests/test_save_keys.py:L78-L128`,
 `tests/test_plugin_defaults.py:L284-L311`, `tests/test_hotkey_handlers.py:L201-L215`).
 
 The save-bound MCM detector looks for script evidence to flag possible gaps.
@@ -96,31 +96,30 @@ GlobalValue or PropertyValue have a separate limitation
    a **Same mod** note. A separate pass reports unpaired modifiers even though
    they lack a chord (`keybind_manager/model.py:L29-L45` and `L111-L113`,
    `keybind_manager/conflicts.py:L28-L110`).
-4. With **Assumed/Default Conflicts** enabled, the dialog checks visible rows again
+4. With **Assumed/Default Conflicts** enabled, the dialog checks included mods again
    with plugin defaults included. It adds only conflicts and overlaps involving
    those defaults, with a separate count. Saved keys and explicit clears still
-   take precedence (#50, `keybind_manager/view.py:L283-L301`,
-   `keybind_manager/ui/dialog.py:L622-L630`, `tests/test_dialog.py:L931-L984`).
+   take precedence (#50, `keybind_manager/view.py:L271-L306`,
+   `keybind_manager/ui/dialog.py:L642-L663`, `tests/test_dialog.py:L1087-L1140`).
 
 ### Which rows does each view use?
 
 | View | Scope |
 | --- | --- |
-| [Context sidebar](context-sidebar.md) and summary | Hiding a context removes its rows and recomputes findings. The sidebar still lists hidden contexts so they can be restored. |
-| [Table and Keys popup](key-filtering.md) | Selection and filters narrow visible rows. They leave the summary and conflict calculation intact. |
+| [Context sidebar](context-sidebar.md) and summary | Hiding a context removes its rows. Excluding a mod keeps its rows visible but leaves it out of confirmed and assumed conflict checks across all contexts (#68). |
+| [Table and Keys popup](key-filtering.md) | Selecting a summary count narrows the rows alongside the other filters. The summary and conflict calculation stay intact (#66). |
 | Mod contexts and Viewer key | Both use the full dialog scan, including hidden contexts. Shortcut checks consider eligible keys and modifiers, including supported saved keys. |
 | In-game viewer | Uses eligible chords from the launch scan after applying overrides and excluding hidden contexts. It cannot see the dialog's save or table filters. |
 
-See `keybind_manager/ui/dialog.py:L501-L510`, `L584-L587`, `L619-L639` and
-`L684-L701`, `keybind_manager/viewer_key.py:L31-L36` and
+See `keybind_manager/ui/dialog.py:L517-L526`, `L602-L606`, `L631-L663`,
+`L687-L697` and `L716-L749`, `keybind_manager/viewer_key.py:L31-L36` and
 `keybind_manager/viewer.py:L18-L52`.
 
 ## Release boundaries
 
-[The 1.4.0 tracker](https://github.com/glitchwerks/mo2-keybind-manager/issues/53)
-covers JSON quest mappings, opt-in checks for assumed defaults, sidebar
-Expand All and Collapse All, and shortcut search and capture. These changes
-landed in PRs #54–#57 after the 1.3.0 release.
+[The 1.5.0 tracker](https://github.com/glitchwerks/mo2-keybind-manager/issues/69)
+covers summary filters (#66), mod exclusions (#68), readable selected
+counts (#72) and sizing the Key column for long chords (#73).
 [Live input monitoring](https://github.com/glitchwerks/mo2-keybind-manager/issues/37)
 is a separate proposal.
 
