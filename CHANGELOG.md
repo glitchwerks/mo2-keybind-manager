@@ -12,6 +12,11 @@ All notable changes to this project are documented here. This project adheres to
 - Exclude a mod from conflict checks across all contexts with its sidebar
   checkbox or **X**. Its bindings remain available in the full list (#68).
 
+### Fixed
+
+- Selected summary filters keep their full labels and gold highlight in
+  MO2 themes that add margins to checked buttons (#72).
+
 ## [1.4.0] - 2026-12-24
 
 ### Added
