@@ -120,6 +120,22 @@ class BindDelegate(QStyledItemDelegate):
     NOTE_H = 52
     HEAD_H = 36
     CHIP_H = 20
+    CODE_GAP = 6
+    MIN_KEY_WIDTH = 140
+
+    @classmethod
+    def key_width(cls, result: ScanResult) -> int:
+        """Measure the full scan once so filtering cannot resize the column."""
+        metrics = QFontMetrics(theme.font(theme.BODY, theme.FS_XS))
+        width = cls.MIN_KEY_WIDTH
+        for bind in result.binds:
+            mods, key = view.key_parts(bind)
+            end = paint_chord(None, 0, 0, mods, key, big=False,
+                              key_fg=theme.color("bone"), key_border=theme.color("line_hi"))
+            code = metrics.horizontalAdvance(view.code_text(bind))
+            note = metrics.horizontalAdvance(view.modifier_note(bind, result))
+            width = max(width, 2 * theme.SP_S + max(int(end) + cls.CODE_GAP + code, note))
+        return width
 
     def sizeHint(self, option, index):
         if index.data(KIND_ROLE) == "group":
@@ -167,7 +183,8 @@ class BindDelegate(QStyledItemDelegate):
                               key_fg=key_fg, key_border=border)
             p.setPen(theme.color("mute"))
             p.setFont(theme.font(theme.BODY, theme.FS_XS))
-            p.drawText(QRectF(end + 6, top, max(0.0, r.right() - end - 6), self.CHIP_H),
+            code_x = end + self.CODE_GAP
+            p.drawText(QRectF(code_x, top, max(0.0, r.right() - code_x), self.CHIP_H),
                        Qt.AlignmentFlag.AlignVCenter, rv.code)
             if rv.note:
                 p.setPen(theme.color("stamina_note"))

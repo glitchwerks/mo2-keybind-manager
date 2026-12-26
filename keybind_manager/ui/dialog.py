@@ -32,7 +32,8 @@ from ..scanner import (Overrides, dump_overrides, load_overrides, reapply, scan,
 from ..snapshot import capture
 from ..vfs import Vfs
 from . import theme
-from .bind_model import COL_KEY, COL_OPEN, ID_ROLE, KIND_ROLE, BindDelegate, BindModel
+from .bind_model import (COL_ACTION, COL_KEY, COL_MOD, COL_OPEN, ID_ROLE, KIND_ROLE,
+                         BindDelegate, BindModel)
 from .mod_contexts import ModContextsWindow
 from .paint import make_icon
 from .sidebar import ContextSidebar
@@ -346,8 +347,11 @@ class KeybindDialog(QDialog):
         header.setSectionsClickable(True)
         self.model.set_sort(COL_KEY, False)
         header.sectionClicked.connect(self._sort_clicked)
+        self._auto_key_width = BindDelegate.MIN_KEY_WIDTH
+        self._wanted_key_width = self._auto_key_width
         for col, (mode, width) in enumerate((
-                (QHeaderView.ResizeMode.Fixed, 2 * theme.GUTTER), (QHeaderView.ResizeMode.Interactive, 140),
+                (QHeaderView.ResizeMode.Fixed, 2 * theme.GUTTER),
+                (QHeaderView.ResizeMode.Interactive, self._auto_key_width),
                 (QHeaderView.ResizeMode.Stretch, 0), (QHeaderView.ResizeMode.Stretch, 0),
                 (QHeaderView.ResizeMode.Interactive, 100),
                 (QHeaderView.ResizeMode.Interactive, 98),
@@ -555,6 +559,8 @@ class KeybindDialog(QDialog):
         self._set_stale(False)
         # The worker saw the overrides as of scan start; keep any made since.
         self._full = reapply(result, self._overrides)
+        self._wanted_key_width = BindDelegate.key_width(self._full)
+        self._fit_key_column()
         self.viewer_button.setEnabled(self._viewer_settings is not None)
         self.footer_text.setText(view.footer_text(self._full))
         n = len(result.warnings)
@@ -812,8 +818,21 @@ class KeybindDialog(QDialog):
                                 b.chord is not None, view.context_choices(self._full.binds),
                                 view.override_label(b))
 
+    def _fit_key_column(self) -> None:
+        """Leave 90 px each for Mod and Action and respect a manually resized Key."""
+        if self.tree.columnWidth(COL_KEY) != self._auto_key_width:
+            return
+        other = sum(self.tree.columnWidth(col) for col in range(self.model.columnCount())
+                    if col not in (COL_KEY, COL_MOD, COL_ACTION))
+        available = self.tree.viewport().width() - other - 2 * 90
+        self._auto_key_width = max(BindDelegate.MIN_KEY_WIDTH,
+                                   min(available, self._wanted_key_width))
+        self.tree.setColumnWidth(COL_KEY, self._auto_key_width)
+
     def eventFilter(self, obj, event) -> bool:
         """Reset the sidebar on a handle double-click; note keyboard activation of the tree."""
+        if obj is self.tree.viewport() and event.type() == QEvent.Type.Resize:
+            self._fit_key_column()
         if obj is self.sidebar and event.type() == QEvent.Type.Resize and not self.sidebar_collapsed:
             # setSizes() can leave the splitter's list past the sidebar's min/max; re-sync it.
             width, total = self.sidebar.width(), sum(self.splitter.sizes())

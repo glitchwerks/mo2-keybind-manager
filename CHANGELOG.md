@@ -16,6 +16,8 @@ All notable changes to this project are documented here. This project adheres to
 
 - Selected summary filters keep their full labels and gold highlight in
   MO2 themes that add margins to checked buttons (#72).
+- The Key column uses available space to show long chords, key codes and
+  modifier warnings. Manually resized columns keep their width (#73).
 
 ## [1.4.0] - 2026-12-24
 

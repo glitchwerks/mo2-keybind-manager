@@ -984,6 +984,40 @@ class TestDialog(unittest.TestCase):
         target = next(b for b in d.result.binds if b.source.line and b.source.real_path)
         return d, target, calls
 
+    def test_key_column_fits_long_chords_and_codes_even_after_filtering(self):
+        from PyQt6.QtGui import QFontMetrics
+        from keybind_manager.model import KeyChord
+        from keybind_manager.ui import theme
+        from keybind_manager.ui.bind_model import COL_KEY
+        from keybind_manager.ui.paint import paint_chord
+
+        d = self.shown(self.open())
+        source = next(b for b in d.result.binds if b.counts)
+        d.resize(1800, 860)
+        self.app.processEvents()
+        metrics = QFontMetrics(theme.font(theme.BODY, theme.FS_XS))
+        note = next(row.note for row in d.model.rows.values() if row.note)
+        self.assertGreaterEqual(d.tree.columnWidth(COL_KEY),
+                                metrics.horizontalAdvance(note) + theme.SP_L)
+        binds = [dataclasses.replace(source, chord=KeyChord(code, frozenset(mods)))
+                 for code, mods in ((87, [29, 42]), (183, [29]))]
+        d.filter_box.setText("key:Z")
+        d._scanned(dataclasses.replace(d._full, binds=binds))
+        width = d.tree.columnWidth(COL_KEY)
+        d.filter_box.clear()
+        d._refresh()
+        self.assertEqual(len(d.model.rows), 2)
+        self.assertEqual(d.tree.columnWidth(COL_KEY), width)
+        for row in d.model.rows.values():
+            end = paint_chord(None, theme.SP_S, 0, row.modifiers, row.key, big=False,
+                              key_fg=theme.color("bone"), key_border=theme.color("line_hi"))
+            self.assertGreaterEqual(width, end + 6 + metrics.horizontalAdvance(row.code), row.key)
+
+        d.tree.setColumnWidth(COL_KEY, 160)
+        d.resize(1600, 860)
+        d._scanned(d._full)
+        self.assertEqual(d.tree.columnWidth(COL_KEY), 160)
+
     def test_long_save_name_leaves_details_and_action_visible(self):
         from .helpers import TempTree
         from .test_plugin_defaults import BASE, plugin
