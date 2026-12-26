@@ -5,6 +5,12 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- Use the new **Mods** sidebar tab to hide a mod's bindings across all
+  contexts. Mods excluded from conflict checks in 1.5.0 start hidden.
+  Check them again to restore them. The in-game viewer is unchanged (#77).
+
 ## [1.5.0] - 2026-12-26
 
 ### Added

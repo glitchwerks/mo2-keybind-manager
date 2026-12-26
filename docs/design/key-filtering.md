@@ -2,8 +2,10 @@
 
 The MO2 table combines a text query, the Keys popup, a device, **Conflicts
 only** and the [sidebar selection](context-sidebar.md). Each condition must
-pass. The text query can express alternatives and negation that the popup
-cannot represent, so editing either leaves the other intact. These controls
+pass. The dialog removes hidden mods before applying these filters and
+counting keys in the popup (#77). A text query can express alternatives and
+negation that the popup cannot represent. Editing either leaves the other
+intact. These controls
 replaced per-column exclusion menus in #23
 (`keybind_manager/ui/dialog.py:L199-L221` and `L661-L696`,
 `keybind_manager/view.py:L512-L546`).

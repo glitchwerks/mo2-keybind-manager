@@ -13,17 +13,17 @@ display preferences and context overrides. With the optional viewer enabled,
 the plugin also writes a launch export to Overwrite. Saving a viewer shortcut
 updates Magelight settings.
 
-[Version 1.5.0](CHANGELOG.md#150---2026-12-26) lets you select a summary
-count to filter the table and exclude individual mods from conflict checks
-while keeping their bindings visible.
+[Version 1.5.0](CHANGELOG.md#150---2026-12-26) introduced summary filters
+and mod exclusions. In the [next version](CHANGELOG.md#unreleased), excluded
+mods start hidden. Open **Mods** in the left sidebar to show them again.
 
 ## Finding a conflict
 
 1. Press **Ctrl+F** and enter `key:d` for D with any modifiers, or
    `key:d modifier:none` for D alone. Try `action:"open map"` or use
    [the Keys popup](docs/design/key-filtering.md#keys-popup) to browse.
-2. Pick a mod in the [sidebar](docs/design/context-sidebar.md). Global rows
-   can still appear because they can conflict with that mod. The eye or
+2. Pick a mod under **Contexts** in the [sidebar](docs/design/context-sidebar.md).
+   Global rows can still appear because they can conflict with that mod. The eye or
    **H** hides a context and recalculates conflicts. Filtering alone keeps
    the summary counts intact.
 3. Select a row to compare its winning source and any overridden copies.
@@ -72,17 +72,22 @@ save to check supported MCM controls and Extended Hotkey System assignments.
 
 ## Browsing contexts
 
-Right-click the left sidebar and choose **Expand All** to see each context's
-mods, including Global. **Collapse All** leaves the context names visible.
+In the **Contexts** tab, right-click the tree and choose **Expand All** to
+see each context's mods, including Global. **Collapse All** leaves the
+context names visible.
 Use the arrow beside a context to change it individually. Your filters,
 selection and hidden contexts stay in place. Rescanning keeps the tree as
 you left it until you close the dialog.
 
-Clear a mod's checkbox or focus the mod and press **X** to exclude it from
-conflict checks in every context. Check it again to restore it. The footer
-shows how many mods are excluded. Hover over the count for their names.
-MO2 remembers these choices. You can still browse their bindings, and the
-viewer shortcut check and launch export stay unchanged.
+The **Mods** tab lists each mod once. Clear its checkbox to hide its bindings
+from the table, search, Keys popup and context tree across all contexts.
+Counts and conflicts update immediately. Check the box again to restore the
+mod in visible contexts. With the mod focused, **Space** or **X** toggles it.
+
+MO2 remembers hidden mods. Hover over the footer count to see their names.
+Switching tabs keeps your filters and selection. If you hide the last
+selected mod, the tree returns to **All**. The viewer shortcut check still
+uses the full scan, and mod visibility leaves the in-game export unchanged.
 
 ## Opening files
 

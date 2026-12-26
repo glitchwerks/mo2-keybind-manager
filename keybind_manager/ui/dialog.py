@@ -20,7 +20,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, Q
                              QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox,
                              QPlainTextEdit,
                              QPushButton, QSizePolicy, QSplitter, QStackedWidget, QToolButton,
-                             QTreeView,
+                             QTabWidget, QTreeView,
                              QVBoxLayout,
                              QWidget)
 
@@ -36,7 +36,7 @@ from .bind_model import (COL_ACTION, COL_KEY, COL_MOD, COL_OPEN, ID_ROLE, KIND_R
                          BindDelegate, BindModel)
 from .mod_contexts import ModContextsWindow
 from .paint import make_icon
-from .sidebar import ContextSidebar
+from .sidebar import ContextSidebar, ModList
 from .widgets import DetailPane, DiamondDivider, KeysPopup, SegmentedControl
 
 
@@ -104,10 +104,10 @@ class KeybindDialog(QDialog):
         self._saves = saves
         self._save_warning = ""
         self._store = store or Store()
-        self.result: ScanResult | None = None     # the scan as shown: hidden contexts left out
+        self.result: ScanResult | None = None     # visible contexts and mods
         self._full: ScanResult | None = None      # the whole scan
         self._hidden: set[str] = set()            # contexts the user hid
-        self._excluded_mods: set[str] = set()
+        self._hidden_mods: set[str] = set()
         self._overrides: Overrides = {"binds": {}, "mods": {}}    # the user's contexts
         self._by_id = {}
         self._worker: ScanWorker | None = None
@@ -369,7 +369,16 @@ class KeybindDialog(QDialog):
         self.sidebar = ContextSidebar()
         self.sidebar.selection_changed.connect(self._refresh)
         self.sidebar.hide_requested.connect(self._toggle_context)
-        self.sidebar.mod_toggled.connect(self._toggle_mod)
+        self.mods = ModList()
+        self.mods.itemChanged.connect(self._mod_visibility_changed)
+        self.sidebar_tabs = QTabWidget()
+        self.sidebar_tabs.setObjectName("sidebarTabs")
+        self.sidebar_tabs.setDocumentMode(True)
+        self.sidebar_tabs.tabBar().setExpanding(True)
+        self.sidebar_tabs.setMinimumWidth(view.SIDEBAR_MIN)
+        self.sidebar_tabs.setMaximumWidth(view.SIDEBAR_MAX)
+        self.sidebar_tabs.addTab(self.sidebar, "Contexts")
+        self.sidebar_tabs.addTab(self.mods, "Mods")
 
         self.stack = QStackedWidget()
         self.stack.addWidget(self.tree)
@@ -397,14 +406,14 @@ class KeybindDialog(QDialog):
 
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.setChildrenCollapsible(False)
-        self.splitter.addWidget(self.sidebar)
+        self.splitter.addWidget(self.sidebar_tabs)
         self.splitter.addWidget(main)
         self.splitter.setStretchFactor(0, 0)
         self.splitter.setStretchFactor(1, 1)
         self.splitter.setSizes([view.SIDEBAR_DEFAULT, 1])
         self._handle = self.splitter.handle(1)
         self._handle.installEventFilter(self)
-        self.sidebar.installEventFilter(self)
+        self.sidebar_tabs.installEventFilter(self)
         self._sidebar_width = view.SIDEBAR_DEFAULT      # last shown width, session only
         lay.addWidget(self.splitter)
         return body
@@ -424,9 +433,9 @@ class KeybindDialog(QDialog):
         if collapsed == self.sidebar_collapsed:
             return
         if collapsed:
-            self._sidebar_width = view.clamp_sidebar_width(self.sidebar.width())
+            self._sidebar_width = view.clamp_sidebar_width(self.sidebar_tabs.width())
         self.sidebar_collapsed = collapsed
-        self.sidebar.setVisible(not collapsed)
+        self.sidebar_tabs.setVisible(not collapsed)
         if not collapsed:
             self._set_sidebar_width(self._sidebar_width)
         self._update_sidebar_toggle()
@@ -559,6 +568,7 @@ class KeybindDialog(QDialog):
         self._set_stale(False)
         # The worker saw the overrides as of scan start; keep any made since.
         self._full = reapply(result, self._overrides)
+        self.mods.set_mods({b.mod for b in self._full.binds}, self._hidden_mods)
         self._wanted_key_width = BindDelegate.key_width(self._full)
         self._fit_key_column()
         self.viewer_button.setEnabled(self._viewer_settings is not None)
@@ -628,9 +638,12 @@ class KeybindDialog(QDialog):
     def _toggle_context(self, ctx: str) -> None:
         self.set_hidden(self._hidden ^ {ctx})
 
-    def _toggle_mod(self, mod: str) -> None:
-        self._excluded_mods ^= {mod}
-        self._store.set("excluded_mods", "\n".join(sorted(self._excluded_mods)))
+    def _mod_visibility_changed(self, item) -> None:
+        if item.checkState() == Qt.CheckState.Checked:
+            self._hidden_mods.discard(item.text())
+        else:
+            self._hidden_mods.add(item.text())
+        self._store.set("excluded_mods", "\n".join(sorted(self._hidden_mods)))
         self._apply_contexts()
 
     def set_hidden(self, hidden) -> None:
@@ -642,14 +655,14 @@ class KeybindDialog(QDialog):
     def _apply_contexts(self) -> None:
         if self._full is None:
             return
-        result = view.visible(self._full, self._hidden, self._excluded_mods,
+        result = view.visible(self._full, self._hidden, self._hidden_mods,
                               assume_defaults=self.assume_defaults.isChecked())
         count = sum(f.severity is Severity.ASSUMED for f in result.findings)
         self.assume_defaults.setText("Assumed/Default Conflicts" +
                                      (f" ({count})" if self.assume_defaults.isChecked() else ""))
         self.result = result
         self._by_id = {b.id: b for b in result.binds}
-        self.sidebar.set_rows(view.build_tree(self._full, self._hidden, self._excluded_mods,
+        self.sidebar.set_rows(view.build_tree(self._full, self._hidden, self._hidden_mods,
                                               shown=result))
         self._update_contexts_window()
         s, self._summary_rows = summary_with_rows(result)
@@ -733,8 +746,12 @@ class KeybindDialog(QDialog):
         if self._status:
             pass                         # a scan is running or failed: keep saying so
         elif not binds:
-            self.message.setText("No binds match this filter." if self._full.binds
-                                 else "No keybinds found in this profile.")
+            if not self._full.binds:
+                self.message.setText("No keybinds found in this profile.")
+            elif not self.result.binds:
+                self.message.setText("All bindings are hidden. Check the Contexts and Mods tabs.")
+            else:
+                self.message.setText("No binds match this filter.")
             self.stack.setCurrentWidget(self.message)
         else:
             self.stack.setCurrentWidget(self.tree)
@@ -748,17 +765,18 @@ class KeybindDialog(QDialog):
             self.detail.show_detail(None)
 
     def _set_selection_text(self, shown: int) -> None:
-        """Footer line: what the sidebar selection shows, and how many contexts are hidden."""
+        """Show the selection and counts of hidden contexts and mods in this scan."""
         n_hidden = sum(r.hidden for r in self.sidebar.rows if r.kind == "context")
         has_global = any(r.kind == "context" and r.context == view.GLOBAL and r.binds
                          for r in self.sidebar.rows)
         added = has_global and view.adds_global(self.sidebar.selection, self._hidden)
         parts = [view.selection_summary(self.sidebar.selection, shown, self.sidebar.rows, added),
                  view.hidden_text(n_hidden)]
-        excluded = sorted({r.mod for r in self.sidebar.rows if r.excluded}, key=str.casefold)
-        if excluded:
-            parts.append(f"{len(excluded)} mod{'s' if len(excluded) != 1 else ''} excluded from conflicts")
-        self.selection_text.setToolTip("\n".join(excluded))
+        hidden = sorted(self._hidden_mods.intersection(b.mod for b in self._full.binds),
+                        key=str.casefold)
+        if hidden:
+            parts.append(f"{len(hidden)} mod{'s' if len(hidden) != 1 else ''} hidden")
+        self.selection_text.setToolTip("\n".join(hidden))
         self.selection_text.setText(" · ".join(p for p in parts if p))
 
     def _first_bind(self) -> QModelIndex | None:
@@ -833,9 +851,10 @@ class KeybindDialog(QDialog):
         """Reset the sidebar on a handle double-click; note keyboard activation of the tree."""
         if obj is self.tree.viewport() and event.type() == QEvent.Type.Resize:
             self._fit_key_column()
-        if obj is self.sidebar and event.type() == QEvent.Type.Resize and not self.sidebar_collapsed:
+        if (obj is self.sidebar_tabs and event.type() == QEvent.Type.Resize
+                and not self.sidebar_collapsed):
             # setSizes() can leave the splitter's list past the sidebar's min/max; re-sync it.
-            width, total = self.sidebar.width(), sum(self.splitter.sizes())
+            width, total = self.sidebar_tabs.width(), sum(self.splitter.sizes())
             if self.splitter.sizes()[0] != width:
                 self.splitter.setSizes([width, max(total - width, 1)])
             return False
@@ -939,7 +958,8 @@ class KeybindDialog(QDialog):
         self._keys_changed()
         self._hidden = {c for c in str(self._store.get("hidden_contexts", "") or "").split("\n")
                         if c}
-        self._excluded_mods = set(str(self._store.get("excluded_mods", "") or "").splitlines())
+        # Keep the 1.5.0 storage key so existing exclusions become hidden mods.
+        self._hidden_mods = set(str(self._store.get("excluded_mods", "") or "").splitlines())
         self._overrides = load_overrides(self._store.get("context_overrides"))
 
     def _store_names(self, key: str) -> list[str]:

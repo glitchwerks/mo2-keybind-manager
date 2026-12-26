@@ -14,7 +14,7 @@ and releases see [Contributing](../CONTRIBUTING.md). Version sources are
 | **Launch through MO2** | With the companion enabled, the launch callback takes a fresh snapshot for `skse64_loader.exe` or `NolvusLauncher.exe`. There is no selected save. | A filtered JSON export in Overwrite for the [in-game viewer](in-game-keybind-viewer.md). The callback allows launch even if export fails. |
 
 See `keybind_manager/plugin_tools.py:L19-L48` and `L81-L96`,
-`keybind_manager/ui/dialog.py:L47-L67`, `L517-L572` and `L983-L1009`, and
+`keybind_manager/ui/dialog.py:L47-L67`, `L526-L582` and `L1003-L1029`, and
 `keybind_manager/viewer.py:L18-L52`.
 
 ### Capture and file priority
@@ -64,7 +64,7 @@ missing selection and reports the reason. The ESS reader and SKSE co-save
 handler can contribute independently. A valid saved key or explicit clear
 supersedes the OBody quest default. A missing or ambiguous value cannot
 confirm a key (`keybind_manager/vfs.py:L204-L222`,
-`keybind_manager/ui/dialog.py:L489-L515`, `tests/test_save_keys.py:L78-L128`,
+`keybind_manager/ui/dialog.py:L498-L524`, `tests/test_save_keys.py:L78-L128`,
 `tests/test_plugin_defaults.py:L284-L311`, `tests/test_hotkey_handlers.py:L201-L215`).
 
 The save-bound MCM detector looks for script evidence to flag possible gaps.
@@ -99,20 +99,20 @@ GlobalValue or PropertyValue have a separate limitation
 4. With **Assumed/Default Conflicts** enabled, the dialog checks included mods again
    with plugin defaults included. It adds only conflicts and overlaps involving
    those defaults, with a separate count. Saved keys and explicit clears still
-   take precedence (#50, `keybind_manager/view.py:L271-L306`,
-   `keybind_manager/ui/dialog.py:L642-L663`, `tests/test_dialog.py:L1087-L1140`).
+   take precedence (#50, `keybind_manager/view.py:L271-L300`,
+   `keybind_manager/ui/dialog.py:L655-L676`, `tests/test_dialog.py:L1171-L1224`).
 
 ### Which rows does each view use?
 
 | View | Scope |
 | --- | --- |
-| [Context sidebar](context-sidebar.md) and summary | Hiding a context removes its rows. Excluding a mod keeps its rows visible but leaves it out of confirmed and assumed conflict checks across all contexts (#68). |
+| [Sidebar](context-sidebar.md) and summary | Hiding a context removes its rows. Hiding a mod removes its bindings across contexts before both conflict passes. The Mods tab uses the full scan so hidden mods remain available for restoration (#77). |
 | [Table and Keys popup](key-filtering.md) | Selecting a summary count narrows the rows alongside the other filters. The summary and conflict calculation stay intact (#66). |
-| Mod contexts and Viewer key | Both use the full dialog scan, including hidden contexts. Shortcut checks consider eligible keys and modifiers, including supported saved keys. |
+| Mod contexts and Viewer key | Both use the full dialog scan, including hidden contexts and mods. Shortcut checks consider eligible keys and modifiers, including supported saved keys. |
 | In-game viewer | Uses eligible chords from the launch scan after applying overrides and excluding hidden contexts. It cannot see the dialog's save or table filters. |
 
-See `keybind_manager/ui/dialog.py:L517-L526`, `L602-L606`, `L631-L663`,
-`L687-L697` and `L716-L749`, `keybind_manager/viewer_key.py:L31-L36` and
+See `keybind_manager/ui/dialog.py:L526-L535`, `L612-L616`, `L641-L676`,
+`L700-L710` and `L729-L766`, `keybind_manager/viewer_key.py:L31-L36` and
 `keybind_manager/viewer.py:L18-L52`.
 
 ## Release boundaries

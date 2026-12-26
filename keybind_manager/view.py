@@ -51,7 +51,7 @@ def sidebar_toggle_arrow(collapsed: bool) -> str:
 
 def sidebar_toggle_tip(collapsed: bool) -> str:
     """The sidebar handle's tooltip and accessible name: what a click does."""
-    return "Show contexts" if collapsed else "Hide contexts"
+    return "Show sidebar" if collapsed else "Hide sidebar"
 
 
 @dataclass(frozen=True)
@@ -64,7 +64,6 @@ class TreeRow:
     binds: int
     conflicts: int              # binds in Conflict; 0 for a hidden context
     hidden: bool = False
-    excluded: bool = False      # mod omitted from conflict checks across all contexts
 
     @property
     def key(self) -> tuple[str, str | None]:
@@ -75,20 +74,21 @@ Key = tuple[str, "str | None"]
 ALL_KEY: Key = (ALL_CONTEXTS, None)
 
 
-def build_tree(result: ScanResult, hidden, excluded_mods=(), *,
+def build_tree(result: ScanResult, hidden, hidden_mods=(), *,
                shown: ScanResult | None = None) -> list[TreeRow]:
     """All, then Global, Gameplay and the rest by name, each followed by its mods.
 
-    Built from the whole scan so a hidden context stays as a dimmed row that can
-    be shown again; conflict counts come from the visible scan, so a hidden
-    context has none and a Global collision with it is gone too.
+    Hidden contexts stay dimmed for restoration. Hidden mods are managed on
+    their own tab. Conflict counts come from the visible scan.
     """
     hidden = set(hidden)
     if shown is None:
-        shown = visible(result, hidden, excluded_mods)
+        shown = visible(result, hidden, hidden_mods)
     in_conflict = {b.id for b in shown.binds if row_severity(b, shown) is Severity.CONFLICT}
     per_context: dict[str, dict[str, list[Keybind]]] = {}
     for b in result.binds:
+        if b.mod in hidden_mods:
+            continue
         per_context.setdefault(b.context, {}).setdefault(b.mod, []).append(b)
 
     def n_conflicts(binds):
@@ -101,8 +101,7 @@ def build_tree(result: ScanResult, hidden, excluded_mods=(), *,
         gone = ctx in hidden
         rows.append(TreeRow("context", ctx, None, len(every), n_conflicts(every), gone))
         for mod in sorted(mods, key=str.casefold):
-            rows.append(TreeRow("mod", ctx, mod, len(mods[mod]), n_conflicts(mods[mod]),
-                                gone, mod in excluded_mods))
+            rows.append(TreeRow("mod", ctx, mod, len(mods[mod]), n_conflicts(mods[mod]), gone))
     return rows
 
 
@@ -269,20 +268,15 @@ def hidden_text(n: int) -> str:
     return f"{_plural(n, 'context')} hidden" if n else ""
 
 
-def visible(result: ScanResult, hidden, excluded_mods=(), *,
+def visible(result: ScanResult, hidden, hidden_mods=(), *,
             assume_defaults: bool = False) -> ScanResult:
-    """Drop hidden contexts. Excluded mods remain browsable after both conflict passes."""
-    binds = [b for b in result.binds if b.context not in hidden]
-    checked = [b for b in binds if b.mod not in excluded_mods]
-    if len(checked) != len(result.binds):
-        findings = conflicts.find(checked)
-        result = dataclasses.replace(result, binds=checked, findings=findings,
+    """Remove hidden contexts and mods before either conflict pass."""
+    binds = [b for b in result.binds if b.context not in hidden and b.mod not in hidden_mods]
+    if len(binds) != len(result.binds):
+        findings = conflicts.find(binds)
+        result = dataclasses.replace(result, binds=binds, findings=findings,
                                      by_bind=conflicts.by_bind(findings))
-    if assume_defaults:
-        result = with_assumed_defaults(result)
-    if len(checked) != len(binds):
-        result = dataclasses.replace(result, binds=binds)
-    return result
+    return with_assumed_defaults(result) if assume_defaults else result
 
 
 def with_assumed_defaults(result: ScanResult) -> ScanResult:

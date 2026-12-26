@@ -1,4 +1,4 @@
-"""The context sidebar: a tree of contexts and their mods beside the table.
+"""The sidebar's context tree and mod visibility list.
 
 Selection, hiding and the row numbers are Qt-free and live in ``view``; this
 file keeps the widget state, turns mouse and key input into ``view.click``
@@ -6,10 +6,10 @@ calls, and paints each row (eye, badge, partial bar) from the palette.
 """
 from __future__ import annotations
 
-from PyQt6.QtCore import QModelIndex, QRect, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QModelIndex, QRect, QRectF, QSignalBlocker, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QFontMetrics, QPainter, QStandardItem, QStandardItemModel
-from PyQt6.QtWidgets import (QAbstractItemView, QSizePolicy, QStyle, QStyledItemDelegate,
-                             QTreeView)
+from PyQt6.QtWidgets import (QAbstractItemView, QListWidget, QListWidgetItem, QStyle,
+                             QStyledItemDelegate, QTreeView)
 
 from .. import view
 from . import theme
@@ -32,7 +32,7 @@ def _icon_rect(rect: QRect, x: int) -> QRect:
 
 
 def eye_rect(rect: QRect) -> QRect:
-    """Hit area for the context eye or the mod conflict checkbox."""
+    """Hit area for the context eye."""
     return _icon_rect(rect, rect.right() - theme.SP_S - ICON + 1)
 
 
@@ -70,23 +70,14 @@ class SidebarDelegate(QStyledItemDelegate):
             p.setOpacity(HIDDEN_OPACITY)
 
         is_context = row.kind == "context"
-        right = eye_rect(rect).left() - theme.SP_XS
+        right = rect.right() - theme.SP_S
         if is_context:
+            right = eye_rect(rect).left() - theme.SP_XS
             icon = "chevron_down" if sb.isExpanded(index) else "chevron_right"
             if index.model().rowCount(index):
                 paint_icon(p, QRectF(chevron_rect(rect)), icon, theme.color("mute"))
             paint_icon(p, QRectF(eye_rect(rect)), "eye_off" if row.hidden else "eye",
                        theme.color("mute" if row.hidden else "dim"))
-        elif row.kind == "mod":
-            box = eye_rect(rect).adjusted(1, 1, -1, -1)
-            p.setPen(theme.color("gold_hi" if row.excluded else "mute"))
-            p.setBrush(theme.color("badge_gold" if row.excluded else "well"))
-            p.drawRoundedRect(box, 2, 2)
-            if not row.excluded:
-                p.setPen(theme.color("soft"))
-                x, y = box.left(), box.top()
-                p.drawLine(x + 3, y + 7, x + 6, y + 10)
-                p.drawLine(x + 6, y + 10, x + 11, y + 4)
 
         small = theme.font(theme.BODY, theme.FS_XS)
         if not row.hidden:
@@ -141,11 +132,44 @@ class SidebarDelegate(QStyledItemDelegate):
         return right
 
 
+class ModList(QListWidget):
+    """One visibility checkbox per owner, including mods in hidden contexts."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("modVisibility")
+        self.setAccessibleName("Visible mods")
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setUniformItemSizes(True)
+        # Qt can toggle a checkbox without moving the keyboard cursor to its row.
+        self.itemChanged.connect(self.setCurrentItem)
+
+    def set_mods(self, names: set[str], hidden: set[str]) -> None:
+        current = self.currentItem().text() if self.currentItem() else None
+        with QSignalBlocker(self):
+            self.clear()
+            for name in sorted(names, key=str.casefold):
+                item = QListWidgetItem(name)
+                item.setCheckState(Qt.CheckState.Unchecked if name in hidden
+                                   else Qt.CheckState.Checked)
+                item.setToolTip(f"{name}\nShow or hide across all contexts (Space or X)")
+                self.addItem(item)
+                if name == current:
+                    self.setCurrentItem(item)
+
+    def keyPressEvent(self, event) -> None:
+        item = self.currentItem()
+        if item and event.key() == Qt.Key.Key_X and not event.modifiers():
+            checked = item.checkState() == Qt.CheckState.Checked
+            item.setCheckState(Qt.CheckState.Unchecked if checked else Qt.CheckState.Checked)
+        else:
+            super().keyPressEvent(event)
+
+
 class ContextSidebar(QTreeView):
     """All, Global, then each context with its mods; owns the selection."""
 
     selection_changed = pyqtSignal()
-    mod_toggled = pyqtSignal(str)
     hide_requested = pyqtSignal(str)     # a context whose eye was toggled
 
     def __init__(self, parent=None):
@@ -161,9 +185,6 @@ class ContextSidebar(QTreeView):
         self.setMouseTracking(True)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        self.setMinimumWidth(view.SIDEBAR_MIN)
-        self.setMaximumWidth(view.SIDEBAR_MAX)
-        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         self.rows: list[view.TreeRow] = []
         self.selection = view.EMPTY_SELECTION
         self.anchor: view.Key | None = None
@@ -222,10 +243,7 @@ class ContextSidebar(QTreeView):
                 top = item
                 model.appendRow(item)
             elif r.kind == "mod":
-                state = "excluded from" if r.excluded else "included in"
-                item.setToolTip(f"{r.mod} ({r.context})\nCurrently {state} conflict checks. "
-                                "Click the checkbox or press X to toggle in all contexts.")
-                item.setAccessibleDescription(f"{state} conflict checks. Press X to toggle.")
+                item.setToolTip(f"{r.mod} ({r.context})")
                 top.appendRow(item)
             else:
                 item.setToolTip("All binds")
@@ -278,9 +296,7 @@ class ContextSidebar(QTreeView):
         rect = self.visualRect(index)
         pos = e.position().toPoint()
         self.setCurrentIndex(index)
-        if row.kind == "mod" and eye_rect(rect).contains(pos):
-            self.mod_toggled.emit(row.mod)
-        elif row.kind == "context" and eye_rect(rect).contains(pos):
+        if row.kind == "context" and eye_rect(rect).contains(pos):
             self.hide_requested.emit(row.context)
         elif row.kind == "context" and pos.x() < rect.left() + TEXT_X:
             self.setExpanded(index, not self.isExpanded(index))
@@ -293,11 +309,9 @@ class ContextSidebar(QTreeView):
         self.mousePressEvent(e)           # a fast second click on the eye must still count
 
     def keyPressEvent(self, e) -> None:
-        """H toggles the context. X toggles conflict checks for a mod."""
+        """H toggles the context. Enter and Space change the selection."""
         row = self.currentIndex().data(ROW_ROLE) if self.currentIndex().isValid() else None
-        if row is not None and row.kind == "mod" and e.key() == Qt.Key.Key_X:
-            self.mod_toggled.emit(row.mod)
-        elif row is not None and e.key() == Qt.Key.Key_H and row.kind != "all":
+        if row is not None and e.key() == Qt.Key.Key_H and row.kind != "all":
             self.hide_requested.emit(row.context)
         elif row is not None and e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter,
                                              Qt.Key.Key_Space):
