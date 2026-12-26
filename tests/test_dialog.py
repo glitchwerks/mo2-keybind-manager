@@ -238,6 +238,30 @@ class TestDialog(unittest.TestCase):
         d.jump_to(next(b.id for b in d.result.binds if b.chord))
         self.assertFalse(button.isChecked())
 
+    def test_checked_summary_keeps_label_space_and_highlight_under_host_theme(self):
+        from PyQt6.QtWidgets import QStyleOptionButton
+        from keybind_manager.ui import theme
+
+        # The MO2 theme can inset checked buttons without changing their size hint.
+        self.addCleanup(self.app.setStyleSheet, self.app.styleSheet())
+        self.app.setStyleSheet("QPushButton:checked { margin: 4px; }")
+        d = self.shown(self.open())
+        for key in ("conflicts", "overlaps", "modifier", "unbound", "unpaired"):
+            button = d.pills[key]
+            click(button)
+            for focus in (button, d.filter_box):
+                focus.setFocus()
+                self.app.processEvents()
+                option = QStyleOptionButton()
+                button.initStyleOption(option)
+                rect = button.style().subElementRect(
+                    QStyle.SubElement.SE_PushButtonContents, option, button)
+                text_width = button.fontMetrics().horizontalAdvance(button.text())
+                self.assertGreaterEqual(rect.width(), text_width, key)
+                image = button.grab().toImage()
+                self.assertEqual(image.pixelColor(round(4 * image.devicePixelRatio()), image.height() // 2),
+                                 theme.color("gold"), key)
+
     def test_summary_filter_intersects_other_filters_and_survives_rescan(self):
         d = self.shown(self.open())
         d.set_key_filter(["G"])

@@ -174,11 +174,11 @@ QLabel#jumpRow {{ color: {bone}; }}
 QLabel#jumpRow:hover {{ color: {gold_hi}; text-decoration: underline; }}
 QLabel#pill {{ padding: {sp_xs}px {sp_m}px; border-radius: {radius}px; background: {raised};
   color: {soft}; }}
-QPushButton#pill[tone="conflict"] {{ background: {ember_bg}; color: {ember}; }}
-QPushButton#pill[tone="overlap"] {{ background: {magicka_bg}; color: {magicka_pill}; }}
-QPushButton#pill[tone="modifier"] {{ background: {stamina_bg}; color: {stamina_text}; }}
-QPushButton#pill[tone="muted"] {{ background: {pill_muted}; color: {dim}; }}
-QPushButton#pill {{ padding: 0 {sp_s}px; border-color: {line_hi}; }}
+QPushButton#pill[tone="conflict"]:!checked {{ background: {ember_bg}; color: {ember}; }}
+QPushButton#pill[tone="overlap"]:!checked {{ background: {magicka_bg}; color: {magicka_pill}; }}
+QPushButton#pill[tone="modifier"]:!checked {{ background: {stamina_bg}; color: {stamina_text}; }}
+QPushButton#pill[tone="muted"]:!checked {{ background: {pill_muted}; color: {dim}; }}
+QPushButton#pill {{ margin: 0; padding: 0 {sp_s}px; border-color: {line_hi}; }}
 QPushButton#pill:hover {{ border-color: {gold}; }}
 QPushButton#pill:focus {{ border: {focus_w}px solid {gold_hi}; padding: 0 {sp_s_f}px; }}
 QPushButton#pill:checked {{ background: {gold}; color: {ink}; border-color: {gold_hi}; }}
