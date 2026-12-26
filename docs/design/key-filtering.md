@@ -8,6 +8,20 @@ replaced per-column exclusion menus in #23
 (`keybind_manager/ui/dialog.py:L199-L221` and `L661-L696`,
 `keybind_manager/view.py:L512-L546`).
 
+## Summary filters
+
+Select a count with the mouse or press **Space** on a focused count. One
+category can be active at a time. Select it again to clear it. The highlighted
+category survives rescans, with matching IDs rebuilt from the new scan.
+The table and Keys popup intersect these IDs with all other filters (#66).
+
+Conflicts select all affected bindings. Overlaps select only modified chords
+outside conflict groups. Modifier warnings select the bare key. Unbound and
+unpaired have separate controls. Assumed findings stay out of confirmed
+counts. A zero count selects no rows. Jumping to a filtered-out binding
+clears the category. See `keybind_manager/scanner.py:L196-L229` and
+`tests/test_dialog.py:L222-L265`.
+
 ## Query examples
 
 | Query | What it finds |
@@ -82,7 +96,7 @@ a modifier gets the modifier warning. Same-mod notes alone do not qualify
 (`keybind_manager/view.py:L26-L29`, `L308-L329` and `L533-L540`).
 
 MO2 remembers device, grouping, key labels, group names and modifiers.
-The text query and Conflicts only start fresh. A jump to a binding outside
+The text query, summary category and Conflicts only start fresh. A jump to a binding outside
 the current filters clears them and selects All. Hidden contexts remain hidden
 (`keybind_manager/ui/dialog.py:L744-L759` and `L879-L911`).
 

@@ -13,9 +13,9 @@ display preferences and context overrides. With the optional viewer enabled,
 the plugin also writes a launch export to Overwrite. Saving a viewer shortcut
 updates Magelight settings.
 
-[Version 1.4.0](CHANGELOG.md#140---2026-12-24) adds optional checks for
-assumed defaults, sidebar expansion controls and viewer shortcut search
-and capture.
+[Version 1.5.0](CHANGELOG.md#150---2026-12-26) lets you select a summary
+count to filter the table and exclude individual mods from conflict checks
+while keeping their bindings visible.
 
 ## Finding a conflict
 
@@ -44,7 +44,7 @@ them to one key table, and shows where the same key is claimed twice.
 Requires Mod Organizer 2.5 or later (PyQt6). Download the ZIPs you need from
 [Releases](https://github.com/glitchwerks/mo2-keybind-manager/releases).
 
-1. **MO2 plugin** — Close MO2 and extract `keybind-manager-1.4.0.zip` into
+1. **MO2 plugin** — Close MO2 and extract `keybind-manager-1.5.0.zip` into
    MO2's `plugins/` folder. Check that `plugins/keybind_manager/__init__.py`
    exists, then restart MO2 and open **Tools → Keybind Manager**.
 2. **Optional in-game viewer** — With Magelight UI 1.12.0 or newer installed,
@@ -77,6 +77,12 @@ mods, including Global. **Collapse All** leaves the context names visible.
 Use the arrow beside a context to change it individually. Your filters,
 selection and hidden contexts stay in place. Rescanning keeps the tree as
 you left it until you close the dialog.
+
+Clear a mod's checkbox or focus the mod and press **X** to exclude it from
+conflict checks in every context. Check it again to restore it. The footer
+shows how many mods are excluded. Hover over the count for their names.
+MO2 remembers these choices. You can still browse their bindings, and the
+viewer shortcut check and launch export stay unchanged.
 
 ## Opening files
 
@@ -191,6 +197,11 @@ Check the SKSE log to confirm the plugin loaded.
 Global bindings are checked against every visible context. Left and right
 modifiers count separately. **Conflicts only** includes warnings and excludes
 rows marked solely as Same mod.
+
+Select a summary count for conflicts, overlap warnings, modifier warnings,
+unbound keys or unpaired modifiers to filter the table. Use **Tab** and
+**Space** for keyboard access. Select the same count again to clear it.
+Other filters stay in effect, so the table may show fewer rows than the total.
 
 | Level | Rule |
 |---|---|
@@ -339,7 +350,7 @@ deployed and the script exits 1. `--dry-run` previews every target.
 
 Deploy also writes a `BUILD` stamp into the installed folder: the git short SHA of the
 working copy, with `-dirty` appended if tracked files have uncommitted changes. The
-dialog title shows it (for example `Keybind Manager 1.4.0 · abc1234-dirty`), so you can
+dialog title shows it (for example `Keybind Manager 1.5.0.0 · abc1234-dirty`), so you can
 tell which build MO2 is running. Release zips have no `BUILD` file, so their title shows
 only the version.
 

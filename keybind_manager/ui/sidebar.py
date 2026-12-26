@@ -32,7 +32,7 @@ def _icon_rect(rect: QRect, x: int) -> QRect:
 
 
 def eye_rect(rect: QRect) -> QRect:
-    """Where a context row's eye is drawn and clicked."""
+    """Hit area for the context eye or the mod conflict checkbox."""
     return _icon_rect(rect, rect.right() - theme.SP_S - ICON + 1)
 
 
@@ -77,6 +77,16 @@ class SidebarDelegate(QStyledItemDelegate):
                 paint_icon(p, QRectF(chevron_rect(rect)), icon, theme.color("mute"))
             paint_icon(p, QRectF(eye_rect(rect)), "eye_off" if row.hidden else "eye",
                        theme.color("mute" if row.hidden else "dim"))
+        elif row.kind == "mod":
+            box = eye_rect(rect).adjusted(1, 1, -1, -1)
+            p.setPen(theme.color("gold_hi" if row.excluded else "mute"))
+            p.setBrush(theme.color("badge_gold" if row.excluded else "well"))
+            p.drawRoundedRect(box, 2, 2)
+            if not row.excluded:
+                p.setPen(theme.color("soft"))
+                x, y = box.left(), box.top()
+                p.drawLine(x + 3, y + 7, x + 6, y + 10)
+                p.drawLine(x + 6, y + 10, x + 11, y + 4)
 
         small = theme.font(theme.BODY, theme.FS_XS)
         if not row.hidden:
@@ -135,6 +145,7 @@ class ContextSidebar(QTreeView):
     """All, Global, then each context with its mods; owns the selection."""
 
     selection_changed = pyqtSignal()
+    mod_toggled = pyqtSignal(str)
     hide_requested = pyqtSignal(str)     # a context whose eye was toggled
 
     def __init__(self, parent=None):
@@ -211,7 +222,10 @@ class ContextSidebar(QTreeView):
                 top = item
                 model.appendRow(item)
             elif r.kind == "mod":
-                item.setToolTip(f"{r.mod} ({r.context})")
+                state = "excluded from" if r.excluded else "included in"
+                item.setToolTip(f"{r.mod} ({r.context})\nCurrently {state} conflict checks. "
+                                "Click the checkbox or press X to toggle in all contexts.")
+                item.setAccessibleDescription(f"{state} conflict checks. Press X to toggle.")
                 top.appendRow(item)
             else:
                 item.setToolTip("All binds")
@@ -264,7 +278,9 @@ class ContextSidebar(QTreeView):
         rect = self.visualRect(index)
         pos = e.position().toPoint()
         self.setCurrentIndex(index)
-        if row.kind == "context" and eye_rect(rect).contains(pos):
+        if row.kind == "mod" and eye_rect(rect).contains(pos):
+            self.mod_toggled.emit(row.mod)
+        elif row.kind == "context" and eye_rect(rect).contains(pos):
             self.hide_requested.emit(row.context)
         elif row.kind == "context" and pos.x() < rect.left() + TEXT_X:
             self.setExpanded(index, not self.isExpanded(index))
@@ -277,9 +293,11 @@ class ContextSidebar(QTreeView):
         self.mousePressEvent(e)           # a fast second click on the eye must still count
 
     def keyPressEvent(self, e) -> None:
-        """Arrows move; Enter selects, Space toggles; H toggles the eye of the row's context."""
+        """H toggles the context. X toggles conflict checks for a mod."""
         row = self.currentIndex().data(ROW_ROLE) if self.currentIndex().isValid() else None
-        if row is not None and e.key() == Qt.Key.Key_H and row.kind != "all":
+        if row is not None and row.kind == "mod" and e.key() == Qt.Key.Key_X:
+            self.mod_toggled.emit(row.mod)
+        elif row is not None and e.key() == Qt.Key.Key_H and row.kind != "all":
             self.hide_requested.emit(row.context)
         elif row is not None and e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter,
                                              Qt.Key.Key_Space):

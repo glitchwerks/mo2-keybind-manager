@@ -64,6 +64,7 @@ class TreeRow:
     binds: int
     conflicts: int              # binds in Conflict; 0 for a hidden context
     hidden: bool = False
+    excluded: bool = False      # mod omitted from conflict checks across all contexts
 
     @property
     def key(self) -> tuple[str, str | None]:
@@ -74,7 +75,8 @@ Key = tuple[str, "str | None"]
 ALL_KEY: Key = (ALL_CONTEXTS, None)
 
 
-def build_tree(result: ScanResult, hidden) -> list[TreeRow]:
+def build_tree(result: ScanResult, hidden, excluded_mods=(), *,
+               shown: ScanResult | None = None) -> list[TreeRow]:
     """All, then Global, Gameplay and the rest by name, each followed by its mods.
 
     Built from the whole scan so a hidden context stays as a dimmed row that can
@@ -82,7 +84,8 @@ def build_tree(result: ScanResult, hidden) -> list[TreeRow]:
     context has none and a Global collision with it is gone too.
     """
     hidden = set(hidden)
-    shown = visible(result, hidden)
+    if shown is None:
+        shown = visible(result, hidden, excluded_mods)
     in_conflict = {b.id for b in shown.binds if row_severity(b, shown) is Severity.CONFLICT}
     per_context: dict[str, dict[str, list[Keybind]]] = {}
     for b in result.binds:
@@ -98,7 +101,8 @@ def build_tree(result: ScanResult, hidden) -> list[TreeRow]:
         gone = ctx in hidden
         rows.append(TreeRow("context", ctx, None, len(every), n_conflicts(every), gone))
         for mod in sorted(mods, key=str.casefold):
-            rows.append(TreeRow("mod", ctx, mod, len(mods[mod]), n_conflicts(mods[mod]), gone))
+            rows.append(TreeRow("mod", ctx, mod, len(mods[mod]), n_conflicts(mods[mod]),
+                                gone, mod in excluded_mods))
     return rows
 
 
@@ -265,19 +269,20 @@ def hidden_text(n: int) -> str:
     return f"{_plural(n, 'context')} hidden" if n else ""
 
 
-def visible(result: ScanResult, hidden) -> ScanResult:
-    """The scan without hidden contexts, its findings found again.
-
-    A hidden context drops out of the pills and marks as well as the table:
-    a Global bind is then matched only against the contexts still shown.
-    """
-    hidden = set(hidden)
-    if not hidden & {b.context for b in result.binds}:
-        return result
+def visible(result: ScanResult, hidden, excluded_mods=(), *,
+            assume_defaults: bool = False) -> ScanResult:
+    """Drop hidden contexts. Excluded mods remain browsable after both conflict passes."""
     binds = [b for b in result.binds if b.context not in hidden]
-    findings = conflicts.find(binds)
-    return dataclasses.replace(result, binds=binds, findings=findings,
-                               by_bind=conflicts.by_bind(findings))
+    checked = [b for b in binds if b.mod not in excluded_mods]
+    if len(checked) != len(result.binds):
+        findings = conflicts.find(checked)
+        result = dataclasses.replace(result, binds=checked, findings=findings,
+                                     by_bind=conflicts.by_bind(findings))
+    if assume_defaults:
+        result = with_assumed_defaults(result)
+    if len(checked) != len(binds):
+        result = dataclasses.replace(result, binds=binds)
+    return result
 
 
 def with_assumed_defaults(result: ScanResult) -> ScanResult:
@@ -520,6 +525,7 @@ class Filter:
     keys: frozenset[str] = frozenset()
     # Key group names (KEY_GROUPS); a bind in any checked group passes, ORed with ``keys``.
     key_groups: frozenset[str] = frozenset()
+    summary_ids: frozenset[int] | None = None
     # ``text`` parsed once here, not per bind; a bad one is in ``error`` and accepts all.
     parsed: query.Query = field(init=False, repr=False, compare=False)
 
@@ -531,6 +537,8 @@ class Filter:
         return self.parsed.error
 
     def accepts(self, b: Keybind, result: ScanResult) -> bool:
+        if self.summary_ids is not None and b.id not in self.summary_ids:
+            return False
         if self.device != "All" and device(b) != self.device:
             return False
         if (self.keys or self.key_groups) and key_parts(b)[1] not in self.keys \

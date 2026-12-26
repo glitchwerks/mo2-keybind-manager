@@ -194,25 +194,37 @@ class Summary:
 
 
 def summary(result: ScanResult) -> Summary:
+    return summary_with_rows(result)[0]
+
+
+def summary_with_rows(result: ScanResult) -> tuple[Summary, dict[str, frozenset[int]]]:
+    """Count groups and retain the exact rows behind each filterable total."""
     by_id = {b.id: b for b in result.binds}
 
     def ids(severity):
         return {i for f in result.findings if f.severity is severity for i in f.bind_ids}
 
     conflict_ids = ids(Severity.CONFLICT)
+    rows = {
+        "conflicts": frozenset(conflict_ids),
+        "overlaps": frozenset(i for i in ids(Severity.OVERLAP) - conflict_ids
+                              if by_id[i].chord.modifiers),
+        "modifier": frozenset(i for i in ids(Severity.MODIFIER_WARNING)
+                              if not by_id[i].chord.modifiers),
+        "unbound": frozenset(b.id for b in result.binds if b.chord is None
+                             and b.unpaired_modifier is None and b.status is not BindStatus.SAME_AS_GAME),
+        "unpaired": frozenset(ids(Severity.UNPAIRED)),
+    }
     return Summary(
         binds=len(result.binds),
         conflicts=sum(f.severity is Severity.CONFLICT for f in result.findings),
         conflict_binds=len(conflict_ids),
-        overlaps=sum(1 for i in ids(Severity.OVERLAP) - conflict_ids
-                     if by_id[i].chord.modifiers),
+        overlaps=len(rows["overlaps"]),
         sources=len({b.mod for b in result.binds}),
-        modifier_warnings=sum(1 for i in ids(Severity.MODIFIER_WARNING)
-                              if not by_id[i].chord.modifiers),
-        unbound=sum(b.chord is None and b.unpaired_modifier is None
-                    and b.status is not BindStatus.SAME_AS_GAME for b in result.binds),
-        unpaired=sum(b.unpaired_modifier is not None for b in result.binds),
-    )
+        modifier_warnings=len(rows["modifier"]),
+        unbound=len(rows["unbound"]),
+        unpaired=len(rows["unpaired"]),
+    ), rows
 
 
 def to_json(result: ScanResult) -> dict:

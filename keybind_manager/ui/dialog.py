@@ -27,12 +27,13 @@ from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, Q
 from .. import opener, view
 from ..build_info import read_build, window_title
 from ..model import ScanResult, Severity
-from ..scanner import (Overrides, dump_overrides, load_overrides, reapply, scan, summary,
+from ..scanner import (Overrides, dump_overrides, load_overrides, reapply, scan, summary_with_rows,
                        with_override)
 from ..snapshot import capture
 from ..vfs import Vfs
 from . import theme
-from .bind_model import COL_KEY, COL_OPEN, ID_ROLE, KIND_ROLE, BindDelegate, BindModel
+from .bind_model import (COL_ACTION, COL_KEY, COL_MOD, COL_OPEN, ID_ROLE, KIND_ROLE,
+                         BindDelegate, BindModel)
 from .mod_contexts import ModContextsWindow
 from .paint import make_icon
 from .sidebar import ContextSidebar
@@ -106,6 +107,7 @@ class KeybindDialog(QDialog):
         self.result: ScanResult | None = None     # the scan as shown: hidden contexts left out
         self._full: ScanResult | None = None      # the whole scan
         self._hidden: set[str] = set()            # contexts the user hid
+        self._excluded_mods: set[str] = set()
         self._overrides: Overrides = {"binds": {}, "mods": {}}    # the user's contexts
         self._by_id = {}
         self._worker: ScanWorker | None = None
@@ -180,10 +182,20 @@ class KeybindDialog(QDialog):
 
         pills = QHBoxLayout()
         pills.setSpacing(theme.SP_S)
-        self.pills: dict[str, QLabel] = {}
+        self.pills: dict[str, QLabel | QPushButton] = {}
+        self._summary_rows: dict[str, frozenset[int]] = {}
+        self._category = ""
         for key, tone in (("binds", ""), ("conflicts", "conflict"), ("overlaps", "overlap"),
-                          ("sources", ""), ("modifier", "modifier"), ("unbound", "muted")):
-            pill = QLabel()
+                          ("sources", ""), ("modifier", "modifier"), ("unbound", "muted"),
+                          ("unpaired", "muted")):
+            if tone:
+                pill = QPushButton()
+                pill.setAutoDefault(False)
+                pill.setCheckable(True)
+                pill.setCursor(Qt.CursorShape.PointingHandCursor)
+                pill.clicked.connect(lambda checked, k=key: self._set_category(k if checked else ""))
+            else:
+                pill = QLabel()
             pill.setObjectName("pill")
             if tone:
                 pill.setProperty("tone", tone)
@@ -335,8 +347,11 @@ class KeybindDialog(QDialog):
         header.setSectionsClickable(True)
         self.model.set_sort(COL_KEY, False)
         header.sectionClicked.connect(self._sort_clicked)
+        self._auto_key_width = BindDelegate.MIN_KEY_WIDTH
+        self._wanted_key_width = self._auto_key_width
         for col, (mode, width) in enumerate((
-                (QHeaderView.ResizeMode.Fixed, 2 * theme.GUTTER), (QHeaderView.ResizeMode.Interactive, 140),
+                (QHeaderView.ResizeMode.Fixed, 2 * theme.GUTTER),
+                (QHeaderView.ResizeMode.Interactive, self._auto_key_width),
                 (QHeaderView.ResizeMode.Stretch, 0), (QHeaderView.ResizeMode.Stretch, 0),
                 (QHeaderView.ResizeMode.Interactive, 100),
                 (QHeaderView.ResizeMode.Interactive, 98),
@@ -354,6 +369,7 @@ class KeybindDialog(QDialog):
         self.sidebar = ContextSidebar()
         self.sidebar.selection_changed.connect(self._refresh)
         self.sidebar.hide_requested.connect(self._toggle_context)
+        self.sidebar.mod_toggled.connect(self._toggle_mod)
 
         self.stack = QStackedWidget()
         self.stack.addWidget(self.tree)
@@ -543,6 +559,8 @@ class KeybindDialog(QDialog):
         self._set_stale(False)
         # The worker saw the overrides as of scan start; keep any made since.
         self._full = reapply(result, self._overrides)
+        self._wanted_key_width = BindDelegate.key_width(self._full)
+        self._fit_key_column()
         self.viewer_button.setEnabled(self._viewer_settings is not None)
         self.footer_text.setText(view.footer_text(self._full))
         n = len(result.warnings)
@@ -610,6 +628,11 @@ class KeybindDialog(QDialog):
     def _toggle_context(self, ctx: str) -> None:
         self.set_hidden(self._hidden ^ {ctx})
 
+    def _toggle_mod(self, mod: str) -> None:
+        self._excluded_mods ^= {mod}
+        self._store.set("excluded_mods", "\n".join(sorted(self._excluded_mods)))
+        self._apply_contexts()
+
     def set_hidden(self, hidden) -> None:
         """Hide exactly these contexts (others shown)."""
         self._hidden = set(hidden)
@@ -619,23 +642,24 @@ class KeybindDialog(QDialog):
     def _apply_contexts(self) -> None:
         if self._full is None:
             return
-        result = view.visible(self._full, self._hidden)
-        if self.assume_defaults.isChecked():
-            result = view.with_assumed_defaults(result)
+        result = view.visible(self._full, self._hidden, self._excluded_mods,
+                              assume_defaults=self.assume_defaults.isChecked())
         count = sum(f.severity is Severity.ASSUMED for f in result.findings)
         self.assume_defaults.setText("Assumed/Default Conflicts" +
                                      (f" ({count})" if self.assume_defaults.isChecked() else ""))
         self.result = result
         self._by_id = {b.id: b for b in result.binds}
+        self.sidebar.set_rows(view.build_tree(self._full, self._hidden, self._excluded_mods,
+                                              shown=result))
         self._update_contexts_window()
-        self.sidebar.set_rows(view.build_tree(self._full, self._hidden))
-        s = summary(result)
+        s, self._summary_rows = summary_with_rows(result)
         self.pills["binds"].setText(f"{s.binds} binds")
         self.pills["conflicts"].setText(f"{s.conflicts} conflicts · {s.conflict_binds} binds")
         self.pills["overlaps"].setText(f"{s.overlaps} overlap warnings")
         self.pills["sources"].setText(f"{s.sources} sources")
         self.pills["modifier"].setText(f"{s.modifier_warnings} modifier warnings")
-        self.pills["unbound"].setText(f"{s.unbound} unbound · {s.unpaired} unpaired")
+        self.pills["unbound"].setText(f"{s.unbound} unbound")
+        self.pills["unpaired"].setText(f"{s.unpaired} unpaired")
         self._refresh()
 
     def _failed(self, message: str) -> None:
@@ -647,7 +671,9 @@ class KeybindDialog(QDialog):
             pill.setProperty("stale", stale)
             pill.style().unpolish(pill)
             pill.style().polish(pill)
-            pill.setToolTip("From the previous scan" if stale else "")
+            hint = "Filter by this count. Select again to clear." if isinstance(pill, QPushButton) else ""
+            pill.setToolTip("From the previous scan" if stale else hint)
+            pill.setEnabled(not stale)
 
     def _show_message(self, text: str) -> None:
         self._status = text
@@ -658,10 +684,16 @@ class KeybindDialog(QDialog):
 
     # ---- table --------------------------------------------------------------
 
+    def _set_category(self, key: str) -> None:
+        if self._category:
+            self.pills[self._category].setChecked(False)
+        self._category = key
+        self._refresh()
+
     def current_filter(self) -> view.Filter:
         return view.Filter(self._query_text(), self.device.value(),
                            self.conflicts_only.isChecked(), self.modifiers, self.key_filter,
-                           self.key_groups)
+                           self.key_groups, self._summary_rows.get(self._category))
 
     def _query_text(self) -> str:
         """The box text, or the last text that parsed while the box holds a bad one."""
@@ -723,6 +755,10 @@ class KeybindDialog(QDialog):
         added = has_global and view.adds_global(self.sidebar.selection, self._hidden)
         parts = [view.selection_summary(self.sidebar.selection, shown, self.sidebar.rows, added),
                  view.hidden_text(n_hidden)]
+        excluded = sorted({r.mod for r in self.sidebar.rows if r.excluded}, key=str.casefold)
+        if excluded:
+            parts.append(f"{len(excluded)} mod{'s' if len(excluded) != 1 else ''} excluded from conflicts")
+        self.selection_text.setToolTip("\n".join(excluded))
         self.selection_text.setText(" · ".join(p for p in parts if p))
 
     def _first_bind(self) -> QModelIndex | None:
@@ -750,6 +786,7 @@ class KeybindDialog(QDialog):
             self._keys_changed()
             self.device.set_value("All")
             self.conflicts_only.setChecked(False)
+            self._set_category("")
             self.sidebar.select(view.ALL_KEY)
             self._refresh()
             target = self._find_row(bind_id)
@@ -781,8 +818,21 @@ class KeybindDialog(QDialog):
                                 b.chord is not None, view.context_choices(self._full.binds),
                                 view.override_label(b))
 
+    def _fit_key_column(self) -> None:
+        """Leave 90 px each for Mod and Action and respect a manually resized Key."""
+        if self.tree.columnWidth(COL_KEY) != self._auto_key_width:
+            return
+        other = sum(self.tree.columnWidth(col) for col in range(self.model.columnCount())
+                    if col not in (COL_KEY, COL_MOD, COL_ACTION))
+        available = self.tree.viewport().width() - other - 2 * 90
+        self._auto_key_width = max(BindDelegate.MIN_KEY_WIDTH,
+                                   min(available, self._wanted_key_width))
+        self.tree.setColumnWidth(COL_KEY, self._auto_key_width)
+
     def eventFilter(self, obj, event) -> bool:
         """Reset the sidebar on a handle double-click; note keyboard activation of the tree."""
+        if obj is self.tree.viewport() and event.type() == QEvent.Type.Resize:
+            self._fit_key_column()
         if obj is self.sidebar and event.type() == QEvent.Type.Resize and not self.sidebar_collapsed:
             # setSizes() can leave the splitter's list past the sidebar's min/max; re-sync it.
             width, total = self.sidebar.width(), sum(self.splitter.sizes())
@@ -889,6 +939,7 @@ class KeybindDialog(QDialog):
         self._keys_changed()
         self._hidden = {c for c in str(self._store.get("hidden_contexts", "") or "").split("\n")
                         if c}
+        self._excluded_mods = set(str(self._store.get("excluded_mods", "") or "").splitlines())
         self._overrides = load_overrides(self._store.get("context_overrides"))
 
     def _store_names(self, key: str) -> list[str]:

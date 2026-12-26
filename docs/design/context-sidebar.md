@@ -15,6 +15,7 @@ opening a menu. The later Contexts… button opens the override editor (#17,
 | **Ctrl**-click or **Space** | Toggle a context or mod. A partially selected context shows the number of selected mods out of the total. |
 | **Shift**-click | Select a range from the anchor in tree order, skipping collapsed groups. |
 | Click the eye or press **H** | Toggle visibility for the context. Hidden rows can receive keyboard focus so they can be restored. They cannot be selected. |
+| Toggle the checkbox on a mod or press **X** | Include or exclude that owner in conflict checks across all contexts. The mod stays selectable (#68). |
 | Right-click the tree, then choose **Expand All** or **Collapse All** (#51) | Expand or collapse every context, including Global and hidden contexts. Filters, selection and visibility stay unchanged. Rescans preserve expansion until the dialog closes. |
 | **Ctrl+B** or the edge arrow | Collapse or restore the entire sidebar without changing the selection or hiding contexts. |
 
@@ -48,6 +49,17 @@ footer while leaving those conflict results and summary counts intact.
 The [viewer shortcut check](in-game-keybind-viewer.md) still considers hidden
 contexts (`keybind_manager/view.py:L198-L210` and `L268-L280`,
 `keybind_manager/ui/dialog.py:L501-L510`, `L613-L640` and `L684-L696`).
+
+### Excluding a mod from conflicts
+
+The dialog saves excluded owner names under `excluded_mods` independently of
+hidden contexts. An empty gold-outlined box marks each excluded mod. The
+footer counts distinct excluded owners in the scan and lists them on hover.
+The dialog checks the remaining mods for confirmed and assumed findings,
+then restores the excluded rows to the table without marks. Excluding one of
+three owners on a chord leaves a conflict between the other two. Excluding
+another clears it. Viewer shortcut checks and the launch export are unchanged
+(#68).
 
 ## State across scans
 

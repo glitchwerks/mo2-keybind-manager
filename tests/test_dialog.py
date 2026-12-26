@@ -217,7 +217,76 @@ class TestDialog(unittest.TestCase):
         d = self.open()
         texts = [p.text() for p in d.pills.values()]
         self.assertEqual(texts, ["19 binds", "4 conflicts · 9 binds", "1 overlap warnings",
-                                 "12 sources", "1 modifier warnings", "1 unbound · 1 unpaired"])
+                                 "12 sources", "1 modifier warnings", "1 unbound", "1 unpaired"])
+
+    def test_summary_buttons_switch_clear_and_preserve_totals(self):
+        d = self.shown(self.open())
+        totals = [p.text() for p in d.pills.values()]
+        for key, count in (("conflicts", 9), ("overlaps", 1), ("modifier", 1),
+                           ("unbound", 1), ("unpaired", 1)):
+            click(d.pills[key])
+            self.assertEqual(len(self.binds(d)), count, key)
+            self.assertEqual([k for k, p in d.pills.items()
+                              if isinstance(p, QPushButton) and p.isChecked()], [key])
+            self.assertEqual([p.text() for p in d.pills.values()], totals)
+        button = d.pills["unpaired"]
+        button.setFocus()
+        QTest.keyClick(button, Qt.Key.Key_Space)
+        self.assertEqual(len(self.binds(d)), 19)
+        QTest.keyClick(button, Qt.Key.Key_Space)
+        self.assertIsNotNone(d._current().unpaired_modifier)
+        d.jump_to(next(b.id for b in d.result.binds if b.chord))
+        self.assertFalse(button.isChecked())
+
+    def test_checked_summary_keeps_label_space_and_highlight_under_host_theme(self):
+        from PyQt6.QtWidgets import QStyleOptionButton
+        from keybind_manager.ui import theme
+
+        # The MO2 theme can inset checked buttons without changing their size hint.
+        self.addCleanup(self.app.setStyleSheet, self.app.styleSheet())
+        self.app.setStyleSheet("QPushButton:checked { margin: 4px; }")
+        d = self.shown(self.open())
+        for key in ("conflicts", "overlaps", "modifier", "unbound", "unpaired"):
+            button = d.pills[key]
+            click(button)
+            for focus in (button, d.filter_box):
+                focus.setFocus()
+                self.app.processEvents()
+                option = QStyleOptionButton()
+                button.initStyleOption(option)
+                rect = button.style().subElementRect(
+                    QStyle.SubElement.SE_PushButtonContents, option, button)
+                text_width = button.fontMetrics().horizontalAdvance(button.text())
+                self.assertGreaterEqual(rect.width(), text_width, key)
+                image = button.grab().toImage()
+                self.assertEqual(image.pixelColor(round(4 * image.devicePixelRatio()), image.height() // 2),
+                                 theme.color("gold"), key)
+
+    def test_summary_filter_intersects_other_filters_and_survives_rescan(self):
+        d = self.shown(self.open())
+        d.set_key_filter(["G"])
+        d.filter_box.setText("mod:animation")
+        d.device.set_value("Keyboard")
+        click(d.pills["overlaps"])
+        self.assertEqual(self.binds(d), ["Open Animation Replacer"])
+        self.click_row(d, self.MENU_MOD)
+        self.assertIs(d.stack.currentWidget(), d.message)
+        self.assertEqual(d.pills["overlaps"].text(), "1 overlap warnings")
+        self.click_row(d, view.ALL_KEY)
+        self.click_eye(d, self.GAMEPLAY)
+        self.assertEqual(d.pills["overlaps"].text(), "0 overlap warnings")
+        self.click_eye(d, self.GAMEPLAY)
+        previous = d.result
+        click(d.rescan_btn)
+        wait_for(lambda: d.result is not previous, "rescan with overlap filter")
+        self.assertTrue(d.pills["overlaps"].isChecked())
+        self.assertEqual(self.binds(d), ["Open Animation Replacer"])
+        d.set_key_filter(["F"])
+        self.assertEqual(self.binds(d), [])
+        click(d.pills["overlaps"])
+        self.assertEqual(d.key_filter, {"F"})
+        self.assertEqual(d.filter_box.text(), "mod:animation")
+        self.assertEqual(d.device.value(), "Keyboard")
 
     def test_grouped_by_key_conflicts_first(self):
         d = self.open()
@@ -365,6 +434,59 @@ class TestDialog(unittest.TestCase):
         d.selection_text.setText("Showing 99 · Gameplay: " + ", ".join(f"Mod {i:03d}" for i in range(300)))
         self.app.processEvents()
         self.assertEqual(d.minimumSizeHint().width(), before)
+
+    def test_summary_filter_rebuilds_while_mods_are_excluded_and_restored(self):
+        d = self.shown(self.open())
+        d.set_key_filter(["Mouse 4"])
+        click(d.pills["conflicts"])
+        first, second = ("Gameplay", "Wheeler"), ("Gameplay", "SmoothCam")
+        self.assertEqual(len(self.binds(d)), 3)
+        self.click_eye(d, first)
+        self.assertCountEqual(self.binds(d), ["Better Third Person Selection", "SmoothCam"])
+        self.click_eye(d, second)
+        self.assertEqual(self.binds(d), [])
+        self.click_eye(d, first)
+        self.click_eye(d, second)
+        self.assertEqual(len(self.binds(d)), 3)
+        d.set_key_filter([])
+        click(d.pills["unpaired"])
+        self.assertEqual(self.binds(d), ["Dual Wield Parrying"])
+        self.click_eye(d, ("Gameplay", "Dual Wield Parrying"))
+        self.assertEqual(self.binds(d), [])
+        self.assertEqual(d.pills["unpaired"].text(), "0 unpaired")
+
+    def test_mod_conflict_toggle_keeps_rows_and_recomputes_badges(self):
+        store = MemoryStore()
+        d = self.shown(self.open(store))
+        self.click_eye(d, self.MENU)
+        key = ("Gameplay", "Wheeler")
+        self.click_eye(d, key)
+        self.assertEqual(self.binds(d).count("Wheeler"), 2)
+        self.assertEqual(d.pills["conflicts"].text(), "4 conflicts · 8 binds")
+        self.assertEqual(d.sidebar.rows[0].conflicts, 8)
+        self.assertIn("1 mod excluded", d.selection_text.text())
+        self.assertIn("Wheeler", d.selection_text.toolTip())
+        self.assertIn("excluded", self.tip(d, key))
+        d.conflicts_only.setChecked(True)
+        self.assertNotIn("Wheeler", self.binds(d))
+        self.assertIn("SmoothCam", self.binds(d))
+        second = ("Gameplay", "SmoothCam")
+        self.click_eye(d, second)
+        self.assertEqual(d.pills["conflicts"].text(), "3 conflicts · 6 binds")
+        self.assertNotIn("Better Third Person Selection", self.binds(d))
+        QTest.keyClick(d.sidebar, Qt.Key.Key_X)
+        self.assertEqual(d.pills["conflicts"].text(), "4 conflicts · 8 binds")
+        previous = d.result
+        click(d.rescan_btn)
+        wait_for(lambda: d.result is not previous, "rescan with an excluded mod")
+        self.assertNotIn("Wheeler", self.binds(d))
+        d.accept()
+        again = self.shown(self.open(store))
+        self.assertEqual(again.sidebar.rows[0].conflicts, 8)
+        self.click_eye(again, key)
+        self.assertEqual(again.sidebar.rows[0].conflicts, 9)
+        self.assertEqual(again._hidden, {"Menu Mode"})
+        self.assertEqual(again.selection_text.toolTip(), "")
 
     def test_hiding_through_the_eye_drops_rows_pills_and_conflicts(self):
         store = MemoryStore()
@@ -672,7 +794,7 @@ class TestDialog(unittest.TestCase):
 
     def test_a_mod_row_tooltip_is_the_mod_and_its_context(self):
         d = self.open()
-        self.assertEqual(self.tip(d, self.MENU_MOD), "Better Control Map (Menu Mode)")
+        self.assertIn("Better Control Map (Menu Mode)", self.tip(d, self.MENU_MOD))
 
     def test_the_all_row_has_a_short_tooltip(self):
         d = self.open()
@@ -861,6 +983,40 @@ class TestDialog(unittest.TestCase):
         d = self.open(editor_command="ed {path}", open_at=fake_open_at)
         target = next(b for b in d.result.binds if b.source.line and b.source.real_path)
         return d, target, calls
+
+    def test_key_column_fits_long_chords_and_codes_even_after_filtering(self):
+        from PyQt6.QtGui import QFontMetrics
+        from keybind_manager.model import KeyChord
+        from keybind_manager.ui import theme
+        from keybind_manager.ui.bind_model import COL_KEY
+        from keybind_manager.ui.paint import paint_chord
+
+        d = self.shown(self.open())
+        source = next(b for b in d.result.binds if b.counts)
+        d.resize(1800, 860)
+        self.app.processEvents()
+        metrics = QFontMetrics(theme.font(theme.BODY, theme.FS_XS))
+        note = next(row.note for row in d.model.rows.values() if row.note)
+        self.assertGreaterEqual(d.tree.columnWidth(COL_KEY),
+                                metrics.horizontalAdvance(note) + theme.SP_L)
+        binds = [dataclasses.replace(source, chord=KeyChord(code, frozenset(mods)))
+                 for code, mods in ((87, [29, 42]), (183, [29]))]
+        d.filter_box.setText("key:Z")
+        d._scanned(dataclasses.replace(d._full, binds=binds))
+        width = d.tree.columnWidth(COL_KEY)
+        d.filter_box.clear()
+        d._refresh()
+        self.assertEqual(len(d.model.rows), 2)
+        self.assertEqual(d.tree.columnWidth(COL_KEY), width)
+        for row in d.model.rows.values():
+            end = paint_chord(None, theme.SP_S, 0, row.modifiers, row.key, big=False,
+                              key_fg=theme.color("bone"), key_border=theme.color("line_hi"))
+            self.assertGreaterEqual(width, end + 6 + metrics.horizontalAdvance(row.code), row.key)
+
+        d.tree.setColumnWidth(COL_KEY, 160)
+        d.resize(1600, 860)
+        d._scanned(d._full)
+        self.assertEqual(d.tree.columnWidth(COL_KEY), 160)
 
     def test_long_save_name_leaves_details_and_action_visible(self):
         from .helpers import TempTree
