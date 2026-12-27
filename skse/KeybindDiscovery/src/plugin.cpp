@@ -14,7 +14,7 @@
 #include <vector>
 
 SKSEPluginInfo(
-    .Version = { 0, 2, 0, 0 },
+    .Version = { 0, 2, 1, 0 },
     .Name = "KeybindDiscovery",
     .Author = "Keybind Manager",
     .RuntimeCompatibility = { REL::Version{ 1, 5, 97, 0 } }

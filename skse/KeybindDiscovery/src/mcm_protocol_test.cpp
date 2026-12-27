@@ -39,6 +39,7 @@ int main()
           "recognize unused named-page slots like SkyUI");
     Menu menu;
     menu.registryIndex = 27;
+    menu.registrationId = 128;
     menu.name = "$Menu";
     menu.script = "TestScript";
     menu.form = 0xFE000123;
@@ -49,11 +50,17 @@ int main()
     page.options.push_back({ 5, "Setting", "$Key\n\"", -1, 4 });
     menu.pages.push_back(page);
     std::ostringstream output;
-    WriteJson(output, *request, true, {}, { menu });
+    WriteJson(output, *request, false, "External roster unverified", { menu }, "registered_instances", "missing arrays");
     auto result = output.str();
+    Check(result.find("\"roster_source\": \"registered_instances\"") != std::string::npos, "roster provenance");
+    Check(result.find("\"registration_id\": 128") != std::string::npos, "raw registration id");
+    Check(result.find("\"complete\": false") != std::string::npos, "partial roster");
     Check(result.find("\"registry_index\": 27") != std::string::npos, "registration slot");
     Check(result.find("\"form_id\": \"fe000123\"") != std::string::npos, "runtime form id");
     Check(result.find("\"index\": -1") != std::string::npos, "default page index");
     Check(result.find("$Key\\u000a\\\"") != std::string::npos, "JSON escaping");
     Check(result.find("\"key_code\": -1") != std::string::npos, "unbound raw key");
+    std::ostringstream encoded;
+    String(encoded, std::string("Valid: \xC3\xA9; invalid: \xFF"));
+    Check(encoded.str() == "\"Valid: \xC3\xA9; invalid: \\u00ff\"", "valid UTF-8 JSON text");
 }

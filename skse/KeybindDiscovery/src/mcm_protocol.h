@@ -41,6 +41,7 @@ namespace McmCapture
     struct Menu
     {
         int registryIndex{};
+        std::optional<int> registrationId;
         std::string name;
         std::string script;
         std::optional<std::string> plugin;
@@ -108,13 +109,40 @@ namespace McmCapture
         return static_cast<int>(number);
     }
 
+    // Preserve valid UTF-8 and escape any malformed source byte individually.
+    inline std::size_t Utf8Length(std::string_view value, std::size_t index)
+    {
+        auto lead = static_cast<unsigned char>(value[index]);
+        std::size_t length = lead >= 0xC2 && lead <= 0xDF ? 2 :
+            lead >= 0xE0 && lead <= 0xEF ? 3 : lead >= 0xF0 && lead <= 0xF4 ? 4 : 0;
+        if (!length || index + length > value.size()) {
+            return 0;
+        }
+        for (std::size_t i = 1; i < length; ++i) {
+            auto next = static_cast<unsigned char>(value[index + i]);
+            if (next < 0x80 || next > 0xBF ||
+                (i == 1 && ((lead == 0xE0 && next < 0xA0) ||
+                            (lead == 0xED && next > 0x9F) ||
+                            (lead == 0xF0 && next < 0x90) ||
+                            (lead == 0xF4 && next > 0x8F)))) {
+                return 0;
+            }
+        }
+        return length;
+    }
+
     inline void String(std::ostream& out, std::string_view value)
     {
         out << '"';
-        for (unsigned char c : value) {
+        for (std::size_t i = 0; i < value.size(); ++i) {
+            auto c = static_cast<unsigned char>(value[i]);
             if (c == '"' || c == '\\') {
                 out << '\\' << static_cast<char>(c);
-            } else if (c < 0x20) {
+            } else if (c >= 0x80 && Utf8Length(value, i)) {
+                auto length = Utf8Length(value, i);
+                out << value.substr(i, length);
+                i += length - 1;
+            } else if (c < 0x20 || c >= 0x80) {
                 out << "\\u00" << std::hex << std::setw(2) << std::setfill('0')
                     << unsigned(c) << std::dec;
             } else {
@@ -123,7 +151,6 @@ namespace McmCapture
         }
         out << '"';
     }
-
     inline void NullableString(std::ostream& out, const std::optional<std::string>& value)
     {
         if (value) {
@@ -143,7 +170,9 @@ namespace McmCapture
     }
 
     inline void WriteJson(std::ostream& out, const Request& request, bool complete,
-                          const std::optional<std::string>& error, const std::vector<Menu>& menus)
+                          const std::optional<std::string>& error, const std::vector<Menu>& menus,
+                          std::string_view rosterSource = "manager_arrays",
+                          const std::optional<std::string>& rosterDetail = {})
     {
         out << "{\n  \"schema\": 1,\n  \"request_id\": ";
         String(out, request.id);
@@ -154,6 +183,10 @@ namespace McmCapture
         out << ",\n  \"runtime_version\": \"1.5.97\",\n  \"complete\": "
             << (complete ? "true" : "false") << ",\n  \"error\": ";
         NullableString(out, error);
+        out << ",\n  \"roster_source\": ";
+        String(out, rosterSource);
+        out << ",\n  \"roster_detail\": ";
+        NullableString(out, rosterDetail);
         out << ",\n  \"menus\": [";
         bool firstMenu = true;
         for (const auto& menu : menus) {
@@ -161,7 +194,13 @@ namespace McmCapture
                 out << ',';
             }
             firstMenu = false;
-            out << "\n    {\"registry_index\": " << menu.registryIndex << ", \"menu_name\": ";
+            out << "\n    {\"registry_index\": " << menu.registryIndex << ", \"registration_id\": ";
+            if (menu.registrationId) {
+                out << *menu.registrationId;
+            } else {
+                out << "null";
+            }
+            out << ", \"menu_name\": ";
             String(out, menu.name);
             out << ", \"script\": ";
             String(out, menu.script);

@@ -194,6 +194,9 @@ def _menu(value: Any, seen: set, slots: set[int]) -> dict:
     )
     _integer(row["registry_index"], 0, 0x7FFFFFFF)
     _add_unique(slots, row["registry_index"])
+    registration_id = row.get("registration_id")
+    if registration_id is not None:
+        _integer(registration_id, -0x80000000, 0x7FFFFFFF)
     _string(row["menu_name"])
     _string(row["script"])
     _string(row["plugin"], nullable=True, nonempty=True)
@@ -296,9 +299,20 @@ def analyze_report(
     ):
         raise ValueError("Runtime evidence does not match the capture request")
     _string(data["error"], nullable=True)
+    source = data.get("roster_source")
+    _string(source, nullable=True)
+    _string(data.get("roster_detail"), nullable=True)
+    if source not in {None, "unknown", "manager_arrays", "registered_instances"}:
+        raise ValueError("Invalid MCM roster source")
+    # Reports from the initial probe did not have roster metadata. A new
+    # report claiming completeness requires the authoritative manager roster.
+    if "roster_source" in data and data["complete"] and source != "manager_arrays":
+        raise ValueError("Only the manager roster supports a complete capture")
     menus_seen: set[tuple] = set()
     registry_slots: set[int] = set()
     menus = [_menu(menu, menus_seen, registry_slots) for menu in _rows(data["menus"], 4096)]
+    if "roster_source" in data and source in {None, "unknown"} and menus:
+        raise ValueError("Capture with an unknown roster source contains menus")
     if data["complete"] and (
         data["error"] is not None or any(menu["status"] != "complete" for menu in menus)
     ):

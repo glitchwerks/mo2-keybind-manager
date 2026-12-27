@@ -244,6 +244,24 @@ registration snapshot again after traversal. After a stalled dispatch the
 prototype blocks further dispatch for that game process. See
 [`mcm_capture.cpp`](../../skse/KeybindDiscovery/src/mcm_capture.cpp).
 
+An initial NAC runtime test on 2026-12-27 successfully loaded the 0.2.0 DLL
+and the requested saved game, then produced a matching incomplete report.
+The registry's classic arrays were unavailable to the capture code, and no
+menus were traversed. NAC's winning `SKI_ConfigManager.pex` is supplied by
+Menu Maid 2. Its installed 2.2.3 script source registers menus with a native
+registry and can return a successful registration ID beyond the classic
+128-entry arrays. See also [Menu Maid 2's feature description](https://www.nexusmods.com/skyrimspecialedition/mods/67556)
+(fetched 2026-12-27). The selected ESS contains 160 `SKI_ConfigBase`-derived
+script instances, including 46 with strict matching registration evidence and
+111 additional initialized instances containing nonempty menu names. Both
+classic manager arrays are present in that ESS with 128 slots and a recorded
+configuration count of 46 (#101). This motivates the fallback that inspects each attached
+`SKI_ConfigBase` object's initialized state, registered manager and
+nonnegative registration ID. The fallback uses separate synthetic row indices
+and preserves the observed registration ID. Its report is incomplete because
+an external native registry may contain additional menus. The private runtime
+reports and verified unchanged save fingerprints remain local (#101).
+
 ### Request and collect a bulk dump
 
 Use the same local build and temporary mod procedure as the runtime resolver.

@@ -11,6 +11,7 @@
 #include <memory>
 #include <set>
 #include <thread>
+#include <tuple>
 
 namespace McmCapture
 {
@@ -19,6 +20,8 @@ namespace McmCapture
         using Object = RE::BSScript::Object;
         using ObjPtr = RE::BSTSmartPointer<Object>;
         using ArrayPtr = RE::BSTSmartPointer<RE::BSScript::Array>;
+        using Value = RE::BSScript::Variable;
+        using MaybeValue = std::optional<Value>;
         using Clock = std::chrono::steady_clock;
         using namespace std::chrono_literals;
 
@@ -68,6 +71,8 @@ namespace McmCapture
         {
             ObjPtr manager;
             bool consistent = false;
+            std::string source = "unknown";
+            std::optional<std::string> detail;
             std::size_t textBytes = 0;
             std::vector<ObjPtr> objects;
             std::vector<Menu> menus;
@@ -128,9 +133,89 @@ namespace McmCapture
             return value->GetArray();
         }
 
+        std::string Text(const MaybeValue& value)
+        {
+            return Text(value ? &*value : nullptr);
+        }
+
+        ArrayPtr GetArray(const MaybeValue& value)
+        {
+            return GetArray(value ? &*value : nullptr);
+        }
+
+        // CommonLib's direct lookup compares interned string pointers. PEX
+        // symbol spelling can differ in case, so compare the VM metadata using
+        // BSFixedString's case-insensitive string-view equality instead.
+        MaybeValue ReadAt(const ObjPtr& object, const RE::BSScript::ObjectTypeInfo* declaring,
+                          std::uint32_t local, std::uint32_t flattened, std::string* method = nullptr)
+        {
+            auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+            Value value;
+            if (vm && vm->GetVariableValue(object, flattened, value)) {
+                if (method) {
+                    *method = "VM flattened index=" + std::to_string(flattened);
+                }
+                return value;
+            }
+            if (vm && declaring &&
+                vm->GetVariableValue(object->GetHandle(), declaring->GetName(), static_cast<std::int32_t>(local), value)) {
+                if (method) {
+                    *method = "VM class-local index=" + std::to_string(local);
+                }
+                return value;
+            }
+            if (method) {
+                *method = "direct flattened index=" + std::to_string(flattened);
+            }
+            return object->variables[flattened];
+        }
+
+        MaybeValue FindVariable(const ObjPtr& object, std::string_view name, std::string* method = nullptr)
+        {
+            for (auto* type = object->GetTypeInfo(); type; type = type->GetParent()) {
+                const auto* vars = type->GetVariableIter();
+                if (!vars) {
+                    continue;
+                }
+                for (std::uint32_t i = 0; i < type->GetNumVariables(); ++i) {
+                    if (vars[i].name == name) {
+                        const auto* parent = type->GetParent();
+                        const auto offset = parent ? parent->GetTotalNumVariables() : 0;
+                        return ReadAt(object, type, i, offset + i, method);
+                    }
+                }
+            }
+            if (method) {
+                *method = "symbol missing from metadata";
+            }
+            return std::nullopt;
+        }
+
+        MaybeValue FindProperty(const ObjPtr& object, std::string_view name)
+        {
+            // The SkyUI fields we inspect are auto properties.
+            const auto backing = "::" + std::string(name) + "_var";
+            if (auto value = FindVariable(object, backing)) {
+                return value;
+            }
+            for (auto* type = object->GetTypeInfo(); type; type = type->GetParent()) {
+                const auto* props = type->GetPropertyIter();
+                if (!props) {
+                    continue;
+                }
+                for (std::uint32_t i = 0; i < type->GetNumProperties(); ++i) {
+                    const auto& prop = props[i];
+                    if (prop.name == name &&
+                        prop.info.autoVarIndex < object->GetTypeInfo()->GetTotalNumVariables()) {
+                        return ReadAt(object, nullptr, 0, prop.info.autoVarIndex);
+                    }
+                }
+            }
+            return std::nullopt;
+        }
         ArrayPtr Buffer(const ObjPtr& object, const char* name)
         {
-            return GetArray(object->GetVariable(name));
+            return GetArray(FindVariable(object, name));
         }
 
         bool IsScript(const Object& object, const char* name)
@@ -144,8 +229,82 @@ namespace McmCapture
             return false;
         }
 
-        // Registration is authoritative. Attached scripts are searched only to
-        // locate the manager; inheriting SKI_ConfigBase alone is not registration.
+        std::string Describe(const MaybeValue& value)
+        {
+            if (!value) {
+                return "missing";
+            }
+            std::string result = "type=" + std::to_string(
+                static_cast<unsigned>(value->GetType().GetUnmangledRawType()));
+            if (auto array = GetArray(value)) {
+                result += ", size=" + std::to_string(array->size());
+            } else if (value->IsArray()) {
+                result += ", null array";
+            } else if (value->IsInt()) {
+                result += ", value=" + std::to_string(value->GetSInt());
+            }
+            return result;
+        }
+
+        Menu DescribeMenu(const ObjPtr& object, int index, std::string name)
+        {
+            Menu menu;
+            menu.registryIndex = index;
+            menu.name = std::move(name);
+            if (!object || !object->IsValid() || !IsScript(*object, "SKI_ConfigBase")) {
+                menu.status = "error";
+                menu.detail = "Registered slot has no valid SKI_ConfigBase object";
+                return menu;
+            }
+            menu.script = CheckedText(object->GetTypeInfo()->GetName());
+            if (const auto id = FindVariable(object, "_configID"); id && id->IsInt()) {
+                menu.registrationId = id->GetSInt();
+            }
+            if (menu.name.empty()) {
+                const auto property = FindProperty(object, "ModName");
+                if (property && property->IsString()) {
+                    menu.name = Text(property);
+                }
+            }
+            auto* form = static_cast<RE::TESQuest*>(
+                object->Resolve(static_cast<RE::VMTypeID>(RE::FormType::Quest)));
+            if (form) {
+                menu.form = form->GetFormID();
+                if (const auto* file = form->GetFile(0)) {
+                    menu.plugin = CheckedText(file->GetFilename());
+                }
+            }
+            return menu;
+        }
+
+        void AddMenu(Registry& registry, ObjPtr object, Menu menu)
+        {
+            if (registry.menus.size() >= maxMenus) {
+                throw std::runtime_error("MCM registration count exceeds capture limit");
+            }
+            registry.textBytes += menu.name.size() + menu.script.size() +
+                (menu.plugin ? menu.plugin->size() : 0);
+            if (registry.textBytes > maxReportText) {
+                throw std::runtime_error("MCM registry text exceeds capture limit");
+            }
+            registry.objects.push_back(std::move(object));
+            registry.menus.push_back(std::move(menu));
+        }
+
+        // Base scripts set the manager and nonnegative registration id only
+        // after RegisterMod succeeds. This is generic registration evidence,
+        // even where a replacement manager stores the complete roster natively.
+        bool RegisteredInstance(const ObjPtr& candidate, const ObjPtr& manager)
+        {
+            const auto owner = FindVariable(candidate, "_configManager");
+            const auto id = FindVariable(candidate, "_configID");
+            const auto initialized = FindVariable(candidate, "_initialized");
+            return candidate->IsInitialized() && owner && owner->IsObject() &&
+                owner->GetObject().get() == manager.get() && id && id->IsInt() &&
+                id->GetSInt() >= 0 && initialized && initialized->IsBool() &&
+                initialized->GetBool();
+        }
+
         Registry ReadRegistry()
         {
             auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
@@ -153,90 +312,142 @@ namespace McmCapture
                 throw std::runtime_error("Papyrus VM unavailable");
             }
             Registry result;
+            std::vector<ObjPtr> candidates;
             {
                 RE::BSSpinLockGuard lock(vm->attachedScriptsLock);
                 for (const auto& entry : vm->attachedScripts) {
                     for (const auto& attached : entry.second) {
-                        if (!attached || !attached->IsValid() ||
-                            !IsScript(*attached, "SKI_ConfigManager")) {
+                        if (!attached || !attached->IsValid()) {
                             continue;
                         }
-                        if (result.manager && result.manager.get() != attached.get()) {
-                            throw std::runtime_error("Multiple attached MCM config managers");
+                        if (IsScript(*attached, "SKI_ConfigManager")) {
+                            if (result.manager && result.manager.get() != attached.get()) {
+                                throw std::runtime_error("Multiple attached MCM config managers");
+                            }
+                            result.manager = ObjPtr(attached.get());
+                        } else if (IsScript(*attached, "SKI_ConfigBase")) {
+                            if (candidates.size() >= maxMenus) {
+                                throw std::runtime_error("Attached MCM candidate count exceeds capture limit");
+                            }
+                            candidates.emplace_back(attached.get());
                         }
-                        result.manager = ObjPtr(attached.get());
                     }
                 }
             }
             if (!result.manager) {
                 throw std::runtime_error("No attached MCM config manager");
             }
-            auto configs = Buffer(result.manager, "_modConfigs");
-            auto names = Buffer(result.manager, "_modNames");
-            if (!configs || !names || configs->size() != names->size() ||
-                configs->empty() || configs->size() > maxMenus) {
-                throw std::runtime_error("MCM registration arrays missing, mismatched, or exceed limit");
+            if (result.manager->currentState == "BUSY") {
+                throw std::runtime_error("MCM manager is updating");
             }
-            const auto* count = result.manager->GetVariable("_configCount");
-            if (!count || !count->IsInt() || result.manager->currentState == RE::BSFixedString("BUSY")) {
-                throw std::runtime_error("MCM manager is updating or registration count unavailable");
-            }
-            int occupied = 0;
-            std::set<Object*> seen;
-            for (RE::BSScript::Array::size_type index = 0; index < configs->size(); ++index) {
-                const auto& entry = (*configs)[index];
-                auto name = Text(&(*names)[index]);
-                ObjPtr object = entry.IsObject() ? entry.GetObject() : ObjPtr{};
-                if (!object && name.empty()) {
+            std::string configLookup, nameLookup, countLookup;
+            const auto configValue = FindVariable(result.manager, "_modConfigs", &configLookup);
+            const auto nameValue = FindVariable(result.manager, "_modNames", &nameLookup);
+            const auto count = FindVariable(result.manager, "_configCount", &countLookup);
+            auto configs = GetArray(configValue);
+            auto names = GetArray(nameValue);
+            const auto layout = "_modConfigs (" + configLookup + ", " + Describe(configValue) +
+                "), _modNames (" + nameLookup + ", " + Describe(nameValue) +
+                "), _configCount (" + countLookup + ", " + Describe(count) + ")";
+            bool replacementRoster = false;
+            for (auto* type = result.manager->GetTypeInfo(); type; type = type->GetParent()) {
+                const auto* members = type->GetMemberFuncIter();
+                if (!members) {
                     continue;
                 }
-                if (object) {
-                    ++occupied;
-                }
-                Menu menu;
-                menu.registryIndex = static_cast<int>(index);
-                menu.name = std::move(name);
-                if (!object || !object->IsValid() || !IsScript(*object, "SKI_ConfigBase")) {
-                    menu.status = "error";
-                    menu.detail = "Registered slot has no valid SKI_ConfigBase object";
-                } else {
-                    menu.script = CheckedText(object->GetTypeInfo()->GetName());
-                    if (menu.name.empty()) {
-                        menu.name = Text(object->GetProperty("ModName"));
+                for (std::uint32_t i = 0; i < type->GetNumMemberFuncs(); ++i) {
+                    if (members[i].func && members[i].func->GetName() == "SyncConfigs") {
+                        replacementRoster = true;
                     }
-                    if (!seen.insert(object.get()).second) {
+                }
+            }
+            const bool stockReadable = configs && names && configs->size() == names->size() &&
+                !configs->empty() && configs->size() <= maxMenus;
+            int occupied = 0;
+            std::set<Object*> seen;
+            if (stockReadable) {
+                for (RE::BSScript::Array::size_type index = 0; index < configs->size(); ++index) {
+                    const auto& entry = (*configs)[index];
+                    const auto& label = (*names)[index];
+                    ObjPtr object = entry.IsObject() ? entry.GetObject() : ObjPtr{};
+                    auto name = label.IsString() ? Text(&label) : std::string{};
+                    if (!object && name.empty()) {
+                        continue;
+                    }
+                    if (object) {
+                        ++occupied;
+                    }
+                    auto menu = DescribeMenu(object, static_cast<int>(index), std::move(name));
+                    if (object && !seen.insert(object.get()).second) {
                         menu.status = "error";
                         menu.detail = "Duplicate registered MCM object";
                     }
-                    auto* form = static_cast<RE::TESQuest*>(
-                        object->Resolve(static_cast<RE::VMTypeID>(RE::FormType::Quest)));
-                    if (form) {
-                        menu.form = form->GetFormID();
-                        if (const auto* file = form->GetFile(0)) {
-                            menu.plugin = CheckedText(file->GetFilename());
-                        }
-                    }
+                    AddMenu(result, std::move(object), std::move(menu));
                 }
-                result.textBytes += menu.name.size() + menu.script.size() + (menu.plugin ? menu.plugin->size() : 0);
-                if (result.textBytes > maxReportText) {
-                    throw std::runtime_error("MCM registry text exceeds capture limit");
-                }
-                result.objects.push_back(std::move(object));
-                result.menus.push_back(std::move(menu));
             }
-            result.consistent = occupied == count->GetSInt();
+            const bool stockConsistent = stockReadable && count && count->IsInt() &&
+                occupied == count->GetSInt();
+
+            std::size_t validated = 0;
+            std::size_t extras = 0;
+            for (const auto& candidate : candidates) {
+                if (!RegisteredInstance(candidate, result.manager)) {
+                    continue;
+                }
+                ++validated;
+                if (seen.insert(candidate.get()).second) {
+                    ++extras;
+                    AddMenu(result, candidate, DescribeMenu(candidate, 0, {}));
+                }
+            }
+            if (stockConsistent && extras == 0 && !replacementRoster) {
+                result.source = "manager_arrays";
+                result.consistent = true;
+                result.detail = layout;
+                return result;
+            }
+
+            result.source = "registered_instances";
+            result.detail = layout + "; attached SKI_ConfigBase candidates=" +
+                std::to_string(candidates.size()) + ", validated registrations=" +
+                std::to_string(validated) + ", beyond usable arrays=" + std::to_string(extras) +
+                "; " + (replacementRoster ? std::string("manager exposes SyncConfigs; ") : std::string{}) +
+                "native or replacement manager roster is unverified";
+            result.consistent = !result.menus.empty();
+
+            // IDs from replacement managers can duplicate or be native counts,
+            // so use a deterministic report ordinal and keep the actual id.
+            std::vector<std::size_t> order;
+            order.reserve(result.menus.size());
+            for (std::size_t i = 0; i < result.menus.size(); ++i) {
+                order.push_back(i);
+            }
+            auto key = [&](std::size_t i) {
+                const auto& row = result.menus[i];
+                return std::tie(row.form, row.script, row.name, row.registrationId);
+            };
+            std::stable_sort(order.begin(), order.end(), [&](auto a, auto b) { return key(a) < key(b); });
+            std::vector<ObjPtr> sortedObjects;
+            std::vector<Menu> sortedMenus;
+            for (auto i : order) {
+                result.menus[i].registryIndex = static_cast<int>(sortedMenus.size());
+                sortedObjects.push_back(std::move(result.objects[i]));
+                sortedMenus.push_back(std::move(result.menus[i]));
+            }
+            result.objects = std::move(sortedObjects);
+            result.menus = std::move(sortedMenus);
             return result;
         }
-
         bool SameRegistry(const Registry& first, const Registry& second)
         {
-            if (!first.consistent || !second.consistent || first.manager.get() != second.manager.get() ||
+            if (!first.consistent || !second.consistent || first.source != second.source || first.manager.get() != second.manager.get() ||
                 first.objects.size() != second.objects.size()) {
                 return false;
             }
             for (std::size_t i = 0; i < first.objects.size(); ++i) {
                 if (first.objects[i].get() != second.objects[i].get() ||
                     first.menus[i].registryIndex != second.menus[i].registryIndex ||
+                    first.menus[i].registrationId != second.menus[i].registrationId ||
                     first.menus[i].name != second.menus[i].name) {
                     return false;
                 }
@@ -246,7 +457,7 @@ namespace McmCapture
 
         void ReadPages(Scan& scan, Menu& menu, const ObjPtr& object)
         {
-            const auto* property = object->GetProperty("Pages");
+            const auto property = FindProperty(object, "Pages");
             if (!property) {
                 throw std::runtime_error("Pages property unavailable");
             }
@@ -278,9 +489,9 @@ namespace McmCapture
         // Read the SkyUI page buffers only after the Papyrus stack returned.
         void ReadPage(Scan& scan, Page& page, const ObjPtr& object)
         {
-            const auto* pageNumber = object->GetVariable("_currentPageNum");
+            const auto pageNumber = FindVariable(object, "_currentPageNum");
             if (!pageNumber || !pageNumber->IsInt() || pageNumber->GetSInt() != page.index + 1 ||
-                Text(object->GetVariable("_currentPage")) != page.name) {
+                Text(FindVariable(object, "_currentPage")) != page.name) {
                 throw std::runtime_error("Callback did not leave the requested page selected");
             }
             auto flags = Buffer(object, "_optionFlagsBuf");
@@ -339,7 +550,7 @@ namespace McmCapture
             const auto temporary = directory / "mcm-runtime.json.tmp";
             std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
             output.exceptions(std::ios::badbit | std::ios::failbit);
-            WriteJson(output, scan.request, !error, error, scan.registry.menus);
+            WriteJson(output, scan.request, !error, error, scan.registry.menus, scan.registry.source, scan.registry.detail);
             output.close();
             std::filesystem::rename(temporary, path);
         }
@@ -445,6 +656,10 @@ namespace McmCapture
                 const bool complete = std::ranges::all_of(scan.registry.menus, [](const Menu& menu) {
                     return menu.status == "complete";
                 });
+                if (complete && scan.registry.source != "manager_arrays") {
+                    Finish("Registered instances captured; full replacement manager roster is unverified");
+                    return;
+                }
                 Finish(complete ? std::nullopt :
                     std::optional<std::string>("One or more registered menus could not be fully captured"));
                 return;
@@ -517,12 +732,12 @@ namespace McmCapture
                         scan.stableSince = now;
                     }
                     if (stable && now - scan.stableSince >= quietPeriod && !scan.registry.menus.empty()) {
-                        SKSE::log::info("MCM capture discovered {} registered menus", scan.registry.menus.size());
+                        SKSE::log::info("MCM capture discovered {} registered menus via {}: {}", scan.registry.menus.size(), scan.registry.source, scan.registry.detail.value_or(""));
                         scan.textBytes = scan.registry.textBytes;
                         NextMenu(scan);
                         return;
                     }
-                    scan.readinessDetail = !scan.registry.consistent ? "MCM registration count does not match occupied slots" :
+                    scan.readinessDetail = !scan.registry.consistent ? scan.registry.detail.value_or("Registration unavailable") :
                         scan.registry.menus.empty() ? "No registered MCM menus observed" : "MCM registration did not settle";
                 } catch (const std::exception& error) {
                     if (scan.phase != Phase::readiness) {

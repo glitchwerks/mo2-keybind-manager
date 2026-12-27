@@ -176,6 +176,69 @@ class TestMcmKeymapProbe(unittest.TestCase):
             self.assertEqual(report["summary"]["unique_menu_identities"], 1)
             self.assertEqual(report["summary"]["keymap_options"], 8)
 
+    def test_fallback_roster_source_preserves_diagnostics_and_registration_ids(self):
+        from tools.probe_mcm_keymaps import analyze_report, create_request
+
+        with TempTree({"Hero.skse": b"save"}) as root:
+            cosave = Path(root, "Hero.skse")
+            request, runtime = Path(root, "request.txt"), Path(root, "runtime.json")
+            create_request(cosave, request)
+            data = self._runtime(request)
+            data.update(
+                roster_source="registered_instances",
+                roster_detail="Manager arrays unavailable",
+                complete=False,
+            )
+            data["menus"][0]["registration_id"] = -2
+            runtime.write_text(json.dumps(data), encoding="utf-8")
+            result = analyze_report(cosave, request, runtime)
+            self.assertEqual(result["roster_source"], "registered_instances")
+            self.assertEqual(result["roster_detail"], "Manager arrays unavailable")
+            self.assertEqual(result["menus"][0]["registration_id"], -2)
+            self.assertFalse(result["complete"])
+            self.assertEqual(result["summary"]["complete_menus"], 1)
+
+            data.update(roster_source="manager_arrays", roster_detail=None, complete=True)
+            data["menus"][0]["registration_id"] = 0
+            runtime.write_text(json.dumps(data), encoding="utf-8")
+            result = analyze_report(cosave, request, runtime)
+            self.assertTrue(result["complete"])
+
+            for unknown_source in (None, "unknown"):
+                data.update(roster_source=unknown_source, complete=False, menus=[])
+                runtime.write_text(json.dumps(data), encoding="utf-8")
+                result = analyze_report(cosave, request, runtime)
+                self.assertEqual(result["summary"]["menu_count"], 0)
+
+    def test_invalid_roster_metadata_and_claimed_complete_fallback_are_rejected(self):
+        from tools.probe_mcm_keymaps import analyze_report, create_request
+
+        with TempTree({"Hero.skse": b"save"}) as root:
+            cosave = Path(root, "Hero.skse")
+            request, runtime = Path(root, "request.txt"), Path(root, "runtime.json")
+            create_request(cosave, request)
+            for change in (
+                {"roster_source": "other"},
+                {"roster_source": True},
+                {"roster_source": "registered_instances"},
+                {"roster_source": "unknown"},
+                {"roster_source": None},
+                {"roster_detail": 17},
+            ):
+                with self.subTest(change=change):
+                    runtime.write_text(
+                        json.dumps({**self._runtime(request), **change}), encoding="utf-8"
+                    )
+                    with self.assertRaises(ValueError):
+                        analyze_report(cosave, request, runtime)
+            for registration_id in (True, "1", 0x80000000):
+                with self.subTest(registration_id=registration_id):
+                    data = self._runtime(request)
+                    data["menus"][0]["registration_id"] = registration_id
+                    runtime.write_text(json.dumps(data), encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        analyze_report(cosave, request, runtime)
+
     def test_capture_requires_pages_for_a_complete_resolved_menu_and_signed_keys(self):
         from tools.probe_mcm_keymaps import analyze_report, create_request
 
