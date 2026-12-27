@@ -19,6 +19,7 @@ from PyQt6.QtCore import (
     QModelIndex,
     QPoint,
     QRect,
+    QSignalBlocker,
     QSize,
     Qt,
     QThread,
@@ -164,6 +165,7 @@ class KeybindDialog(QDialog):
         self._valid_text = ""  # the last filter text that parsed
         self._key_activation = False  # set by eventFilter for Enter on the tree
         self._sort_col, self._descending = "key", False
+        self._folded_groups: set[tuple[str, str | int]] = set()
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -397,7 +399,14 @@ class KeybindDialog(QDialog):
         self.tree.setItemDelegate(BindDelegate(self.tree))
         self.tree.setRootIsDecorated(False)
         self.tree.setIndentation(0)
-        self.tree.setItemsExpandable(False)
+        self.tree.setExpandsOnDoubleClick(False)
+        self.tree.expanded.connect(self._group_expanded)
+        self.tree.collapsed.connect(self._group_collapsed)
+        self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
+        self.expand_groups = self.tree.addAction("Expand All")
+        self.expand_groups.triggered.connect(lambda: self._expand_groups(True))
+        self.collapse_groups = self.tree.addAction("Collapse All")
+        self.collapse_groups.triggered.connect(lambda: self._expand_groups(False))
         self.tree.setUniformRowHeights(False)
         self.tree.setMouseTracking(True)
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -829,6 +838,7 @@ class KeybindDialog(QDialog):
         if self.result is None:
             return
         keep = self._current()
+        keep_group = self._group_at(self.tree.currentIndex())
         self._show_query_error()
         flt = self.current_filter()
         binds = [
@@ -842,10 +852,15 @@ class KeybindDialog(QDialog):
         groups = view.group(
             binds, self.result, self.grouping.value(), self._sort_col, self._descending
         )
-        self.model.rebuild(groups, self.result)
-        for row in self.model.groups:
-            self.tree.setFirstColumnSpanned(row, QModelIndex(), True)
-        self.tree.expandAll()
+        with QSignalBlocker(self.tree):
+            self.model.rebuild(groups, self.result)
+            for row, group in self.model.groups.items():
+                self.tree.setFirstColumnSpanned(row, QModelIndex(), True)
+                self.tree.setExpanded(
+                    self.model.index(row, 0), group.identity not in self._folded_groups
+                )
+        self.expand_groups.setEnabled(bool(self.model.groups))
+        self.collapse_groups.setEnabled(bool(self.model.groups))
         if self._status:
             pass  # a scan is running or failed: keep saying so
         elif not binds:
@@ -858,7 +873,24 @@ class KeybindDialog(QDialog):
             self.stack.setCurrentWidget(self.message)
         else:
             self.stack.setCurrentWidget(self.tree)
-        target = self._find_row(keep.id if keep else None) or self._first_bind()
+        target = self._find_row(keep.id if keep else None)
+        if (
+            target is not None
+            and target.parent().isValid()
+            and not self.tree.isExpanded(target.parent())
+        ):
+            target = target.parent()
+        if target is None and keep_group is not None:
+            target = next(
+                (
+                    self.model.index(row, 0)
+                    for row, group in self.model.groups.items()
+                    if group.identity == keep_group.identity
+                ),
+                None,
+            )
+        if target is None:
+            target = self._first_bind()
         if self._status:
             self.detail.show_detail(None)  # the table is hidden; don't show its old details
         elif target is not None and target.isValid():
@@ -891,9 +923,31 @@ class KeybindDialog(QDialog):
             idx = self.model.index(row, 0)
             if idx.data(KIND_ROLE) == "bind":
                 return idx
-            if self.model.rowCount(idx):
+            if self.tree.isExpanded(idx) and self.model.rowCount(idx):
                 return self.model.index(0, 0, idx)
+        return self.model.index(0, 0) if self.model.rowCount() else None
+
+    def _group_at(self, index: QModelIndex) -> view.Group | None:
+        if index.data(KIND_ROLE) == "group" and not index.parent().isValid():
+            return self.model.groups.get(index.row())
         return None
+
+    def _group_expanded(self, index: QModelIndex) -> None:
+        group = self._group_at(index)
+        if group is not None:
+            self._folded_groups.discard(group.identity)
+
+    def _group_collapsed(self, index: QModelIndex) -> None:
+        group = self._group_at(index)
+        if group is not None:
+            self._folded_groups.add(group.identity)
+            if self.tree.currentIndex().parent() == index:
+                self.tree.setCurrentIndex(index)
+
+    def _expand_groups(self, expanded: bool) -> None:
+        """Fold or unfold all sections currently in the table, retaining their rows."""
+        for row in self.model.groups:
+            self.tree.setExpanded(self.model.index(row, 0), expanded)
 
     def _find_row(self, bind_id) -> QModelIndex | None:
         if bind_id is None:
@@ -921,6 +975,8 @@ class KeybindDialog(QDialog):
             self._refresh()
             target = self._find_row(bind_id)
         if target is not None:
+            if target.parent().isValid():
+                self.tree.setExpanded(target.parent(), True)
             self.tree.setCurrentIndex(target)
             self.tree.scrollTo(target)
 
@@ -984,13 +1040,20 @@ class KeybindDialog(QDialog):
                 self.reset_sidebar_width()
             return False
         if event.type() == QEvent.Type.KeyPress:
+            if obj is self.tree and self._group_at(self.tree.currentIndex()) is not None:
+                if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+                    index = self.tree.currentIndex()
+                    self.tree.setExpanded(index, not self.tree.isExpanded(index))
+                    return True
             self._key_activation = event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
         elif event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick):
             self._key_activation = False
         return False
 
     def _clicked(self, index: QModelIndex) -> None:
-        if index.column() == COL_OPEN:
+        if self._group_at(index) is not None:
+            self.tree.setExpanded(index, not self.tree.isExpanded(index))
+        elif index.column() == COL_OPEN:
             self._open(self._bind_at(index))
 
     def _activated(self, index: QModelIndex) -> None:

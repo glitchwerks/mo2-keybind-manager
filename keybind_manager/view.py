@@ -714,6 +714,16 @@ class Group:
     sub: str
     severity: Severity | None
     binds: list[Keybind] = field(default_factory=list)
+    identity: tuple[str, str | int] | None = None
+    device: str = ""
+    tooltip: str = ""
+
+    @property
+    def accessible_text(self) -> str:
+        parts = [self.title, self.device, self.sub]
+        if self.severity is Severity.CONFLICT:
+            parts.append("Conflict")
+        return ", ".join(part for part in parts if part)
 
 
 def _worst(binds, result) -> Severity | None:
@@ -768,14 +778,22 @@ def group(
         buckets.setdefault(k, []).append(b)
     groups = []
     for k, members in buckets.items():
+        sub = _plural(len(members), "bind")
+        device = ""
         if by == "Key":
-            title = k if isinstance(k, str) else f"{label(k)} ({members[0].chord.device})"
-            sub = _key_group_sub(members, result, title)
+            title = k if isinstance(k, str) else label(k)
+            if not isinstance(k, str):
+                device = members[0].chord.device
+            details = _key_group_sub(members, result, title)
         else:
             title = k
             n = sum(row_severity(b, result) is Severity.CONFLICT for b in members)
-            sub = _plural(len(members), "bind") + (f" · {n} in conflict" if n else "")
-        groups.append((k, Group(title, sub, _worst(members, result), members)))
+            details = sub + (f" · {n} in conflict" if n else "")
+        heading = f"{title} ({device})" if device else title
+        tooltip = f"{heading}\n{details}"
+        groups.append(
+            (k, Group(title, sub, _worst(members, result), members, (by, k), device, tooltip))
+        )
 
     def order(item):
         k, g = item

@@ -356,7 +356,7 @@ class TestDialog(unittest.TestCase):
         d = self.open()
         rows = self.rows(d)
         headers = [t for k, t in rows if k == "group"]
-        self.assertEqual(headers[0], "F (Keyboard)")
+        self.assertEqual(headers[0], "F")
         self.assertEqual(sum(k == "bind" for k, _ in rows), 19)
         self.assertTrue(d.tree.isFirstColumnSpanned(0, d.tree.rootIndex()))
         self.assertEqual(d.tree.currentIndex().data(KIND_ROLE), "bind")  # first bind selected
@@ -365,13 +365,136 @@ class TestDialog(unittest.TestCase):
         d = self.open()
         d.filter_box.setText("shift g")
         d._refresh()
-        self.assertEqual(
-            self.rows(d), [("group", "G (Keyboard)"), ("bind", "Open Animation Replacer")]
-        )
+        self.assertEqual(self.rows(d), [("group", "G"), ("bind", "Open Animation Replacer")])
         d.filter_box.setText("no such key")
         d._refresh()
         self.assertIs(d.stack.currentWidget(), d.message)
         self.assertEqual(d.message.text(), "No binds match this filter.")
+
+    def bind_group(self, d, title, device=""):
+        return next(
+            d.model.index(row, 0)
+            for row, group in d.model.groups.items()
+            if group.title == title and (not device or group.device == device)
+        )
+
+    def test_group_header_mouse_and_keys_expand_and_collapse(self):
+        d = self.shown(self.open())
+        header = self.bind_group(d, "F", "Keyboard")
+        self.assertTrue(d.tree.isExpanded(header))
+        self.assertIn("Keyboard", header.data(Qt.ItemDataRole.AccessibleTextRole))
+        self.assertIn("Keyboard", header.data(Qt.ItemDataRole.ToolTipRole))
+        self.assertIn("binds", header.data(Qt.ItemDataRole.AccessibleTextRole))
+        d.tree.setCurrentIndex(d.model.index(0, 0, header))
+        QTest.mouseClick(
+            d.tree.viewport(), Qt.MouseButton.LeftButton, pos=d.tree.visualRect(header).center()
+        )
+        self.assertFalse(d.tree.isExpanded(header))
+        self.assertEqual(d.tree.currentIndex(), header)
+        self.assertEqual(d.detail.action.text(), "No bind selected")
+        QTest.keyClick(d.tree, Qt.Key.Key_Space)
+        self.assertTrue(d.tree.isExpanded(header))
+        QTest.keyClick(d.tree, Qt.Key.Key_Left)
+        self.assertFalse(d.tree.isExpanded(header))
+        QTest.keyClick(d.tree, Qt.Key.Key_Right)
+        self.assertTrue(d.tree.isExpanded(header))
+        QTest.keyClick(d.tree, Qt.Key.Key_Return)
+        self.assertFalse(d.tree.isExpanded(header))
+        self.assertEqual(d.pills["binds"].text(), "19 binds")
+        self.assertEqual(len(self.binds(d)), 19)
+
+    def test_group_folds_survive_filter_sort_rescan_and_grouping_change(self):
+        d = self.shown(self.open())
+        menu = {action.text(): action for action in d.tree.actions()}
+        menu["Collapse All"].trigger()
+        self.assertTrue(all(not d.tree.isExpanded(d.model.index(r, 0)) for r in d.model.groups))
+        self.assertIsNone(d._current())
+        d.filter_box.setText("shift g")
+        d._refresh()
+        self.assertFalse(d.tree.isExpanded(self.bind_group(d, "G")))
+        d.filter_box.clear()
+        d._refresh()
+        d._sort_clicked(2)
+        self.assertFalse(d.tree.isExpanded(self.bind_group(d, "G")))
+        previous = d.result
+        wait_for(d.rescan_btn.isEnabled, "initial worker exit")
+        click(d.rescan_btn)
+        wait_for(lambda: d.result is not previous, "rescan with folded groups")
+        self.assertFalse(d.tree.isExpanded(self.bind_group(d, "G")))
+
+        click(d.grouping.buttons["Mod"])
+        header = self.bind_group(d, "Wheeler")
+        self.assertTrue(d.tree.isExpanded(header))
+        d.tree.setExpanded(header, False)
+        click(d.grouping.buttons["None"])
+        self.assertFalse(menu["Collapse All"].isEnabled())
+        self.assertFalse(menu["Expand All"].isEnabled())
+        self.assertEqual(d.model.rowCount(), 19)
+        click(d.grouping.buttons["Mod"])
+        self.assertFalse(d.tree.isExpanded(self.bind_group(d, "Wheeler")))
+        click(d.grouping.buttons["Key"])
+        self.assertFalse(d.tree.isExpanded(self.bind_group(d, "G")))
+        menu["Expand All"].trigger()
+        self.assertTrue(all(d.tree.isExpanded(d.model.index(r, 0)) for r in d.model.groups))
+
+    def test_detail_jump_reveals_a_folded_target_group(self):
+        d = self.shown(self.open())
+        sprint = next(b for b in d.result.binds if b.action == "Sprint")
+        target = next(b for b in d.result.binds if b.action == "Open UI")
+        header = d._find_row(target.id).parent()
+        d.tree.setExpanded(header, False)
+        d.tree.setCurrentIndex(d._find_row(sprint.id))
+        link = next(row for row in d.detail.findChildren(JumpRow) if "Open UI" in row.text())
+        wait_for(link.isVisible, "target detail link")
+        click(link)
+        self.assertTrue(d.tree.isExpanded(header))
+        self.assertEqual(d._current().id, target.id)
+        self.assertEqual(d.detail.action.text(), "Open UI")
+
+    def test_dense_conflict_headers_render_device_icons_and_distinct_bands(self):
+        from keybind_manager.keycodes import name_to_code
+        from keybind_manager.model import Severity
+        from keybind_manager.ui import bind_model, theme
+
+        from .helpers import bind
+
+        d = self.shown(self.open())
+        codes = [30, 256, name_to_code("A", "gamepad")]
+        binds = [
+            bind(2 * i + j, code, mod=f"Owner {j}") for i, code in enumerate(codes) for j in (1, 2)
+        ]
+        d._scanned(dataclasses.replace(d._full, binds=binds))
+        for width in (1280, 1800):
+            with self.subTest(width=width):
+                d.resize(width, 860)
+                d.set_sidebar_collapsed(False)
+                d.expand_groups.trigger()
+                self.app.processEvents()
+                viewport = d.tree.viewport()
+                for row, group in d.model.groups.items():
+                    self.assertIs(group.severity, Severity.CONFLICT)
+                    index = d.model.index(row, 0)
+                    header = d.tree.visualRect(index).intersected(viewport.rect())
+                    image = viewport.grab(header).toImage()
+                    scale = image.devicePixelRatio()
+                    self.assertEqual(
+                        image.pixelColor(image.width() - round(12 * scale), image.height() // 2),
+                        theme.color("ember_head"),
+                    )
+                    child = d.model.index(1, 0, index)
+                    child_image = viewport.grab(d.tree.visualRect(child)).toImage()
+                    self.assertEqual(
+                        child_image.pixelColor(child_image.width() - 4, child_image.height() // 2),
+                        theme.color("ember_row"),
+                    )
+                d.collapse_groups.trigger()
+                with unittest.mock.patch.object(
+                    bind_model, "paint_icon", wraps=bind_model.paint_icon
+                ) as draw:
+                    viewport.grab()
+                names = [call.args[2] for call in draw.call_args_list]
+                for icon in ("keyboard", "mouse", "gamepad", "conflict", "chevron_right"):
+                    self.assertIn(icon, names)
 
     def test_conflicts_only_and_group_none(self):
         d = self.open()

@@ -124,6 +124,16 @@ class TestPalette(unittest.TestCase):
             sub = blend(rgb(fg), rgb(bg), theme.SUB_ALPHA)
             self.assertGreaterEqual(contrast(sub, rgb(bg)), MIN_CONTRAST, ("sub", fg, bg))
 
+    def test_conflict_group_band_contrast(self):
+        background = rgb("ember_head")
+        self.assertGreaterEqual(contrast(rgb("ember_text"), background), MIN_CONTRAST)
+        self.assertGreaterEqual(
+            contrast(blend(rgb("ember_text"), background, theme.SUB_ALPHA), background),
+            MIN_CONTRAST,
+        )
+        self.assertGreaterEqual(contrast(rgb("ember"), background), MIN_CONTRAST)
+        self.assertGreater(luminance(background), luminance(rgb("ember_row")))
+
     def test_selected_row_is_clearly_stronger_than_hover(self):
         base = luminance(rgb("ground"))
         hover = luminance(rgb("hover")) - base
