@@ -1,10 +1,10 @@
 cmake_minimum_required(VERSION 3.21)
-project(KeybindDiscovery VERSION 0.3.0 LANGUAGES CXX)
+project(KeybindDiscovery VERSION 0.3.1 LANGUAGES CXX)
 
 find_package(CommonLibSSE CONFIG REQUIRED)
-add_library(KeybindDiscovery SHARED src/plugin.cpp src/mcm_capture.cpp src/passive_capture.cpp)
+add_library(KeybindDiscovery SHARED src/plugin.cpp src/mcm_capture.cpp src/passive_capture.cpp src/registration_hooks.cpp)
 target_compile_features(KeybindDiscovery PRIVATE cxx_std_23)
-target_link_libraries(KeybindDiscovery PRIVATE CommonLibSSE::CommonLibSSE)
+target_link_libraries(KeybindDiscovery PRIVATE CommonLibSSE::CommonLibSSE bcrypt)
 
 include(CTest)
 if(BUILD_TESTING)

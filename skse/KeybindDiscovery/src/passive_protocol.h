@@ -2,15 +2,18 @@
 
 #include "mcm_protocol.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cstdint>
 #include <mutex>
 #include <set>
+#include <span>
 #include <utility>
 
 namespace PassiveCapture
 {
     inline constexpr std::size_t maxEvents = 4096;
+    inline constexpr std::size_t registrationDescriptors = 18;
     inline constexpr std::size_t maxHandles = 4096;
     inline constexpr std::size_t maxEventText = 384;
     inline constexpr std::size_t maxConsumedRequests = 1024;
@@ -72,6 +75,10 @@ namespace PassiveCapture
         Operation operation;
         std::optional<std::uint64_t> savedHandle;
         std::optional<std::uint64_t> receiver;
+        std::optional<bool> receiverPresent;
+        std::optional<std::uint32_t> receiverFormId;
+        std::optional<std::uint32_t> receiverAliasId;
+        std::optional<bool> duringLoad;
         std::optional<std::string> attachedScript;
         std::optional<std::string> callerScript;
         std::optional<std::string> callerFunction;
@@ -107,8 +114,14 @@ namespace PassiveCapture
         std::string detail;
     };
 
-    // The first pilot publishes read-only snapshots on the game task queue.
-    // Any later detour must supply independently validated synchronization.
+    struct Invocation
+    {
+        std::uint64_t generation;
+        bool duringLoad;
+    };
+
+    // The lifecycle serializes session changes and callback publication.
+    // A report writer receives a copy and never reads game memory.
     class Session
     {
     public:
@@ -125,6 +138,7 @@ namespace PassiveCapture
             loaded_ = false;
             pending_ = true;
             events_.clear();
+            registrationCount_ = 0;
             dropped_ = 0;
             nextSequence_ = 1;
             return generation_;
@@ -137,6 +151,12 @@ namespace PassiveCapture
             }
             pending_ = false;
             loaded_ = success && request_.has_value();
+            if (!loaded_) {
+                events_.clear();
+                registrationCount_ = 0;
+                dropped_ = 0;
+                nextSequence_ = 1;
+            }
             return request_.has_value();
         }
 
@@ -157,6 +177,54 @@ namespace PassiveCapture
             if (!loaded_ || generation != generation_) {
                 return false;
             }
+            return Append(event);
+        }
+
+        std::optional<Invocation> BeginInvocation() const noexcept
+        {
+            if (!request_ || (!pending_ && !loaded_)) return std::nullopt;
+            return Invocation{generation_, pending_};
+        }
+
+        bool PublishInvocation(const Invocation& invocation, Event event) noexcept
+        {
+            if (!CanPublishInvocation(invocation)) return false;
+            event.duringLoad = invocation.duringLoad;
+            // Keep room for the independently copied bootstrap
+            // descriptors even if callbacks fill the pending load buffer.
+            const auto reserved = std::min(capacity_, registrationDescriptors);
+            if (registrationCount_ >= capacity_ - reserved) {
+                ++dropped_;
+                return false;
+            }
+            if (!Append(event)) return false;
+            ++registrationCount_;
+            return true;
+        }
+
+        bool DropInvocation(const Invocation& invocation) noexcept
+        {
+            if (!CanPublishInvocation(invocation)) return false;
+            ++dropped_;
+            return true;
+        }
+
+        bool Loaded() const noexcept { return loaded_; }
+        std::uint64_t Generation() const noexcept { return generation_; }
+        std::uint64_t Dropped() const noexcept { return dropped_; }
+        const std::string& Id() const noexcept { return id_; }
+        const std::optional<Request>& CurrentRequest() const noexcept { return request_; }
+        const std::vector<Observation>& Events() const noexcept { return events_; }
+
+    private:
+        bool CanPublishInvocation(const Invocation& invocation) const noexcept
+        {
+            return invocation.generation == generation_ && request_ &&
+                (loaded_ || (pending_ && invocation.duringLoad));
+        }
+
+        bool Append(const Event& event) noexcept
+        {
             auto size = [](const std::optional<std::string>& field) { return field ? field->size() : 0; };
             const auto textLength = size(event.attachedScript) + size(event.callerScript) +
                 size(event.callerFunction) + size(event.control) + size(event.declaringScript) +
@@ -175,27 +243,20 @@ namespace PassiveCapture
             }
         }
 
-        bool Loaded() const noexcept { return loaded_; }
-        std::uint64_t Generation() const noexcept { return generation_; }
-        std::uint64_t Dropped() const noexcept { return dropped_; }
-        const std::string& Id() const noexcept { return id_; }
-        const std::optional<Request>& CurrentRequest() const noexcept { return request_; }
-        const std::vector<Observation>& Events() const noexcept { return events_; }
-
-    private:
         std::string id_;
         std::size_t capacity_;
         std::optional<Request> request_;
         std::vector<Observation> events_;
         std::uint64_t generation_{};
+        std::size_t registrationCount_{};
         std::uint64_t dropped_{};
         std::uint64_t nextSequence_{1};
         bool loaded_{};
         bool pending_{};
     };
 
-    // Protect only lifecycle metadata. A game task obtains its own copy of
-    // the selected session and populates observations outside this mutex.
+    // Protect lifecycle metadata and the bounded owned event buffer.
+    // A report task obtains its own copy and serializes it outside this mutex.
     // In-flight file selection and repeated post-load notifications fail
     // closed until the next pre-load establishes a fresh choice.
     class Lifecycle
@@ -231,11 +292,14 @@ namespace PassiveCapture
             return true;
         }
 
-        Load FinishLoad(bool success, std::uint32_t thread = 0)
+        Load FinishLoad(bool success, std::uint32_t thread = 0, std::span<const Event> descriptors = {})
         {
             std::lock_guard lock(mutex_);
             const bool selected = session_.PostLoad(success);
             if (selected) readThread_ = success ? thread : 0;
+            if (selected && success) {
+                for (const auto& row : descriptors) session_.Publish(session_.Generation(), row);
+            }
             return {suppressMcm_, selected ? std::optional{session_.Generation()} : std::nullopt};
         }
 
@@ -265,6 +329,24 @@ namespace PassiveCapture
             if (session_.Generation() != generation || session_.CanSelectRequest(generation) ||
                 !session_.CurrentRequest()) return std::nullopt;
             return session_;
+        }
+
+        std::optional<Invocation> BeginInvocation() const
+        {
+            std::lock_guard lock(mutex_);
+            return session_.BeginInvocation();
+        }
+
+        bool PublishInvocation(const Invocation& invocation, Event event)
+        {
+            std::lock_guard lock(mutex_);
+            return session_.PublishInvocation(invocation, std::move(event));
+        }
+
+        bool DropInvocation(const Invocation& invocation)
+        {
+            std::lock_guard lock(mutex_);
+            return session_.DropInvocation(invocation);
         }
 
     private:
@@ -349,7 +431,7 @@ namespace PassiveCapture
         out << ", \"cosave_sha256\": "; McmCapture::String(out, request->cosaveDigest);
         out << ", \"identity_verified\": false},\n  \"runtime\": "; McmCapture::String(out, runtime);
         out << ",\n  \"skse_version\": "; McmCapture::String(out, skseVersion);
-        out << ",\n  \"plugin_version\": \"0.3.0\",\n  \"loaded\": " << (session.Loaded() ? "true" : "false");
+        out << ",\n  \"plugin_version\": \"0.3.1\",\n  \"loaded\": " << (session.Loaded() ? "true" : "false");
         out << ",\n  \"complete\": " << (complete ? "true" : "false");
         out << ",\n  \"dropped_events\": " << session.Dropped() << ",\n  \"capabilities\": [";
         bool first = true;
@@ -371,6 +453,10 @@ namespace PassiveCapture
             out << ", \"operation\": "; McmCapture::String(out, Name(event.operation));
             out << ", \"saved_handle\": "; Handle(out, event.savedHandle);
             out << ", \"receiver_handle\": "; Handle(out, event.receiver);
+            out << ", \"receiver_present\": "; Boolean(out, event.receiverPresent);
+            out << ", \"receiver_form_id\": "; Number(out, event.receiverFormId);
+            out << ", \"receiver_alias_id\": "; Number(out, event.receiverAliasId);
+            out << ", \"during_load\": "; Boolean(out, event.duringLoad);
             out << ", \"attached_script\": "; McmCapture::NullableString(out, event.attachedScript);
             out << ", \"caller_script\": "; McmCapture::NullableString(out, event.callerScript);
             out << ", \"caller_function\": "; McmCapture::NullableString(out, event.callerFunction);

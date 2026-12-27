@@ -16,7 +16,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from keybind_manager.parsers.skse_registration import read_registrations
+from keybind_manager.keycodes import is_valid_code
+from keybind_manager.parsers.skse_registration import Registration, read_registrations
 from tools.probe_key_registrations import save_digest
 
 SCHEMA = "KBM-PASSIVE1"
@@ -56,7 +57,21 @@ EVENT_CAPABILITY = {
     "recipient": "recipient_snapshot",
     "control_map": "control_map_raw",
     "native_descriptor": "registration_descriptors",
+    "registration_change": "registration_hook",
 }
+REGISTRATION_FUNCTIONS = dict(
+    zip(
+        (
+            "register_key",
+            "unregister_key",
+            "unregister_all_keys",
+            "register_control",
+            "unregister_control",
+            "unregister_all_controls",
+        ),
+        DESCRIPTOR_FUNCTIONS,
+    )
+)
 STRING_FIELDS = (
     "attached_script",
     "caller_script",
@@ -76,8 +91,10 @@ NUMERIC_FIELDS = {
     "parameter_count": (0, 0xFFFFFFFF),
     "parameter_type": (0, 16),
     "return_type": (0, 16),
+    "receiver_form_id": (0, 0xFFFFFFFF),
+    "receiver_alias_id": (0, 0xFFFFFFFF),
 }
-BOOL_FIELDS = ("remappable", "linked", "native", "is_static")
+BOOL_FIELDS = ("remappable", "linked", "native", "is_static", "receiver_present", "during_load")
 
 
 def _hex(value: object, length: int) -> bool:
@@ -194,7 +211,8 @@ def create_request(
     )
     if save_digest(ess) != expected.ess_digest or save_digest(cosave) != expected.cosave_digest:
         raise ValueError("Selected save files changed while preparing passive request")
-    output.write_bytes(expected.encode())
+    with output.open("xb") as stream:
+        stream.write(expected.encode())
     return expected
 
 
@@ -271,24 +289,63 @@ def _event(row: Any, sequence: int, expected_handles: set[int]) -> None:
         if operation in ("register_key", "unregister_key"):
             valid = row.get("raw_key") is not None and row.get("control") is None
         elif operation in ("register_control", "unregister_control"):
-            valid = bool(row.get("control")) and row.get("raw_key") is None
+            valid = row.get("control") is not None and row.get("raw_key") is None
         else:
             valid = row.get("raw_key") is None and row.get("control") is None
         if not valid:
             raise ValueError("Invalid registration operation value")
+        if (
+            row.get("declaring_script") not in DESCRIPTOR_CLASSES
+            or row.get("function") != REGISTRATION_FUNCTIONS[operation]
+            or type(row.get("receiver_present")) is not bool
+            or type(row.get("during_load")) is not bool
+            or (
+                not row["receiver_present"]
+                and any(
+                    row.get(field) is not None
+                    for field in ("receiver_form_id", "receiver_alias_id")
+                )
+            )
+            or (row.get("receiver_alias_id") is not None and row["declaring_script"] != "Alias")
+            or (row.get("receiver_form_id") is not None and row["declaring_script"] != "Form")
+            or (
+                row["receiver_present"]
+                and (
+                    (row["declaring_script"] == "Form" and row.get("receiver_form_id") is None)
+                    or (row["declaring_script"] == "Alias" and row.get("receiver_alias_id") is None)
+                )
+            )
+            or any(
+                row.get(field) is not None
+                for field in (
+                    "receiver_handle",
+                    "saved_handle",
+                    "caller_script",
+                    "caller_function",
+                    "attached_script",
+                )
+            )
+            or row.get("detail") != "native callback forwarded; mutation unverified"
+        ):
+            raise ValueError("Invalid or unproven registration invocation identity")
 
 
-def _descriptor_matches(row: dict) -> bool:
-    """Check the allowlisted native signatures reported by snapshot version 0.3.0."""
+def _descriptor_matches(row: dict, version: str) -> bool:
+    """Check the allowlisted native signatures for the declared producer."""
     name = row["function"]
     all_values = "All" in name
+    detail = (
+        "metadata_matches_expected; ABI not proven"
+        if version == "0.3.0"
+        else "metadata_matches_expected; callback verified"
+    )
     return (
         row.get("native") is True
         and row.get("is_static") is False
         and row.get("parameter_count") == (0 if all_values else 1)
         and row.get("parameter_type") == (None if all_values else 3 if "Key" in name else 2)
         and row.get("return_type") == 0
-        and row.get("detail") == "metadata_matches_expected; ABI not proven"
+        and row.get("detail") == detail
     )
 
 
@@ -321,7 +378,8 @@ def _read_snapshot_report(path: Path, expected: PassiveRequest) -> PassiveReport
     for field in ("runtime", "skse_version", "plugin_version"):
         if not isinstance(data.get(field), str) or not re.fullmatch(r"\d+\.\d+\.\d+", data[field]):
             raise ValueError("Invalid passive build identity")
-    if data["plugin_version"] != "0.3.0":
+    version = data["plugin_version"]
+    if version not in ("0.3.0", "0.3.1"):
         raise ValueError("Unsupported passive snapshot capability contract")
     if (
         type(data.get("loaded")) is not bool
@@ -330,11 +388,31 @@ def _read_snapshot_report(path: Path, expected: PassiveRequest) -> PassiveReport
     ):
         raise ValueError("Invalid passive completion metadata")
     capabilities = _capabilities(data.get("capabilities"))
-    if any(
+    if version == "0.3.0" and any(
         capabilities[name]["status"] != "unavailable"
         for name in ("registration_hook", "passive_mcm")
     ):
         raise ValueError("Passive snapshot 0.3.0 cannot observe registration or MCM calls")
+    if version == "0.3.1":
+        if any(
+            capabilities[name]["status"] != "unavailable"
+            for name in ("recipient_snapshot", "control_map_raw", "passive_mcm")
+        ):
+            raise ValueError(
+                "Passive hook 0.3.1 cannot observe runtime memory snapshots or MCM calls"
+            )
+        if capabilities["registration_hook"]["status"] == "observed" and data["dropped_events"]:
+            raise ValueError("Observed registration hook cannot have dropped events")
+        if (
+            capabilities["registration_hook"]["status"] == "observed"
+            and capabilities["registration_descriptors"]["status"] != "observed"
+        ):
+            raise ValueError("Observed registration hook requires the complete callback inventory")
+        if any(
+            capabilities[name]["status"] != "unavailable"
+            for name in ("registration_hook", "registration_descriptors")
+        ) and (data["runtime"] != "1.5.97" or data["skse_version"] != "2.0.20"):
+            raise ValueError("Unvalidated passive hook runtime")
     if capabilities["control_map_raw"]["status"] == "observed":
         raise ValueError("Passive snapshot 0.3.0 reports only provisional control-map mappings")
     if not data["loaded"] and any(row["status"] != "unavailable" for row in capabilities.values()):
@@ -355,6 +433,7 @@ def _read_snapshot_report(path: Path, expected: PassiveRequest) -> PassiveReport
     seen_handles = set()
     receivers: dict[int, str | None] = {}
     descriptors: set[tuple[str, str]] = set()
+    verified_descriptors: set[tuple[str, str]] = set()
     for sequence, event in enumerate(events, 1):
         _event(event, sequence, expected_handles)
         capability = EVENT_CAPABILITY.get(event["kind"])
@@ -372,10 +451,18 @@ def _read_snapshot_report(path: Path, expected: PassiveRequest) -> PassiveReport
             if identity in descriptors:
                 raise ValueError("Duplicate passive native descriptor")
             descriptors.add(identity)
+            if _descriptor_matches(event, version):
+                verified_descriptors.add(identity)
             if capabilities["registration_descriptors"][
                 "status"
-            ] == "observed" and not _descriptor_matches(event):
+            ] == "observed" and not _descriptor_matches(event, version):
                 raise ValueError("Observed descriptor inventory contains a mismatched signature")
+    if version == "0.3.1" and any(
+        (event["declaring_script"], event["function"]) in descriptors - verified_descriptors
+        for event in events
+        if event["kind"] == "registration_change"
+    ):
+        raise ValueError("Registration invocation contradicts failed callback descriptor")
     if capabilities["registration_descriptors"]["status"] == "observed" and descriptors != {
         (script, function) for script in DESCRIPTOR_CLASSES for function in DESCRIPTOR_FUNCTIONS
     }:
@@ -401,11 +488,50 @@ def _read_snapshot_report(path: Path, expected: PassiveRequest) -> PassiveReport
 
 
 def read_passive_report(path: Path, expected: PassiveRequest) -> PassiveReport:
-    """Accept only the actual unavailable-only 0.3.0 producer contract."""
+    """Validate the unavailable-only 0.3.0 or registration-hook 0.3.1 producer."""
     report = _read_snapshot_report(path, expected)
-    if report.events or any(row["status"] != "unavailable" for row in report.capabilities):
+    if report.plugin_version == "0.3.0" and (
+        report.events or any(row["status"] != "unavailable" for row in report.capabilities)
+    ):
         raise ValueError("Passive scaffold 0.3.0 cannot emit live observations")
     return report
+
+
+def summarize_registration_calls(report: PassiveReport, saved: list[Registration]) -> dict:
+    """Measure forwarded invocations and provisional saved FormID/key overlap.
+
+    A before/after match on low FormID bits does not prove VM recipient or
+    action identity. A forwarded registration is not a successful mutation.
+    """
+    calls = [event for event in report.events if event["kind"] == "registration_change"]
+    valid = [
+        event
+        for event in calls
+        if event["operation"] == "register_key"
+        and event["receiver_present"]
+        and is_valid_code(event["raw_key"])
+    ]
+    pairs = {
+        (event["receiver_form_id"], event["raw_key"])
+        for event in valid
+        if event["declaring_script"] == "Form" and event.get("receiver_form_id")
+    }
+    saved_pairs = {
+        (row.handle & 0xFFFFFFFF, row.value)
+        for row in saved
+        if row.event == "key" and isinstance(row.value, int) and is_valid_code(row.value)
+    }
+    return {
+        "forwarded_calls": len(calls),
+        "during_load_calls": sum(event["during_load"] for event in calls),
+        "after_load_calls": sum(not event["during_load"] for event in calls),
+        "calls_by_operation": dict(Counter(event["operation"] for event in calls)),
+        "valid_register_key_calls": len(valid),
+        "distinct_valid_registered_key_codes": len({event["raw_key"] for event in valid}),
+        "distinct_known_form_key_pairs": len(pairs),
+        "form_key_pairs_matching_saved_low32": len(pairs & saved_pairs),
+        "form_key_pairs_without_saved_low32_match": len(pairs - saved_pairs),
+    }
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -444,6 +570,9 @@ def main(argv: list[str] | None = None) -> None:
         ):
             raise ValueError("Preserved request does not match selected files")
         result = read_passive_report(args.runtime, expected)
+        saved = read_registrations(args.cosave)
+        if save_digest(args.cosave) != expected.cosave_digest:
+            raise ValueError("Selected co-save changed during registration comparison")
         print(
             json.dumps(
                 {
@@ -453,6 +582,7 @@ def main(argv: list[str] | None = None) -> None:
                     "dropped_events": result.dropped_events,
                     "observations_by_kind": dict(Counter(event["kind"] for event in result.events)),
                     "capabilities": {row["name"]: row["status"] for row in result.capabilities},
+                    "registration_calls": summarize_registration_calls(result, saved),
                 },
                 indent=2,
             )

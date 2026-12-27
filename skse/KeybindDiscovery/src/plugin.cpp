@@ -17,7 +17,7 @@
 #include <vector>
 
 SKSEPluginInfo(
-    .Version = { 0, 3, 0, 0 },
+    .Version = { 0, 3, 1, 0 },
     .Name = "KeybindDiscovery",
     .Author = "Keybind Manager",
     .RuntimeCompatibility = { REL::Version{ 1, 5, 97, 0 } }
@@ -43,7 +43,7 @@ namespace {
             logger->set_level(spdlog::level::info);
             logger->flush_on(spdlog::level::info);
             spdlog::set_default_logger(std::move(logger));
-            SKSE::log::info("KeybindDiscovery 0.3.0 initialized");
+            SKSE::log::info("KeybindDiscovery 0.3.1 initialized");
         } catch (const std::exception& error) {
             SKSE::log::error("Keybind discovery logging initialization: {}", error.what());
         }
@@ -197,6 +197,13 @@ namespace {
     {
         const bool suppressMcm = PassiveCapture::OnMessage(message);
         McmCapture::OnMessage(message, suppressMcm);
+        // Passive ownership also excludes the earlier recipient resolver:
+        // a leftover active request must never touch the VM during this
+        // observation window or after its load failed.
+        if (suppressMcm) {
+            pending.reset();
+            return;
+        }
         try {
             if (message->type == SKSE::MessagingInterface::kPreLoadGame) {
                 pending.reset();
@@ -228,6 +235,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
     }
     SKSE::Init(skse);
     InitializeLogging();
-    PassiveCapture::Initialize(skse->SKSEVersion());
-    return SKSE::GetMessagingInterface()->RegisterListener("SKSE", OnMessage);
+    if (!SKSE::GetMessagingInterface()->RegisterListener("SKSE", OnMessage)) return false;
+    PassiveCapture::Initialize(*skse);
+    return true;
 }

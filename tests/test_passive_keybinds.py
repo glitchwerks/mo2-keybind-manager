@@ -224,6 +224,170 @@ class TestPassiveReport(unittest.TestCase):
         with self.assertRaises(ValueError):
             self._read(report)
 
+    def _hook_report(self):
+        report = self._report()
+        report["plugin_version"] = "0.3.1"
+        for capability in report["capabilities"]:
+            capability["status"] = (
+                "partial" if capability["name"] == "registration_hook" else "unavailable"
+            )
+        report["events"] = [
+            {
+                "seq": 1,
+                "kind": "registration_change",
+                "operation": "register_key",
+                "declaring_script": "Form",
+                "function": "RegisterForKey",
+                "raw_key": 38,
+                "receiver_present": True,
+                "receiver_form_id": 0x123456,
+                "during_load": True,
+                "detail": "native callback forwarded; mutation unverified",
+            },
+            {
+                "seq": 2,
+                "kind": "registration_change",
+                "operation": "unregister_all_controls",
+                "declaring_script": "Alias",
+                "function": "UnregisterForAllControls",
+                "receiver_present": True,
+                "receiver_alias_id": 0,
+                "during_load": False,
+                "detail": "native callback forwarded; mutation unverified",
+            },
+        ]
+        return report
+
+    def _read_producer(self, report):
+        from tools.probe_passive_keybinds import read_passive_report
+
+        with TempTree({"passive-runtime.json": json.dumps(report).encode()}) as root:
+            return read_passive_report(Path(root, "passive-runtime.json"), self.expected)
+
+    def test_registration_hook_producer_accepts_forwarded_invocations_only(self):
+        result = self._read_producer(self._hook_report())
+        self.assertFalse(result.complete)
+        self.assertFalse(result.identity_verified)
+        self.assertEqual(result.events[0]["raw_key"], 38)
+        self.assertTrue(result.events[0]["during_load"])
+        self.assertFalse(result.events[1]["during_load"])
+
+    def test_registration_summary_counts_candidates_and_never_confirms_mutations(self):
+        from keybind_manager.parsers.skse_registration import Registration
+        from tools.probe_passive_keybinds import summarize_registration_calls
+
+        report = self._hook_report()
+        first = report["events"][0]
+        report["events"].extend(
+            [
+                dict(first, seq=3, during_load=False),
+                dict(first, seq=4, during_load=False, raw_key=44),
+                dict(first, seq=5, during_load=False, raw_key=0xFFFFFFFF),
+            ]
+        )
+        result = self._read_producer(report)
+        summary = summarize_registration_calls(
+            result, [Registration("key", 38, 0x123456, "Example.esp")]
+        )
+        self.assertEqual(summary["forwarded_calls"], 5)
+        self.assertEqual(summary["valid_register_key_calls"], 3)
+        self.assertEqual(summary["distinct_known_form_key_pairs"], 2)
+        self.assertEqual(summary["form_key_pairs_matching_saved_low32"], 1)
+        self.assertEqual(summary["form_key_pairs_without_saved_low32_match"], 1)
+        self.assertEqual(summary["after_load_calls"], 4)
+
+    def test_registration_hook_rejects_unproven_or_inconsistent_event_identity(self):
+        for fields in (
+            {"function": "UnregisterForKey"},
+            {"receiver_handle": "0000000000001234"},
+            {"caller_script": "NotValidated"},
+            {"receiver_present": False},
+            {"receiver_alias_id": 1},
+            {"declaring_script": "Alias"},
+            {"during_load": None},
+            {"receiver_form_id": True},
+            {"receiver_form_id": None},
+            {"detail": "mutation confirmed"},
+        ):
+            with self.subTest(fields=fields):
+                report = self._hook_report()
+                report["events"][0].update(fields)
+                with self.assertRaises(ValueError):
+                    self._read_producer(report)
+
+    def test_registration_hook_rejects_inactive_capabilities(self):
+        report = self._hook_report()
+        report["capabilities"][0]["status"] = "unavailable"
+        with self.assertRaises(ValueError):
+            self._read_producer(report)
+        report = self._hook_report()
+        report["capabilities"][2]["status"] = "observed"
+        with self.assertRaises(ValueError):
+            self._read_producer(report)
+        report = self._hook_report()
+        report["capabilities"][0]["status"] = "observed"
+        report["dropped_events"] = 1
+        with self.assertRaises(ValueError):
+            self._read_producer(report)
+
+    def test_observed_hook_requires_all_verified_descriptors(self):
+        report = self._hook_report()
+        report["capabilities"][0]["status"] = "observed"
+        with self.assertRaises(ValueError):
+            self._read_producer(report)
+        report["capabilities"][4]["status"] = "observed"
+        descriptor = self._report()["events"][2]
+        for script in ("Form", "Alias", "ActiveMagicEffect"):
+            for name in (
+                "RegisterForKey",
+                "UnregisterForKey",
+                "UnregisterForAllKeys",
+                "RegisterForControl",
+                "UnregisterForControl",
+                "UnregisterForAllControls",
+            ):
+                all_values = "All" in name
+                report["events"].append(
+                    dict(
+                        descriptor,
+                        seq=len(report["events"]) + 1,
+                        declaring_script=script,
+                        function=name,
+                        parameter_count=0 if all_values else 1,
+                        parameter_type=None if all_values else 3 if "Key" in name else 2,
+                        detail="metadata_matches_expected; callback verified",
+                    )
+                )
+        self.assertEqual(len(self._read_producer(report).events), 20)
+
+    def test_registration_cannot_contradict_failed_descriptor(self):
+        report = self._hook_report()
+        report["capabilities"][4]["status"] = "partial"
+        report["events"].append(
+            dict(self._report()["events"][2], seq=3, detail="native_callback_already_modified")
+        )
+        with self.assertRaises(ValueError):
+            self._read_producer(report)
+
+    def test_create_request_does_not_replace_existing_output(self):
+        from tools.probe_passive_keybinds import create_request
+
+        with TempTree({"Hero.ess": b"ess", "Hero.skse": b"cosave", "request.txt": b"old"}) as root:
+            output = Path(root, "request.txt")
+            with (
+                patch("tools.probe_passive_keybinds.read_registrations", return_value=[]),
+                self.assertRaises(FileExistsError),
+            ):
+                create_request(
+                    Path(root, "Hero.ess"),
+                    Path(root, "Hero.skse"),
+                    "b" * 64,
+                    "c" * 64,
+                    "d" * 64,
+                    output,
+                )
+            self.assertEqual(output.read_bytes(), b"old")
+
     def test_observed_descriptor_inventory_must_be_unique_and_complete(self):
         report = self._report()
         report["capabilities"][4]["status"] = "observed"

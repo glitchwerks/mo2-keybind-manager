@@ -1,7 +1,10 @@
 #include "passive_protocol.h"
+#include "registration_observer.h"
 
+#include <array>
 #include <sstream>
 #include <stdexcept>
+#include <thread>
 
 using namespace PassiveCapture;
 
@@ -110,4 +113,135 @@ int main()
     Check(lifecycle.SelectRequest(failed, true, request), "select a new request");
     Check(lifecycle.FinishLoad(false, 42).generation == failed, "failed load has report metadata");
     Check(!lifecycle.CanRead(failed, 42), "failed load cannot authorize memory reads");
+
+    // Record invocations from their selected load, including early
+    // OnPlayerLoadGame work, without admitting an event across generations.
+    Lifecycle observed("session-c");
+    Check(!observed.BeginInvocation(), "no request means no callback observation");
+    const auto observedGeneration = observed.BeginLoad();
+    Check(!observed.BeginInvocation(), "request still being selected");
+    Check(observed.SelectRequest(observedGeneration, true, request), "select observer request");
+    auto during = observed.BeginInvocation();
+    Check(during && during->duringLoad && during->generation == observedGeneration,
+          "capture phase at native callback entry");
+    Event invocation{Kind::registration_change, Operation::register_key};
+    invocation.rawKey = 0xFFFFFFFF;
+    invocation.receiverPresent = true;
+    invocation.receiverFormId = 0x12345678;
+    invocation.declaringScript = "Form";
+    invocation.function = "RegisterForKey";
+    Check(observed.PublishInvocation(*during, invocation), "capture during selected pre-load");
+    Check(!observed.Snapshot(observedGeneration), "pending load cannot report");
+    Check(observed.FinishLoad(true, 42).generation == observedGeneration, "successful load retains early callbacks");
+    auto after = observed.BeginInvocation();
+    Check(after && !after->duringLoad, "post-load phase at entry");
+    Check(observed.PublishInvocation(*after, invocation), "capture after successful load");
+    Check(observed.PublishInvocation(*during, invocation), "callback entering during load may return after load");
+    Check(observed.DropInvocation(*after), "account for an unreadable or oversized argument");
+    const auto complete = observed.Snapshot(observedGeneration);
+    Check(complete && complete->Events().size() == 3 && complete->Dropped() == 1,
+          "owned callback events are retained with drop counts");
+    Check(complete->Events()[0].event.duringLoad == true &&
+          complete->Events()[1].event.duringLoad == false &&
+          complete->Events()[2].event.duringLoad == true, "retain entry phase");
+    std::ostringstream invocations;
+    WriteJson(invocations, *complete, "1.5.97", "2.0.20", {});
+    Check(invocations.str().find("\"plugin_version\": \"0.3.1\"") != std::string::npos, "hook build contract");
+    Check(invocations.str().find("\"raw_key\": 4294967295") != std::string::npos, "preserve unsigned raw key bits");
+    Check(invocations.str().find("\"receiver_form_id\": 305419896") != std::string::npos,
+          "preserve actual form ID separately from handle");
+    Check(invocations.str().find("\"receiver_present\": true") != std::string::npos,
+          "receiver argument status");
+    Check(invocations.str().find("\"during_load\": true") != std::string::npos,
+          "serialize entry phase");
+    Check(invocations.str().find("\"receiver_handle\": null") != std::string::npos,
+          "do not infer a VM handle from a form ID");
+    const auto failedGeneration = observed.BeginLoad();
+    Check(!observed.PublishInvocation(*after, invocation), "discard a returning stale callback");
+    request->id = std::string(32, '3');
+    Check(observed.SelectRequest(failedGeneration, true, request), "select another load");
+    auto doomed = observed.BeginInvocation();
+    Check(doomed && observed.PublishInvocation(*doomed, invocation), "pending load buffered callback");
+    Check(observed.DropInvocation(*doomed), "pending load drop");
+    Check(observed.FinishLoad(false, 42).generation == failedGeneration, "failed load metadata");
+    const auto rejected = observed.Snapshot(failedGeneration);
+    Check(rejected && rejected->Events().empty() && rejected->Dropped() == 0,
+          "failed load discards every pending event and drop");
+    Check(!observed.BeginInvocation() && !observed.PublishInvocation(*doomed, invocation),
+          "failed load is never observed");
+
+    // For a generation selected by the caller, concurrent callbacks can
+    // publish independent copied observations without racing sequence numbers.
+    const auto concurrentGeneration = observed.BeginLoad();
+    request->id = std::string(32, '4');
+    Check(observed.SelectRequest(concurrentGeneration, true, request), "select concurrent request");
+    Check(observed.FinishLoad(true, 42).generation == concurrentGeneration, "concurrent loaded");
+    auto publishCalls = [&]() {
+        for (int i = 0; i < 100; ++i) {
+            auto token = observed.BeginInvocation();
+            Check(token && observed.PublishInvocation(*token, invocation), "publish concurrent callback");
+        }
+    };
+    std::thread firstThread(publishCalls), secondThread(publishCalls);
+    firstThread.join();
+    secondThread.join();
+    const auto combined = observed.Snapshot(concurrentGeneration);
+    Check(combined && combined->Events().size() == 200, "every copied callback published");
+    for (std::size_t i = 0; i < combined->Events().size(); ++i) {
+        Check(combined->Events()[i].seq == i + 1, "monotonic concurrent sequence");
+    }
+
+    int forwards = 0;
+    int observations = 0;
+    ForwardObserved(
+        [] { return std::optional{42}; },
+        [&] { ++forwards; },
+        [&](int value) { Check(forwards == 1 && value == 42, "observe after the original"); ++observations; });
+    Check(forwards == 1 && observations == 1, "original runs once and observer receives value");
+    ForwardObserved(
+        []() -> std::optional<int> { throw std::runtime_error("prepare failed"); },
+        [&] { ++forwards; },
+        [&](int) { ++observations; });
+    Check(forwards == 2 && observations == 1, "observer preparation failure preserves original");
+    ForwardObserved(
+        [] { return std::optional{42}; },
+        [&] { ++forwards; },
+        [](int) { throw std::runtime_error("publish failed"); });
+    Check(forwards == 3, "publication failure preserves original");
+    try {
+        ForwardObserved(
+            [] { return std::optional{42}; },
+            [&] { ++forwards; throw std::runtime_error("original failed"); },
+            [&](int) { ++observations; });
+        Check(false, "original exception must propagate");
+    } catch (const std::runtime_error& error) {
+        Check(std::string_view(error.what()) == "original failed", "original exception preserved");
+    }
+    Check(forwards == 4 && observations == 1, "failed original never publishes a forwarded result");
+
+    Lifecycle metadata("session-d");
+    const auto metadataGeneration = metadata.BeginLoad();
+    Check(metadata.SelectRequest(metadataGeneration, true, request), "metadata load selected");
+    Event descriptor{Kind::native_descriptor, Operation::descriptor};
+    descriptor.declaringScript = "Form";
+    descriptor.function = "RegisterForKey";
+    const std::array descriptors{descriptor};
+    Check(metadata.FinishLoad(true, 42, descriptors).generation == metadataGeneration,
+          "finish load publishes registration metadata in same critical section");
+    const auto metadataSnapshot = metadata.Snapshot(metadataGeneration);
+    Check(metadataSnapshot && metadataSnapshot->Events().size() == 1 &&
+          metadataSnapshot->Events()[0].event.kind == Kind::native_descriptor,
+          "first report always has the boot metadata");
+
+    Session reserved("session-e", 20);
+    const auto reservedGeneration = reserved.PreLoad(request);
+    const auto reservedToken = reserved.BeginInvocation();
+    Check(reservedToken && reserved.PublishInvocation(*reservedToken, invocation) &&
+          reserved.PublishInvocation(*reservedToken, invocation) &&
+          !reserved.PublishInvocation(*reservedToken, invocation), "reserve eighteen descriptor slots");
+    Check(reserved.PostLoad(true), "bounded load succeeds");
+    for (int i = 0; i < 18; ++i) {
+        Check(reserved.Publish(reservedGeneration, descriptor), "retain every descriptor after full call buffer");
+    }
+    Check(reserved.Events().size() == 20 && reserved.Dropped() == 1, "record capacity and dropped invocations");
 }

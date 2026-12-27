@@ -1,24 +1,27 @@
 #include "passive_capture.h"
-#include "passive_protocol.h"
+#include "registration_hooks.h"
 
 #include <RE/Skyrim.h>
 #include <Windows.h>
 
-#include <array>
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <random>
 #include <sstream>
 #include <stdexcept>
+#include <thread>
 
 namespace PassiveCapture
 {
     namespace {
         const std::filesystem::path directory = "Data/SKSE/Plugins/KeybindDiscovery";
         std::unique_ptr<Lifecycle> lifecycle;
-        std::mutex publicationMutex;
-        std::mutex readBoundaryMutex;
+        std::mutex publicationBoundary;
         std::string skseVersion;
         bool compatible = false;
 
@@ -26,7 +29,9 @@ namespace PassiveCapture
         // NewGame_Internal. Until main-thread confinement of that game
         // operation is independently verified, its notification and our own
         // boundary guard cannot rule out an off-thread VM reset during reads.
-        constexpr bool newGameThreadConfinementVerified = false;
+        // Only bootstrap descriptor metadata and naturally invoked native
+        // callback arguments are sampled by 0.3.1. The read-only game
+        // snapshots below remain gated until the transition is proven.
 
         std::optional<Request> ReadRequest()
         {
@@ -69,7 +74,7 @@ namespace PassiveCapture
             return std::string(text, length);
         }
 
-        Capability SnapshotRecipients(Session& active)
+        [[maybe_unused]] Capability SnapshotRecipients(Session& active)
         {
             auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
             const auto* serialization = SKSE::GetSerializationInterface();
@@ -128,7 +133,7 @@ namespace PassiveCapture
                 "Requested saved handles resolved to attached script hints; caller/registration ownership unverified"};
         }
 
-        Capability SnapshotControls(Session& active)
+        [[maybe_unused]] Capability SnapshotControls(Session& active)
         {
             const auto* map = RE::ControlMap::GetSingleton();
             if (!map) {
@@ -186,67 +191,6 @@ namespace PassiveCapture
                 "Raw mappings captured; linked targets, enabled flags, context stack and gamepad type unverified"};
         }
 
-        Capability SnapshotDescriptors(Session& active)
-        {
-            auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
-            if (!vm) {
-                return {"registration_descriptors", "unavailable", "Papyrus VM missing"};
-            }
-            constexpr std::array classes{"Form", "Alias", "ActiveMagicEffect"};
-            constexpr std::array names{"RegisterForKey", "UnregisterForKey", "UnregisterForAllKeys",
-                "RegisterForControl", "UnregisterForControl", "UnregisterForAllControls"};
-            bool allMatched = true;
-            for (const auto* className : classes) {
-                RE::BSTSmartPointer<RE::BSScript::ObjectTypeInfo> type;
-                const bool linked = vm->GetScriptObjectTypeNoLoad(RE::BSFixedString(className), type) && type &&
-                    type->linkedValid == RE::BSScript::ObjectTypeInfo::LinkValidState::kLinkedValid;
-                for (std::size_t i = 0; i < names.size(); ++i) {
-                    Event row{Kind::native_descriptor, Operation::descriptor};
-                    row.declaringScript = className;
-                    row.function = names[i];
-                    const RE::BSScript::IFunction* descriptor = nullptr;
-                    bool ambiguous = false;
-                    if (linked) {
-                        const auto* members = type->data ? type->GetMemberFuncIter() : nullptr;
-                        const auto count = type->GetNumMemberFuncs();
-                        if (members && count <= 2048) {
-                            for (std::uint32_t n = 0; n < count; ++n) {
-                                const auto& function = members[n].func;
-                                if (function && function->GetName() == RE::BSFixedString(names[i])) {
-                                    if (descriptor) ambiguous = true;
-                                    descriptor = function.get();
-                                }
-                            }
-                        }
-                    }
-                    bool matched = false;
-                    if (descriptor && !ambiguous) {
-                        row.native = descriptor->GetIsNative();
-                        row.isStatic = descriptor->GetIsStatic();
-                        row.parameterCount = descriptor->GetParamCount();
-                        row.returnType = static_cast<std::uint32_t>(descriptor->GetReturnType().GetUnmangledRawType());
-                        const bool all = i == 2 || i == 5;
-                        const auto expectedType = i < 3 ? RE::BSScript::TypeInfo::RawType::kInt :
-                            RE::BSScript::TypeInfo::RawType::kString;
-                        if (row.parameterCount == 1) {
-                            RE::BSFixedString parameterName;
-                            RE::BSScript::TypeInfo typeInfo;
-                            descriptor->GetParam(0, parameterName, typeInfo);
-                            row.parameterType = static_cast<std::uint32_t>(typeInfo.GetUnmangledRawType());
-                        }
-                        matched = descriptor->GetObjectTypeName() == RE::BSFixedString(className) &&
-                            row.native == true && row.isStatic == false && row.parameterCount == (all ? 0u : 1u) &&
-                            row.returnType == 0 && (all || row.parameterType == static_cast<std::uint32_t>(expectedType));
-                    }
-                    row.detail = matched ? "metadata_matches_expected; ABI not proven" :
-                        ambiguous ? "ambiguous_descriptor" : !descriptor ? "descriptor_unavailable" : "metadata_mismatch";
-                    if (!active.Publish(active.Generation(), row) || !matched) allMatched = false;
-                }
-            }
-            return {"registration_descriptors", allMatched ? "observed" : "partial",
-                "Read-only metadata for 18 allowlisted natives; no callback address or dispatch ABI validated"};
-        }
-
         void WriteReport(const Session& active, const std::vector<Capability>& capabilities)
         {
             std::ostringstream serialized;
@@ -264,7 +208,7 @@ namespace PassiveCapture
             output.close();
             // Serialize the individual atomic replacements, not lifecycle or
             // VM activity. An old generation cannot replace a newer report.
-            std::lock_guard publication(publicationMutex);
+            std::lock_guard publication(publicationBoundary);
             if (!lifecycle->IsCurrent(active.Generation())) {
                 std::filesystem::remove(temporary);
                 return;
@@ -278,64 +222,110 @@ namespace PassiveCapture
         {
             auto session = lifecycle->Snapshot(generation);
             if (!session) return;
+            const auto hooks = RegistrationHooks::Snapshot();
+            const auto descriptors = std::count_if(session->Events().begin(), session->Events().end(), [](const auto& row) {
+                return row.event.kind == Kind::native_descriptor &&
+                    row.event.detail == "metadata_matches_expected; callback verified";
+            });
+            const auto hasDescriptors = std::any_of(session->Events().begin(), session->Events().end(), [](const auto& row) {
+                return row.event.kind == Kind::native_descriptor;
+            });
+            const std::string unavailableReason = !session->Loaded() ? "Save load failed" :
+                !compatible ? "Unvalidated SKSE version" :
+                "NewGame notification follows engine reset; main-thread confinement unverified";
+            const auto hookStatus = !session->Loaded() || !hooks.installed ? "unavailable" :
+                hooks.installed == 18 && session->Dropped() == 0 ? "observed" : "partial";
             std::vector<Capability> caps{
-                {"registration_hook", "unavailable", "Exact SKSE 2.0.20 hook ABI and forwarding fixture not validated"},
-                {"passive_mcm", "unavailable", "Natural page-buffer observation pending hook validation"},
+                {"registration_hook", hookStatus, !session->Loaded() ? "Save load failed" : hooks.detail},
+                {"passive_mcm", "unavailable", "Natural page-buffer observation pending"},
+                {"registration_descriptors", descriptors == 18 ? "observed" : hasDescriptors ? "partial" : "unavailable",
+                    session->Loaded() ? hooks.detail : "Save load failed"},
+                {"recipient_snapshot", "unavailable", unavailableReason},
+                {"control_map_raw", "unavailable", unavailableReason},
             };
-            // Acquire the load/read boundary before checking the generation
-            // and successful-load thread. Pre-load invalidation acquires the
-            // same guard before the actual SKSE LoadGame target begins. The
-            // guard is released before report serialization and publication.
-            std::string unavailableReason;
-            if (!session->Loaded()) unavailableReason = "Save load failed";
-            else if (!compatible) unavailableReason = "Unvalidated SKSE version";
-            else {
-                std::lock_guard readBoundary(readBoundaryMutex);
-                if (!lifecycle->CanRead(generation, GetCurrentThreadId())) {
-                    unavailableReason = "Load generation or successful-load thread does not match task";
-                } else if (!newGameThreadConfinementVerified) {
-                    unavailableReason = "NewGame notification follows engine reset; main-thread confinement unverified";
-                } else {
-                    // Game task affinity must also agree with the documented
-                    // engine main-thread ID before touching VM or ControlMap.
-                    const auto* main = RE::Main::GetSingleton();
-                    if (!main || main->threadID != GetCurrentThreadId()) {
-                        unavailableReason = "Task is not on the verified engine main thread";
-                    }
-                }
-                if (unavailableReason.empty()) {
-                    const auto snapshot = [&](const char* name, Capability (*read)(Session&)) {
-                        try {
-                            if (lifecycle->IsCurrent(generation)) {
-                                caps.push_back(read(*session));
-                            } else {
-                                caps.push_back({name, "unavailable", "Load generation superseded"});
-                            }
-                        } catch (const std::exception&) {
-                            caps.push_back({name, "partial", "Read-only snapshot failed"});
-                        }
-                    };
-                    snapshot("registration_descriptors", SnapshotDescriptors);
-                    snapshot("recipient_snapshot", SnapshotRecipients);
-                    snapshot("control_map_raw", SnapshotControls);
-                }
-            }
-            if (!unavailableReason.empty()) {
-                for (const auto* name : {"registration_descriptors", "recipient_snapshot", "control_map_raw"}) {
-                    caps.push_back({name, "unavailable", unavailableReason});
-                }
-            }
-            // This is a single bounded report from an explicit post-load
-            // task, never I/O from a native hook or Papyrus callback.
+            // One worker snapshots only owned data, never VM or ControlMap
+            // memory, and atomically publishes the latest selected generation.
             if (!lifecycle->IsCurrent(generation)) return;
             WriteReport(*session, caps);
-            SKSE::log::info("Passive keybind snapshot: {} observations, {} dropped", session->Events().size(), session->Dropped());
+            SKSE::log::info("Passive keybind observation: {} records, {} dropped", session->Events().size(), session->Dropped());
+        }
+
+        class ReportWorker
+        {
+        public:
+            void Request(std::uint64_t generation)
+            {
+                {
+                    std::lock_guard lock(mutex_);
+                    if (!pending_ || generation > *pending_) pending_ = generation;
+                }
+                wake_.notify_one();
+            }
+
+            void Run() noexcept
+            {
+                for (;;) {
+                    std::uint64_t generation;
+                    {
+                        std::unique_lock lock(mutex_);
+                        wake_.wait(lock, [&] { return pending_.has_value(); });
+                        // Coalesce new invocations for one second. The
+                        // fixed deadline also guarantees progress during
+                        // a burst of registration callbacks.
+                        wake_.wait_for(lock, std::chrono::seconds(1), [] { return false; });
+                        generation = *pending_;
+                        pending_.reset();
+                    }
+                    try {
+                        Collect(generation);
+                    } catch (const std::exception& error) {
+                        SKSE::log::error("Passive keybind report: {}", error.what());
+                    }
+                }
+            }
+
+        private:
+            std::mutex mutex_;
+            std::condition_variable wake_;
+            std::optional<std::uint64_t> pending_;
+        };
+
+        std::atomic<ReportWorker*> worker{};
+        std::mutex startWorkerMutex;
+
+        ReportWorker* StartWorker()
+        {
+            std::lock_guard lock(startWorkerMutex);
+            if (auto* active = worker.load(std::memory_order_acquire)) return active;
+            // SKSE keeps successfully loaded plugins resident. Pin this
+            // explicitly before starting a process-lifetime worker, so
+            // its code cannot be unloaded while an OS thread is waiting.
+            HMODULE module{};
+            if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                reinterpret_cast<LPCWSTR>(&StartWorker), &module)) {
+                throw std::runtime_error("could not pin passive report worker module");
+            }
+            auto owned = std::make_unique<ReportWorker>();
+            auto* active = owned.get();
+            std::thread thread([active] { active->Run(); });
+            thread.detach();
+            worker.store(owned.release(), std::memory_order_release);
+            return active;
+        }
+
+        void ScheduleIfCurrent(std::uint64_t generation)
+        {
+            if (auto* active = worker.load(std::memory_order_acquire);
+                active && lifecycle->IsCurrent(generation)) {
+                active->Request(generation);
+            }
         }
     }
 
-    void Initialize(std::uint32_t version) noexcept
+    void Initialize(const SKSE::LoadInterface& skse) noexcept
     {
         try {
+            const auto version = skse.SKSEVersion();
             skseVersion = std::to_string((version >> 24) & 0xFF) + '.' +
                 std::to_string((version >> 16) & 0xFF) + '.' + std::to_string((version >> 4) & 0xFFF);
             compatible = version == 0x02000140; // SKSE packed version 2.0.20.0
@@ -343,8 +333,37 @@ namespace PassiveCapture
             std::ostringstream id;
             for (int i = 0; i < 4; ++i) id << std::hex << std::setw(8) << std::setfill('0') << random();
             lifecycle = std::make_unique<Lifecycle>(id.str());
+            RegistrationHooks::Initialize(skse, ReadRequest().has_value());
         } catch (const std::exception& error) {
             SKSE::log::error("Passive keybind discovery unavailable: {}", error.what());
+        }
+    }
+
+    std::optional<Invocation> BeginInvocation() noexcept
+    {
+        try {
+            if (lifecycle) return lifecycle->BeginInvocation();
+        } catch (...) {
+        }
+        return std::nullopt;
+    }
+
+    void PublishInvocation(const Invocation& invocation, Event event) noexcept
+    {
+        try {
+            lifecycle->PublishInvocation(invocation, std::move(event));
+            ScheduleIfCurrent(invocation.generation);
+        } catch (...) {
+            DropInvocation(invocation);
+        }
+    }
+
+    void DropInvocation(const Invocation& invocation) noexcept
+    {
+        try {
+            lifecycle->DropInvocation(invocation);
+            ScheduleIfCurrent(invocation.generation);
+        } catch (...) {
         }
     }
 
@@ -358,7 +377,7 @@ namespace PassiveCapture
                 // Reserve a generation before any file I/O, suppressing lab
                 // dispatch until explicit absence of a passive file is known.
                 const auto generation = [&]() {
-                    std::lock_guard readBoundary(readBoundaryMutex);
+                    std::lock_guard publication(publicationBoundary);
                     return lifecycle->BeginLoad();
                 }();
                 const auto path = directory / "passive-request.txt";
@@ -370,25 +389,18 @@ namespace PassiveCapture
                 return present || lifecycle->SuppressMcm();
             }
             case SKSE::MessagingInterface::kNewGame: {
-                std::lock_guard readBoundary(readBoundaryMutex);
+                std::lock_guard publication(publicationBoundary);
                 lifecycle->BeginLoad();
                 return true;
             }
             case SKSE::MessagingInterface::kPostLoadGame: {
-                const auto load = lifecycle->FinishLoad(message->data != nullptr, GetCurrentThreadId());
+                // Metadata was copied at SDK registration time; append
+                // it atomically with marking the selected load successful.
+                const auto hooks = message->data ? RegistrationHooks::Snapshot() : RegistrationHooks::Inventory{};
+                const auto load = lifecycle->FinishLoad(message->data != nullptr, GetCurrentThreadId(), hooks.descriptors);
                 if (load.generation) {
                     const auto generation = *load.generation;
-                    if (auto* tasks = SKSE::GetTaskInterface()) {
-                        tasks->AddTask([generation] {
-                            try {
-                                Collect(generation);
-                            } catch (const std::exception& error) {
-                                SKSE::log::error("Passive keybind snapshot: {}", error.what());
-                            }
-                        });
-                    } else {
-                        SKSE::log::error("Passive keybind snapshot unavailable: SKSE task interface missing");
-                    }
+                    StartWorker()->Request(generation);
                 }
                 return load.suppressMcm;
             }
