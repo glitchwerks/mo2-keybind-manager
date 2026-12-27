@@ -148,7 +148,13 @@ sign-off. Count a shared scenario against each dependent ID only when it
 completed successfully.
 
 The offscreen run cannot verify the deployed plugin or a real profile.
-Use MO2 directly or Computer Use for the remaining checks.
+Run the optional [live MO2 checks](../README.md#live-mo2-release-checks)
+or verify the host steps directly in MO2. The helper compares actual
+starting choices in memory, records counts and checks a fresh dialog
+against the original settings. It deliberately bypasses writes to MO2.
+Use MO2 directly or Computer Use to inspect warning details, check real
+persistence across a restart and cover any skipped profile cases. Record
+only sanitized results. Keep the local report out of Git and CI.
 
 - **01–03** — Confirm the intended instance, profile and build. Record
   warnings, filters, hidden contexts, mod choices, grouping, assumed setting,
