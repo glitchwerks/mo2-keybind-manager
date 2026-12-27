@@ -2,9 +2,10 @@
 
 The [#101 prototype](https://github.com/glitchwerks/mo2-keybind-manager/issues/101)
 measures how much of the unsupported plain SkyUI MCM inventory can be discovered
-from generic SKSE event registrations. It pairs an offline co-save reader with
-an optional Skyrim SE 1.5.97 runtime resolver. Both produce private diagnostic
-evidence for evaluating future binding sources.
+from generic SKSE event registrations and rendered MCM keymaps. It pairs an
+offline co-save reader with an optional Skyrim SE 1.5.97 native SKSE companion
+for recipient resolution and automatic MCM capture. The tools produce private
+diagnostic evidence for evaluating future binding sources.
 
 ## Evidence available from the co-save
 
@@ -210,7 +211,7 @@ string in a script and requires inspection to establish a call, a real control
 or its active value. Archived and overridden scripts may differ from those
 observed in the loose inventory (#101).
 
-## Next runtime source to investigate
+## Automated MCM capture experiment
 
 SkyUI assembles rendered MCM option entries with text, numeric value, type and
 flags. MCM Replacer provides a reference for reading the keymap descriptors
@@ -219,25 +220,99 @@ keycodes. See [SkyUI option data](https://github.com/schlangster/skyui/blob/8354
 and [MCM Replacer](https://github.com/IvarsLegacy/MCMReplacer/blob/main/src/mcm.cpp#L971-L1030)
 (fetched 2026-12-27).
 
-Investigate passive, read-only snapshots of pages the user opens in-game.
-Capture the menu and page, keymap label, configured value and flags, and
-associate the MCM with its actual Papyrus script or quest identity. Resolve
-that identity to a mod through the profile's source providers. Compare the
-snapshots against the rendered MCM controls and the co-save subscriptions to
-establish which observations supply reliable action labels and active bindings.
-The 25 keymap-marker candidates without a form-provider match motivate this
-follow-up. Feasibility and coverage remain unverified (#101).
+The approved goal in #101 is a single automatic dump of registered MCMs and
+their pages. A page snapshot contains its registration slot, actual menu script
+and plugin identity, page index and name, keymap label, configured numeric
+value, option index, state name when available and flags. The option type comes from the
+low byte of the flags buffer; SkyUI defines keymap as type 7. The high byte
+holds option flags. See [option type and flags](https://github.com/schlangster/skyui/blob/835428728e2305865e220fdfc99d791434955eb1/src/ModConfigPanel/OptionsListEntry.as#L10-L22)
+and [SkyUI page and option lifecycle](https://github.com/schlangster/skyui/blob/835428728e2305865e220fdfc99d791434955eb1/dist/Data/Scripts/Source/SKI_ConfigBase.psc#L728-L769)
+(fetched 2026-12-27).
+
+The user initiates one scan by providing an explicit request associated with
+the selected saved game. The runtime waits for menu registration and
+dispatches each menu and page in sequence, collecting output after its
+Papyrus callback completes. Each page and menu retains a completion status.
+An interrupted or timed-out traversal produces a partial diagnostic. The
+prototype invokes menu-opening and page callbacks, which can run mod-specific
+Papyrus behavior. Use a controlled load of an existing save and exit the game
+without saving after the test. It never invokes option selection, remap or
+default-reset methods. The native code uses a 15-second initial delay, a
+15-second stable registration window, a 60-second readiness bound, a
+20-second callback bound and a 15-minute overall bound. It compares the
+registration snapshot again after traversal. After a stalled dispatch the
+prototype blocks further dispatch for that game process. See
+[`mcm_capture.cpp`](../../skse/KeybindDiscovery/src/mcm_capture.cpp).
+
+### Request and collect a bulk dump
+
+Use the same local build and temporary mod procedure as the runtime resolver.
+Generate a unique request for the selected co-save.
+
+```bash
+python -m tools.probe_mcm_keymaps request '/path/to/selected-save.skse' \
+  --output dist/discovery/mcm-request.txt
+```
+
+1. Copy the request to `SKSE/Plugins/KeybindDiscovery/mcm-request.txt` in the
+   temporary MO2 mod, alongside the same DLL used for recipient resolution.
+   Retain a private copy of the original request.
+2. Launch Skyrim through SKSE in the matching profile and load the selected
+   save. Leave the game in a running state with the Journal closed. The
+   traversal opens each registered configuration programmatically.
+3. Collect `SKSE/Plugins/KeybindDiscovery/mcm-runtime.json` from virtual Data.
+   MO2 may write the report to Overwrite. Exit without saving and remove the
+   temporary files after collecting evidence.
+4. Validate the report against the original request and co-save.
+
+```bash
+python -m tools.probe_mcm_keymaps report '/path/to/selected-save.skse' \
+  --request dist/discovery/mcm-request.txt \
+  --runtime-json '/path/to/mcm-runtime.json' \
+  --output dist/discovery/mcm-analysis.json
+```
+
+Supply `--modlist`, `--mods` and `--inventory` together to compare provisional
+script and form providers against the existing candidate inventory. The
+request ID distinguishes reports from separate runs of the same save. The
+DLL echoes the co-save digest, so the operator verifies the actual save load.
+
+The report preserves raw key codes, sentinel values, option flags and state
+names, including the default page at index `-1`. Labels can be untranslated
+localization tokens. A menu may populate controls through custom Flash UI or
+set a key value afterwards via `SetKeyMapOptionValue`, which only updates the
+Flash UI in stock SkyUI. A callback can also wait for a visible message dialog.
+The capture measures the descriptors produced in the Papyrus page buffers.
+The prototype polls the VM on SKSE's main-thread task queue following a
+successful-load notification. It assumes serialized save-load notifications
+and an otherwise quiescent menu during each buffer read. Concurrent
+mod-specific refresh logic can change the observed controls.
+See [SkyUI's configuration base](https://github.com/schlangster/skyui/blob/835428728e2305865e220fdfc99d791434955eb1/dist/Data/Scripts/Source/SKI_ConfigBase.psc)
+and [SKSE's UI invocation implementation](https://github.com/ianpatt/skse64/blob/master/skse64/PapyrusUI.cpp#L47-L63)
+(fetched 2026-12-27).
+
+The previous source-family measurement identified 25 keymap-marker candidates
+with no valid-key form-provider match. Compare collected keymap descriptors
+against rendered menu controls and co-save registration evidence before
+introducing them into the scanner. A displayed label and keycode establish the
+configured control. Recipient ownership, actual event handling, chords and
+context may still require corroboration. The bulk-dump requirements and live
+verification are tracked in #101.
 
 ## Verification scope
 
-The synthetic cases in [test_skse_registration.py](../../tests/test_skse_registration.py)
-and [test_registration_probe.py](../../tests/test_registration_probe.py) cover
+The synthetic cases in [test_skse_registration.py](../../tests/test_skse_registration.py),
+[test_registration_probe.py](../../tests/test_registration_probe.py) and
+[test_mcm_keymap_probe.py](../../tests/test_mcm_keymap_probe.py) cover
 format boundaries, malformed data, full/light/dynamic handles, independent
 loose provider attribution for form and script names, runtime response matching,
-and PEX source-marker counts. Run them from the repository root.
+PEX source-marker counts, MCM capture evidence and partial report handling.
+Run them from the repository root. The native protocol test checks request
+parsing, keymap type and flag decoding, numeric values and JSON serialization.
 
 ```bash
-python -m unittest tests.test_skse_registration tests.test_registration_probe -v
+python -m unittest tests.test_skse_registration tests.test_registration_probe tests.test_mcm_keymap_probe -v
+ctest --test-dir dist/skse-discovery-build -C Debug --output-on-failure
 ```
 
 The native debug DLL compiled locally. Live verification and its measured

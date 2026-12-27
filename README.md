@@ -332,9 +332,10 @@ and the testing instructions for automatic fixes.
 Run `python -m tools.probe_key_registrations --help` to inspect saved SKSE key
 and control subscriptions against a local MO2 profile. For a Skyrim SE 1.5.97
 runtime experiment, build the optional KeybindDiscovery SKSE DLL with CMake
-and CommonLibSSE. The [discovery guide](docs/design/generic-key-discovery.md)
-covers both commands, the private diagnostic reports and how to measure
-potential coverage of plain SkyUI menus.
+and CommonLibSSE. Run `python -m tools.probe_mcm_keymaps --help` for the
+experimental automatic capture of registered SkyUI MCM pages and keymaps.
+The [discovery guide](docs/design/generic-key-discovery.md) covers the commands,
+private diagnostic reports and controlled runtime verification.
 
 ### Testing dialog interactions
 

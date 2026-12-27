@@ -1,6 +1,7 @@
 // Experimental SKSE recipient resolver for issue #101.
 #include <RE/Skyrim.h>
 #include <SKSE/SKSE.h>
+#include "mcm_capture.h"
 
 #include <algorithm>
 #include <charconv>
@@ -13,7 +14,7 @@
 #include <vector>
 
 SKSEPluginInfo(
-    .Version = { 0, 1, 0, 0 },
+    .Version = { 0, 2, 0, 0 },
     .Name = "KeybindDiscovery",
     .Author = "Keybind Manager",
     .RuntimeCompatibility = { REL::Version{ 1, 5, 97, 0 } }
@@ -169,6 +170,7 @@ namespace {
 
     void OnMessage(SKSE::MessagingInterface::Message* message)
     {
+        McmCapture::OnMessage(message);
         try {
             if (message->type == SKSE::MessagingInterface::kPreLoadGame) {
                 pending.reset();
