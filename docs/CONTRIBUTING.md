@@ -76,14 +76,17 @@ starting more work. Limit active implementation to two issues per developer.
 | --- | --- |
 | Backlog | Unscheduled work or work awaiting prerequisites. New issues start here. |
 | Todo | Committed, actionable work after checking dependencies. |
-| In progress | Implementation has started. A linked draft PR advances a Backlog or Todo issue here. |
-| In review | A linked PR is ready for review. |
+| In progress | Implementation has started. Linking a draft PR can advance a Backlog or Todo issue here. |
+| In review | A linked PR is ready for review and can advance the issue here. |
 | Done | All acceptance criteria are met. Closing as completed sets this status. |
 | Not planned | Intentionally dropped scope with a recorded reason. |
 | Duplicate | Link to the canonical issue and resolve the duplicate. |
 
 If active work stalls, preserve its current stage and record the dependency
 using Blocked by. Reassess downstream issues when their blockers close.
+Automatic status transitions require the person linking or changing the PR
+to have permission to choose the issue's status. Contributors without that
+permission should ask a maintainer to update the status if it does not change.
 
 1. On the first push, open a draft PR against the intended base branch.
    Use `Closes #N` for an issue the merge will complete. Verify the link in
@@ -93,8 +96,8 @@ using Blocked by. Reassess downstream issues when their blockers close.
    the PR to the delivery issue.
 3. Run the [checks](#testing), complete the PR template and mark it ready
    for review. Verify the delivery issue is In review and update the status
-   manually if GitHub leaves it unchanged. Convert back to draft when more
-   implementation is needed.
+   manually or ask a maintainer if GitHub leaves it unchanged. Convert back to
+   draft when more implementation is needed.
 4. After merge, verify completed delivery issues closed on the default
    branch. For outstanding live checks, retain In progress and
    `needs verification`, and record the required access and acceptance
