@@ -265,9 +265,56 @@ checkpoint.
 
 The 0.3.1 local Debug build, two native protocol tests, 1,051 offscreen
 Python tests, eleven viewer tests and an independent static review passed.
-The registration DLL and request are retained for the controlled NAC test.
-The workstation was locked during this checkpoint, so no live deployment,
-callback observations or changes to the existing saves were performed.
+The registration DLL and request were retained for the controlled NAC test.
+
+### Live NAC registration measurement
+
+On 2026-12-27 the exact reviewed 0.3.1 Debug DLL was temporarily staged in
+NAC's MO2 Overwrite and loaded by the configured portable-instance SKSE
+shortcut. All 18 guarded registration callback descriptors installed
+successfully. The newest existing NAC save loaded once, and the matching
+generation-one report was captured 152 seconds after its first publication.
+The final report had 18 validated descriptor records and 111 forwarded
+registration operations, with zero dropped events. All operations occurred
+after the successful load. The final report bytes matched the earlier
+snapshot published once the callbacks settled.
+
+| Live operation | Count |
+| --- | ---: |
+| RegisterForKey | 43 |
+| UnregisterForKey | 12 |
+| UnregisterForAllKeys | 49 |
+| RegisterForControl | 3 |
+| UnregisterForControl | 2 |
+| UnregisterForAllControls | 2 |
+
+Of the 43 key-registration attempts, 31 had valid keycodes (20 Form and
+11 Alias calls), covering 26 distinct codes (18 keyboard and eight gamepad).
+The other 12 used `0xffffffff` or `888`, six calls each. There were 19 distinct
+known FormID/key pairs across 15 FormIDs. Seventeen pairs overlapped prior
+co-save low-32-bit recipient/key hints. Two absent pairs were Complete
+Crafting Overhaul Remastered `F` and Additional Attack `LAlt`, using static
+plugin-origin hints. `LAlt` was also absent from the saved set of 37 distinct
+valid codes. The three named-control registrations covered Activate and Jump.
+
+Five of the 82 candidate mods had provisional static form-origin matches in
+valid registration calls. All five had already appeared in the offline
+co-save recipient hints. Two live FormID/value pairs also matched the typed
+PEX/ESS value evidence exactly (Fill Her Up and OCum Settings Loader).
+The union of prior saved origin hints and offline named valid-value providers
+remains 11 of 82 candidates. Forwarded callback observations do not establish
+successful registration mutation, caller-script identity or a complete
+configured-action inventory. Persistent saved subscriptions may not invoke
+registration natives during a normal load, and Alias receiver IDs are scoped
+to an unresolved quest. The passive MCM, recipient and control-map capabilities
+remain unavailable, with `complete=false` and echoed expected save identity.
+
+The selected report passed independent Python validation and coverage audit.
+Skyrim exited without saving, the temporary DLL/request/report were removed
+after archiving the evidence, and all eight save-file and four fingerprinted
+profile-input hashes matched the before manifest. The NAC profile and Nolvus
+launcher selection were restored. See #101 and draft PR #102 for the sanitized
+live checkpoint; the request, runtime JSON, log and audit remain private.
 
 ## Evidence available from the co-save
 
