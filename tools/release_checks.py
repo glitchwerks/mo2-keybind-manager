@@ -18,6 +18,7 @@ TESTS = {
         (4, 5, 6, 7),
     "test_key_column_fits_long_chords_and_codes_even_after_filtering": (5, 6),
     "test_release_rendered_key_cells": (5, 6),
+    "test_default_width_keeps_long_keys_and_readable_text_columns": (5, 6),
     "test_release_owner_across_contexts": (12, 14, 18),
     "test_release_home_filters": (5, 8, 9),
     "test_summary_filter_intersects_other_filters_and_survives_rescan": (8, 9),
@@ -53,11 +54,6 @@ class Evidence(unittest.TextTestResult):
     def addSuccess(self, test):
         super().addSuccess(test)
         self.outcomes[test.id().split(".")[-1]] = ("pass", "")
-        if hasattr(test, "layout_failures"):
-            failures = test.layout_failures
-            self.outcomes["layout"] = (
-                "fail" if failures else "pass", " ".join(failures)
-            )
 
 
 def run(case: type[unittest.TestCase], names) -> tuple[dict, bool]:
@@ -70,9 +66,12 @@ def run(case: type[unittest.TestCase], names) -> tuple[dict, bool]:
         outcomes[parent.id().split(".")[-1]] = ("skip", reason)
     for test, trace in result.failures + result.errors:
         parent = getattr(test, "test_case", test)
-        outcomes[parent.id().split(".")[-1]] = (
-            "fail", trace.strip().splitlines()[-1]
-        )
+        name = parent.id().split(".")[-1]
+        previous = outcomes.get(name, ("", ""))[1]
+        message = trace.strip().splitlines()[-1]
+        if parent is not test:
+            message = f"{test.id()[len(parent.id()):].strip()} {message}"
+        outcomes[name] = ("fail", " / ".join(filter(None, (previous, message))))
     ok = result.wasSuccessful() and all(
         outcomes.get(name) == ("pass", "") for name in names
     )
@@ -111,8 +110,6 @@ def report(version: str, commit: str, results: dict,
         for s in ("pass", "fail", "skip", "not run")
     )
     blockers = [str(i) for i in (*range(1, 26), *EXTRA) if rows[i] != "pass"]
-    layout, detail = results.get("layout", ("not run", "No measurement."))
-    layout_title = "Layout blocker" if layout == "fail" else "Layout"
     restoration = _status([rows[24], rows[25]])
     lines = [
         f"## UI release checks · {version} · `{commit}`",
@@ -120,8 +117,6 @@ def report(version: str, commit: str, results: dict,
         f"Full checks 04–20 — {covered}/17 covered, {passed}/17 passed.",
         f"Checklist including summaries — {counts}.",
         "Script blockers — " + (", ".join(blockers) or "none") + ".",
-        "",
-        f"**{layout_title}** at 1280 px with sidebar open — {layout}. {detail}".rstrip(),
         "",
         f"Synthetic settings restoration (24–25) — {restoration}.",
         "Live checks and release approval pending.",
@@ -175,8 +170,6 @@ def main() -> int:
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as output:
             output.write(markdown)
-        if results.get("layout", ("not run",))[0] != "pass":
-            print("::warning::Review narrow layout before release (#81).")
     print("\n".join(markdown.split("\n\n")[1:3]))
     print(f"Report: {path}")
     return 0 if ok and complete else 1

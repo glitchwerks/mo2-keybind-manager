@@ -44,15 +44,14 @@ class TestReport(unittest.TestCase):
         self.assertIn("| 27 | fail |", report)
         self.assertIn(r"expected 3 \| got 2", report)
 
-    def test_layout_clipping_is_separate_from_checklist_passes(self):
-        class Example(unittest.TestCase):
-            def test_release_rendered_key_cells(self):
-                self.layout_failures = ["F11 clipped"]
-
-        with redirect_stderr(StringIO()):
-            results, _ = checks.run(Example, ["test_release_rendered_key_cells"])
-        report, _ = checks.report("1", "abc", results)
-        self.assertIn("Layout blocker", report)
+    def test_clipped_cells_block_both_affected_checks_and_summary(self):
+        results = {name: ("pass", "") for name in checks.TESTS}
+        results["test_release_rendered_key_cells"] = ("fail", "F11 clipped")
+        report, ok = checks.report("1", "abc", results)
+        self.assertFalse(ok)
+        self.assertIn("| 05 | fail |", report)
+        self.assertIn("| 06 | fail |", report)
+        self.assertIn("| 26 | fail |", report)
         self.assertIn("F11 clipped", report)
 
     def test_assertion_failure_is_not_a_pass(self):
@@ -64,6 +63,21 @@ class TestReport(unittest.TestCase):
             results, ok = checks.run(Example, ["test_example"])
         self.assertFalse(ok)
         self.assertEqual(results["test_example"], ("fail", "AssertionError: wrong row"))
+
+    def test_multiple_layout_failures_retain_each_measurement(self):
+        class Example(unittest.TestCase):
+            def test_cells(self):
+                for key, needed in (("F11", 174), ("Print Screen", 161)):
+                    with self.subTest(key=key):
+                        self.assertGreaterEqual(154, needed, key)
+
+        with redirect_stderr(StringIO()):
+            results, ok = checks.run(Example, ["test_cells"])
+        self.assertFalse(ok)
+        status, detail = results["test_cells"]
+        self.assertEqual(status, "fail")
+        for text in ("F11", "174", "Print Screen", "161"):
+            self.assertIn(text, detail)
 
     def test_skipped_subtest_is_not_a_pass(self):
         class Example(unittest.TestCase):

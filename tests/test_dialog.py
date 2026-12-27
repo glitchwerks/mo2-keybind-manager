@@ -1794,7 +1794,6 @@ class TestDialog(unittest.TestCase):
                  bind(3, 29, mod="Bare Ctrl")]
         d._scanned(dataclasses.replace(d._full, binds=binds))
         metrics = QFontMetrics(theme.font(theme.BODY, theme.FS_XS))
-        self.layout_failures = []
         for width, collapsed in ((1280, False), (1280, True), (1800, False)):
             d.resize(width, 860)
             d.set_sidebar_collapsed(collapsed)
@@ -1816,18 +1815,10 @@ class TestDialog(unittest.TestCase):
                     end = paint_chord(None, theme.SP_S, 0, row.modifiers, row.key,
                                       big=False, key_fg=theme.color("bone"),
                                       key_border=theme.color("line_hi"))
-                    self.assertTrue(has_text(end - 20, 8, min(end, rect.width()), 28),
-                                    "missing main key")
                     needed = max(end + 6 + metrics.horizontalAdvance(row.code),
                                  theme.SP_L + metrics.horizontalAdvance(row.note))
-                    if width == 1280 and not collapsed and rect.width() < needed:
-                        # PR #75 reserves 90 px each for Mod and Action. Record
-                        # clipping separately, then require recovery on collapse.
-                        self.layout_failures.append(
-                            f"{row.key} needs {end:g} px for keycaps and {needed:g} px "
-                            f"including code or note. Available width is {rect.width()} px.")
-                        continue
-                    self.assertGreaterEqual(rect.width(), needed)
+                    self.assertGreaterEqual(rect.width(), needed, row.key)
+                    self.assertTrue(has_text(end - 20, 8, end, 28), "missing main key")
                     self.assertTrue(has_text(end + 6, 8, rect.width(), 28), "code")
                     if number == 3:
                         self.assertTrue(row.note)

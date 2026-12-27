@@ -329,9 +329,8 @@ The report maps [#79](https://github.com/glitchwerks/mo2-keybind-manager/issues/
 to named tests. A scenario may cover multiple IDs. Each ID requires all
 its scenarios to pass. Missing, skipped and failed scripts make the command
 fail. A failed assertion counts as exercised. Missing and skipped checks
-do not. Read the separate 1280 px layout result before approving a release.
-The narrow-window check records clipping with the sidebar open (#81) and
-requires the full key cell to render after collapsing it and at 1800 px.
+do not. Checks 05 and 06 require complete key cells at 1280 px with the
+sidebar open and collapsed, and at 1800 px with the sidebar open (#81).
 Additional 1.4 checks cover the context tree and viewer shortcut picker.
 
 Before each release, [review UI automation candidates](docs/CONTRIBUTING.md#review-ui-automation-candidates).
