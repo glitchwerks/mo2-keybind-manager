@@ -344,6 +344,36 @@ then record the outcome in the release tracker or PR.
 
 ### Live MO2 release checks
 
+Run the installed-plugin checks from a Windows terminal with MO2 closed:
+
+```bash
+python -m tools.live_mo2 --mo2-dir "C:/Modding/MO2" \
+  --instance-dir "C:/Modding/MO2" --profile "Test" --no-save
+```
+
+Use `--instance` for a named instance and `--instance-dir` for its actual
+base directory. For saved-key coverage, replace `--no-save` with
+`--save "ExactSaveName.ess"` (or an absolute save path). If the profiles
+directory is customized, pass `--profiles-dir`. The command requires a
+pre-existing profile, one explicit save mode and a closed MO2 session.
+
+The [runner](tools/live_mo2.py) temporarily installs the candidate plugin and
+helper, starts MO2 with the requested profile, runs the live checks and
+restarts MO2 to compare persisted settings and viewer configuration.
+It then restores the previous installation and selected profile, including
+after failed checks. Startup checks are enabled by a request unique to the
+launched process. An existing MO2 session blocks the command.
+
+The final JSON report is written to a new file under `dist/`, or the path
+supplied with `--report`. A nonzero exit means the run, requested save
+coverage, restart verification or cleanup is unresolved. `--timeout`
+sets the maximum seconds per launch (default 600). Review any conditional
+test skips and keep the report private. If cleanup is blocked, the report
+identifies the backup directory for recovery.
+
+The [manual helper](tools/kbm_live_checks.py) can also be used for interactive
+troubleshooting:
+
 1. Close MO2. Copy [kbm_live_checks.py](tools/kbm_live_checks.py) into the
    intended MO2 installation's `plugins` folder beside `keybind_manager`.
    The helper is for local testing and stays outside the release ZIP.

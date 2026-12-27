@@ -3,7 +3,9 @@ from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import asdict
 from datetime import datetime, timezone
+import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import time
@@ -338,6 +340,7 @@ def run(target: Target, identify, read, make, save=None) -> dict:
 
 
 TITLE = "Keybind Manager live checks"
+REQUEST_ENV = "KBM_LIVE_REQUEST"
 SETTINGS = (
     "geometry", "group_by", "device", "key_filter", "key_groups",
     "modifiers", "hidden_contexts", "excluded_mods", "assume_defaults",
@@ -363,11 +366,124 @@ def _target(org):
                   read_build() or "")
 
 
+def _read_settings(org):
+    """Read the persisted dialog choices without writing to MO2."""
+    data = {}
+    for key in SETTINGS:
+        value = org.persistent("Keybind Manager", key, None)
+        if value is not None:
+            data[key] = value
+    return data
+
+
+def _make_dialog(org, parent, target, store):
+    """Create the deployed dialog using an isolated settings store."""
+    from keybind_manager.ui.dialog import KeybindDialog
+    from keybind_manager.vfs import OrganizerVfs, profile_saves
+
+    return KeybindDialog(lambda: OrganizerVfs(org), target.profile, store,
+                         parent, version=target.version,
+                         saves=lambda: profile_saves(org, target.profile))
+
+
+def _run_host(org, parent, target, save):
+    """Run the same live scenarios for interactive and unattended requests."""
+    return run(target, lambda: _target(org), lambda: _read_settings(org),
+               lambda store: _make_dialog(org, parent, target, store), save)
+
+
+def _select_save(paths: list[str], selection: str | None) -> str | None:
+    """Resolve an exact filename or absolute path in the active profile.
+
+    Never silently substitute the newest save when a selection is missing.
+    """
+    if selection is None:
+        return None
+    requested = Path(selection)
+    if requested.is_absolute():
+        matches = [p for p in paths
+                   if Path(p).resolve() == requested.resolve()]
+    else:
+        matches = [p for p in paths
+                   if Path(p).name.casefold() == selection.casefold()]
+    require(len(matches) == 1, "Configured save missing or ambiguous")
+    try:
+        with Path(matches[0]).open("rb") as source:
+            source.read(1)
+    except OSError:
+        raise CheckFailed("Configured save is inaccessible") from None
+    return matches[0]
+
+
+def _fingerprint(org) -> dict:
+    """Hash persisted choices and viewer settings without exposing values."""
+    from keybind_manager.plugin_tools import settings_paths
+
+    settings = json.dumps(_read_settings(org), sort_keys=True,
+                          ensure_ascii=False).encode("utf-8")
+    paths = settings_paths(org)
+    viewer = None
+    if paths is not None:
+        viewer = [hashlib.sha256(path.read_bytes()).hexdigest()
+                  if path is not None and path.exists() else None
+                  for path in paths]
+    return {"settings": hashlib.sha256(settings).hexdigest(),
+            "viewer": viewer}
+
+
+def _automated(org, parent, request: dict) -> dict:
+    """Execute a requested phase after validating the actual host identity."""
+    from keybind_manager.vfs import profile_saves
+
+    expected = Target(**request["target"])
+    target = _target(org)
+    require(target == expected, "Unexpected instance, profile or build")
+    initial = _fingerprint(org)
+    if request["phase"] == "verify":
+        require(initial == request["initial"],
+                "Persistent choices or viewer settings changed after restart")
+        return {"restored_after_restart": True, "blockers": []}
+    require(request["phase"] == "run", "Unknown live-check phase")
+    try:
+        save = _select_save(profile_saves(org, target.profile),
+                            request["save"])
+        report = _run_host(org, parent, target, save)
+    except Exception as exc:
+        report = {"blockers": [_reason(exc)], "restored": False}
+    report["initial"] = initial
+    if _fingerprint(org) != initial:
+        report["blockers"].append("Persistent choices or viewer settings changed")
+        report["restored"] = False
+    return report
+
+
+def _startup(org, parent, request_path: str) -> None:
+    """Dispatch one explicit startup request, write evidence and close MO2."""
+    import logging
+    from PyQt6.QtCore import QTimer
+
+    try:
+        request = json.loads(Path(request_path).read_text(encoding="utf-8"))
+        path = Path(request["report"])
+        try:
+            report = _automated(org, parent, request)
+        except Exception as exc:
+            logging.exception("Unattended live checks failed")
+            report = {"blockers": [_reason(exc)]}
+        report.update(run_id=request["run_id"], phase=request["phase"])
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(report, indent=2, ensure_ascii=False),
+                             encoding="utf-8")
+        temporary.replace(path)
+    finally:
+        QTimer.singleShot(0, parent.close)
+
+
 def display(org, parent) -> None:
     """Confirm the host and optional save, then record local JSON evidence."""
     from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox
     from keybind_manager.ui.dialog import KeybindDialog
-    from keybind_manager.vfs import OrganizerVfs, profile_saves
+    from keybind_manager.vfs import profile_saves
     from keybind_manager.view import save_caption
 
     require(not any(isinstance(w, KeybindDialog) and w.isVisible()
@@ -400,20 +516,7 @@ def display(org, parent) -> None:
         if index:
             save = paths[index - 1]
 
-    def read():
-        data = {}
-        for key in SETTINGS:
-            value = org.persistent("Keybind Manager", key, None)
-            if value is not None:
-                data[key] = value
-        return data
-
-    def make(store):
-        return KeybindDialog(lambda: OrganizerVfs(org), target.profile, store,
-                             parent, version=target.version,
-                             saves=lambda: profile_saves(org, target.profile))
-
-    report = run(target, lambda: _target(org), read, make, save)
+    report = _run_host(org, parent, target, save)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     path = Path(target.instance, "logs", f"kbm-live-{stamp}.json")
     path.parent.mkdir(exist_ok=True)
@@ -435,7 +538,7 @@ def display(org, parent) -> None:
 
 
 def createPlugin():
-    """MO2 entry point. No scans or hooks run at startup."""
+    """MO2 entry point. Startup checks require a local explicit request."""
     import logging
 
     import mobase
@@ -446,6 +549,15 @@ def createPlugin():
         def init(self, organizer):
             self.org = organizer
             self.parent_widget = None
+            request = os.environ.get(REQUEST_ENV)
+            if request:
+                from PyQt6.QtCore import QTimer
+
+                def ready(parent):
+                    QTimer.singleShot(0, lambda: _startup(organizer, parent,
+                                                         request))
+
+                return organizer.onUserInterfaceInitialized(ready)
             return True
 
         def name(self):
