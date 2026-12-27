@@ -2,6 +2,7 @@
 #include <RE/Skyrim.h>
 #include <SKSE/SKSE.h>
 #include "mcm_capture.h"
+#include "passive_capture.h"
 #include <spdlog/sinks/basic_file_sink.h>
 
 #include <algorithm>
@@ -16,7 +17,7 @@
 #include <vector>
 
 SKSEPluginInfo(
-    .Version = { 0, 2, 3, 0 },
+    .Version = { 0, 3, 0, 0 },
     .Name = "KeybindDiscovery",
     .Author = "Keybind Manager",
     .RuntimeCompatibility = { REL::Version{ 1, 5, 97, 0 } }
@@ -42,7 +43,7 @@ namespace {
             logger->set_level(spdlog::level::info);
             logger->flush_on(spdlog::level::info);
             spdlog::set_default_logger(std::move(logger));
-            SKSE::log::info("KeybindDiscovery 0.2.3 initialized");
+            SKSE::log::info("KeybindDiscovery 0.3.0 initialized");
         } catch (const std::exception& error) {
             SKSE::log::error("Keybind discovery logging initialization: {}", error.what());
         }
@@ -194,7 +195,8 @@ namespace {
 
     void OnMessage(SKSE::MessagingInterface::Message* message)
     {
-        McmCapture::OnMessage(message);
+        const bool suppressMcm = PassiveCapture::OnMessage(message);
+        McmCapture::OnMessage(message, suppressMcm);
         try {
             if (message->type == SKSE::MessagingInterface::kPreLoadGame) {
                 pending.reset();
@@ -226,5 +228,6 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
     }
     SKSE::Init(skse);
     InitializeLogging();
+    PassiveCapture::Initialize(skse->SKSEVersion());
     return SKSE::GetMessagingInterface()->RegisterListener("SKSE", OnMessage);
 }

@@ -893,21 +893,23 @@ namespace McmCapture
         }
     }
 
-    void OnMessage(SKSE::MessagingInterface::Message* message)
+    void OnMessage(SKSE::MessagingInterface::Message* message, bool suppressRequests)
     {
         try {
             switch (message->type) {
             case SKSE::MessagingInterface::kPreLoadGame:
+                pending.reset();
                 if (active) {
                     Abort("New save load interrupted MCM capture");
                 }
-                pending.reset();
-                if (auto request = ReadRequest(); request && Matches(*request, message)) {
-                    pending = std::move(request);
+                if (!suppressRequests) {
+                    if (auto request = ReadRequest(); request && Matches(*request, message)) {
+                        pending = std::move(request);
+                    }
                 }
                 break;
             case SKSE::MessagingInterface::kPostLoadGame:
-                if (auto request = std::exchange(pending, std::nullopt); request && message->data &&
+                if (auto request = std::exchange(pending, std::nullopt); !suppressRequests && request && message->data &&
                     !unsafeAfterAbort && consumedRequests.size() < 1024 && !consumedRequests.contains(request->id)) {
                     consumedRequests.insert(request->id);
                     Start(std::move(*request));

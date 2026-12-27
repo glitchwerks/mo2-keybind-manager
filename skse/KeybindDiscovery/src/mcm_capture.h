@@ -4,5 +4,5 @@
 
 namespace McmCapture
 {
-    void OnMessage(SKSE::MessagingInterface::Message* message);
+    void OnMessage(SKSE::MessagingInterface::Message* message, bool suppressRequests = false);
 }
