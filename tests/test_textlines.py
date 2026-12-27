@@ -1,18 +1,22 @@
 import unittest
 
-from keybind_manager.textlines import (JsonError, find_json_key_line, ini_lookup, load_json,
-                                       scan_ini)
+from keybind_manager.textlines import JsonError, find_json_key_line, ini_lookup, load_json, scan_ini
 
 
 class TestScanIni(unittest.TestCase):
-    TEXT = "\ufeff; comment\n[Keys]\nuTargetLockKey = 258 ; inline\n# also comment\n" \
-           "iKey=10\n[keys]\nIKEY=11\nnot a setting\n"
+    TEXT = (
+        "\ufeff; comment\n[Keys]\nuTargetLockKey = 258 ; inline\n# also comment\n"
+        "iKey=10\n[keys]\nIKEY=11\nnot a setting\n"
+    )
 
     def test_entries_and_positions(self):
         entries = scan_ini(self.TEXT)
         first = entries[0]
-        self.assertEqual((first.section, first.key, first.value, first.line), ("Keys", "uTargetLockKey", "258", 3))
-        self.assertEqual(first.column, 18)   # where "258" starts
+        self.assertEqual(
+            (first.section, first.key, first.value, first.line),
+            ("Keys", "uTargetLockKey", "258", 3),
+        )
+        self.assertEqual(first.column, 18)  # where "258" starts
         self.assertEqual(len(entries), 3)
 
     def test_last_value_wins_case_insensitive(self):
@@ -49,11 +53,12 @@ class TestJson(unittest.TestCase):
 
     def test_matches_stdlib_on_plain_json(self):
         import json
+
         text = '{"a": [1, 2.5, true, false, null, "x\\"y\\u00e9"], "b": {"c": -3}}'
         self.assertEqual(load_json(text).data, json.loads(text))
 
     def test_errors(self):
-        for bad in ('{"a" 1}', '[1 2]', '{"a": tru}', '"open', '{} x'):
+        for bad in ('{"a" 1}', "[1 2]", '{"a": tru}', '"open', "{} x"):
             with self.assertRaises(JsonError, msg=bad):
                 load_json(bad)
 

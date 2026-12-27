@@ -1,4 +1,5 @@
 """The VFS snapshot the worker thread scans: same result, no gaps."""
+
 import os
 import unittest
 
@@ -25,6 +26,7 @@ class CountingVfs:
                 raise AssertionError(f"{name}{args} after capture")
             self.calls += 1
             return method(*args)
+
         return call
 
 
@@ -40,8 +42,8 @@ class TestSnapshot(unittest.TestCase):
     def test_scan_never_calls_the_organizer_after_capture(self):
         vfs = CountingVfs(DirVfs(os.path.join(FIXTURES, "golden")))
         snap = capture(vfs)
-        vfs.closed = True                # any later call raises, and scan() turns that
-        calls = vfs.calls                # into a "failed" warning
+        vfs.closed = True  # any later call raises, and scan() turns that
+        calls = vfs.calls  # into a "failed" warning
         result = scan(snap)
         self.assertGreater(calls, 0)
         self.assertEqual(vfs.calls, calls)
@@ -50,12 +52,16 @@ class TestSnapshot(unittest.TestCase):
         self.assertFalse(any(isinstance(v, CountingVfs) for v in vars(snap).values()))
 
     def test_every_copy_kept_winner_first(self):
-        files = {"mods/A/SKSE/Plugins/x.ini": "a", "overwrite/SKSE/Plugins/x.ini": "b",
-                 "mods/A/MCM/Config/A/config.json": "{}"}
+        files = {
+            "mods/A/SKSE/Plugins/x.ini": "a",
+            "overwrite/SKSE/Plugins/x.ini": "b",
+            "mods/A/MCM/Config/A/config.json": "{}",
+        }
         with TempTree(files) as root:
             snap = capture(DirVfs(root))
-            self.assertEqual([c.origin for c in snap.origins("skse/plugins/X.ini")],
-                             ["Overwrite", "A"])
+            self.assertEqual(
+                [c.origin for c in snap.origins("skse/plugins/X.ini")], ["Overwrite", "A"]
+            )
             self.assertEqual(snap.list_dirs("MCM/Config"), ["A"])
             self.assertEqual(snap.find("MCM/Config/A", "*.json"), ["MCM/Config/A/config.json"])
 
@@ -70,6 +76,7 @@ class TestSnapshot(unittest.TestCase):
 
                 def parse(self, vfs):
                     from keybind_manager.model import ParseResult
+
                     vfs.find("Textures", "*.dds")
                     return ParseResult()
 

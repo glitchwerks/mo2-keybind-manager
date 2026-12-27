@@ -1,4 +1,5 @@
 """The footer labels the Global binds added alongside a selection (#17)."""
+
 import unittest
 
 from keybind_manager import conflicts, view
@@ -43,16 +44,22 @@ class TestAddsGlobal(unittest.TestCase):
 
 class TestSummaryLabel(unittest.TestCase):
     def setUp(self):
-        self.tree = tree_of([bind(1, 30, mod="ModA"), bind(2, 31, mod="ModB"),
-                             bind(3, 88, mod="ENB", context=GLOBAL)])
+        self.tree = tree_of(
+            [
+                bind(1, 30, mod="ModA"),
+                bind(2, 31, mod="ModB"),
+                bind(3, 88, mod="ENB", context=GLOBAL),
+            ]
+        )
 
     def test_label_is_the_last_item(self):
         text = view.selection_summary(sel(wholes={GAMEPLAY}), 7, self.tree, global_added=True)
         self.assertEqual(text, "Showing 7 · Gameplay (all mods) · + Global")
 
     def test_label_follows_mod_items(self):
-        text = view.selection_summary(sel(mods={(GAMEPLAY, "ModA")}), 2, self.tree,
-                                      global_added=True)
+        text = view.selection_summary(
+            sel(mods={(GAMEPLAY, "ModA")}), 2, self.tree, global_added=True
+        )
         self.assertEqual(text, "Showing 2 · Gameplay: ModA · + Global")
 
     def test_default_has_no_label(self):
@@ -78,8 +85,9 @@ class TestSummaryLabel(unittest.TestCase):
     def test_mod_truncation_does_not_swallow_the_label(self):
         names = [f"Mod{i:02d}" for i in range(10)]
         binds = [bind(i, 30 + i, mod=n) for i, n in enumerate(names, 1)]
-        text = view.selection_summary(sel(mods={(GAMEPLAY, n) for n in names}), 10,
-                                      tree_of(binds), global_added=True)
+        text = view.selection_summary(
+            sel(mods={(GAMEPLAY, n) for n in names}), 10, tree_of(binds), global_added=True
+        )
         self.assertEqual(text, "Showing 10 · Gameplay: Mod00, Mod01, Mod02, +7 more · + Global")
 
 

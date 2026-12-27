@@ -4,6 +4,7 @@ The Qt model only paints what these functions return: which finding marks a
 row, which rows a filter keeps, how rows group and sort, and the detail
 pane's text. Keeping it here lets plain unittest cover the dialog's logic.
 """
+
 from __future__ import annotations
 
 import dataclasses
@@ -12,20 +13,24 @@ from dataclasses import dataclass, field
 
 from . import conflicts, query
 from .keycodes import label
+from .model import GAMEPLAY, GLOBAL, BindStatus, Finding, Keybind, ScanResult, SetIn, Severity
 from .scanner import Overrides
-from .model import (GAMEPLAY, GLOBAL, BindStatus, Finding, Keybind, ScanResult,
-                    SetIn, Severity)
 
 DEVICES = ("All", "Keyboard", "Mouse", "Gamepad")
 GROUPINGS = ("Key", "Mod", "None")
 MODIFIER_CHOICES = ("Shift", "Ctrl", "Alt", "None")
-KEYS_LABEL_MAX_KEYS = 3         # groups and keys named on the Keys button, then "+N more"
+KEYS_LABEL_MAX_KEYS = 3  # groups and keys named on the Keys button, then "+N more"
 COLUMNS = ("", "Key", "Mod", "Action", "Context", "Source", "Set in", "")
 SORTABLE = {1: "key", 2: "mod", 3: "action", 4: "context", 5: "source", 6: "set_in"}
 
 # Shown by "Conflicts only"; Same mod notes are left out, as the plan says.
-WARNINGS = (Severity.CONFLICT, Severity.OVERLAP, Severity.MODIFIER_WARNING,
-            Severity.UNPAIRED, Severity.ASSUMED)
+WARNINGS = (
+    Severity.CONFLICT,
+    Severity.OVERLAP,
+    Severity.MODIFIER_WARNING,
+    Severity.UNPAIRED,
+    Severity.ASSUMED,
+)
 UNPAIRED_GROUP = "Unpaired modifiers"
 UNBOUND_GROUP = "Unbound"
 NO_MODIFIER = {
@@ -58,11 +63,11 @@ def sidebar_toggle_tip(collapsed: bool) -> str:
 class TreeRow:
     """One row of the context sidebar: the All row, a context, or a mod under one."""
 
-    kind: str                   # "all", "context" or "mod"
-    context: str                # ALL_CONTEXTS for the All row
-    mod: str | None             # None unless kind == "mod"
+    kind: str  # "all", "context" or "mod"
+    context: str  # ALL_CONTEXTS for the All row
+    mod: str | None  # None unless kind == "mod"
     binds: int
-    conflicts: int              # binds in Conflict; 0 for a hidden context
+    conflicts: int  # binds in Conflict; 0 for a hidden context
     hidden: bool = False
 
     @property
@@ -74,8 +79,9 @@ Key = tuple[str, "str | None"]
 ALL_KEY: Key = (ALL_CONTEXTS, None)
 
 
-def build_tree(result: ScanResult, hidden, hidden_mods=(), *,
-               shown: ScanResult | None = None) -> list[TreeRow]:
+def build_tree(
+    result: ScanResult, hidden, hidden_mods=(), *, shown: ScanResult | None = None
+) -> list[TreeRow]:
     """All, then Global, Gameplay and the rest by name, each followed by its mods.
 
     Hidden contexts stay dimmed for restoration. Hidden mods are managed on
@@ -126,12 +132,23 @@ def _mods_of(tree, context: str) -> list[str]:
 
 def _visible_order(tree, collapsed) -> list[TreeRow]:
     """Rows a click can land on, in tree order: no All, hidden or collapsed rows."""
-    return [r for r in tree if r.kind != "all" and not r.hidden
-            and not (r.kind == "mod" and r.context in collapsed)]
+    return [
+        r
+        for r in tree
+        if r.kind != "all" and not r.hidden and not (r.kind == "mod" and r.context in collapsed)
+    ]
 
 
-def click(selection: Selection, anchor: Key | None, clicked: Key, tree, *,
-          ctrl: bool = False, shift: bool = False, collapsed=()) -> tuple[Selection, Key | None]:
+def click(
+    selection: Selection,
+    anchor: Key | None,
+    clicked: Key,
+    tree,
+    *,
+    ctrl: bool = False,
+    shift: bool = False,
+    collapsed=(),
+) -> tuple[Selection, Key | None]:
     """The (selection, anchor) after a click on ``clicked``.
 
     Plain click replaces the selection; ctrl toggles a mod or a whole context;
@@ -150,10 +167,10 @@ def click(selection: Selection, anchor: Key | None, clicked: Key, tree, *,
         if anchor in keys and clicked in keys:
             lo, hi = sorted((keys.index(anchor), keys.index(clicked)))
             picked: set[tuple[str, str]] = set()
-            for r in rows[lo:hi + 1]:
+            for r in rows[lo : hi + 1]:
                 if r.kind == "mod":
                     picked.add((r.context, r.mod))
-                elif r.context not in collapsed:     # a collapsed group's mods are skipped
+                elif r.context not in collapsed:  # a collapsed group's mods are skipped
                     picked.update((r.context, m) for m in _mods_of(tree, r.context))
             return Selection(frozenset(), frozenset(picked)), anchor
     if ctrl:
@@ -171,8 +188,8 @@ def _toggle(selection: Selection, ctx: str, mod: str | None, tree) -> Selection:
             mods = {m for m in mods if m[0] != ctx}
         else:
             wholes.add(ctx)
-            mods = {m for m in mods if m[0] != ctx}      # the whole subsumes them
-    elif ctx in wholes:                                  # one mod out of a whole context
+            mods = {m for m in mods if m[0] != ctx}  # the whole subsumes them
+    elif ctx in wholes:  # one mod out of a whole context
         wholes.discard(ctx)
         mods |= {(ctx, m) for m in _mods_of(tree, ctx) if m != mod}
     elif (ctx, mod) in mods:
@@ -183,7 +200,7 @@ def _toggle(selection: Selection, ctx: str, mod: str | None, tree) -> Selection:
 
 
 def context_state(selection: Selection, tree, context: str) -> str:
-    """"whole", "partial" or "none" for a context row."""
+    """ "whole", "partial" or "none" for a context row."""
     picked, total = partial_count(selection, tree, context)
     if context in selection.wholes or (total and picked == total):
         return "whole"
@@ -200,16 +217,19 @@ def partial_count(selection: Selection, tree, context: str) -> tuple[int, int]:
 
 def hide_context(selection: Selection, context: str) -> Selection:
     """The selection without a context that was just hidden."""
-    return Selection(selection.wholes - {context},
-                     frozenset(m for m in selection.mods if m[0] != context))
+    return Selection(
+        selection.wholes - {context}, frozenset(m for m in selection.mods if m[0] != context)
+    )
 
 
 def reconcile(selection: Selection, tree) -> Selection:
     """Keep what still exists after a rescan; nothing left means All."""
     contexts = {r.context for r in tree if r.kind == "context"}
     pairs = {(r.context, r.mod) for r in tree if r.kind == "mod"}
-    return Selection(frozenset(c for c in selection.wholes if c in contexts),
-                     frozenset(m for m in selection.mods if m in pairs))
+    return Selection(
+        frozenset(c for c in selection.wholes if c in contexts),
+        frozenset(m for m in selection.mods if m in pairs),
+    )
 
 
 def in_selection(b: Keybind, selection: Selection, hidden) -> bool:
@@ -229,15 +249,14 @@ def adds_global(selection: Selection, hidden) -> bool:
     """Whether Global binds join the table beyond what the selection itself picks."""
     if GLOBAL in set(hidden):
         return False
-    return (any(c != GLOBAL for c in selection.wholes)
-            or any(c != GLOBAL for c, _ in selection.mods))
+    return any(c != GLOBAL for c in selection.wholes) or any(c != GLOBAL for c, _ in selection.mods)
 
 
 SUMMARY_ITEMS = 3
 
 
 def selection_summary(selection: Selection, shown: int, tree, global_added: bool = False) -> str:
-    """"Showing 7 · Gameplay (all mods) · Menu Mode: Alpha, Zed" for the footer.
+    """ "Showing 7 · Gameplay (all mods) · Menu Mode: Alpha, Zed" for the footer.
 
     global_added appends "+ Global", never folded into "+N more".
     """
@@ -268,21 +287,22 @@ def hidden_text(n: int) -> str:
     return f"{_plural(n, 'context')} hidden" if n else ""
 
 
-def visible(result: ScanResult, hidden, hidden_mods=(), *,
-            assume_defaults: bool = False) -> ScanResult:
+def visible(
+    result: ScanResult, hidden, hidden_mods=(), *, assume_defaults: bool = False
+) -> ScanResult:
     """Remove hidden contexts and mods before either conflict pass."""
     binds = [b for b in result.binds if b.context not in hidden and b.mod not in hidden_mods]
     if len(binds) != len(result.binds):
         findings = conflicts.find(binds)
-        result = dataclasses.replace(result, binds=binds, findings=findings,
-                                     by_bind=conflicts.by_bind(findings))
+        result = dataclasses.replace(
+            result, binds=binds, findings=findings, by_bind=conflicts.by_bind(findings)
+        )
     return with_assumed_defaults(result) if assume_defaults else result
 
 
 def with_assumed_defaults(result: ScanResult) -> ScanResult:
     """Supplement the visible scan without changing a binding or confirmed group."""
-    defaults = {b.id: b for b in result.binds
-                if b.status is BindStatus.PLUGIN_DEFAULT and b.chord}
+    defaults = {b.id: b for b in result.binds if b.status is BindStatus.PLUGIN_DEFAULT and b.chord}
     if not defaults:
         return result
     findings = list(result.findings)
@@ -294,7 +314,8 @@ def with_assumed_defaults(result: ScanResult) -> ScanResult:
             continue
         members = ", ".join(
             f"{by_id[i].mod} · {by_id[i].action}" + (" (default)" if i in defaults else "")
-            for i in f.bind_ids)
+            for i in f.bind_ids
+        )
         text = f"Assumed {f.severity.name.lower()} — {f.summary}. {members}"
         findings.append(Finding(Severity.ASSUMED, f.bind_ids, text))
     return dataclasses.replace(result, findings=findings, by_bind=conflicts.by_bind(findings))
@@ -346,18 +367,45 @@ def _spans(*pairs: tuple[int, int]) -> list[int]:
 _GROUP_CODES = {
     "Letters": _spans((0x10, 0x19), (0x1E, 0x26), (0x2C, 0x32)),
     "Numbers": _spans((0x02, 0x0B)),
-    "Symbols": _spans((0x0C, 0x0D), (0x1A, 0x1B), (0x27, 0x29), (0x2B, 0x2B), (0x33, 0x35),
-                      (0x56, 0x56), (0x7D, 0x7D), (0x91, 0x93)),
+    "Symbols": _spans(
+        (0x0C, 0x0D),
+        (0x1A, 0x1B),
+        (0x27, 0x29),
+        (0x2B, 0x2B),
+        (0x33, 0x35),
+        (0x56, 0x56),
+        (0x7D, 0x7D),
+        (0x91, 0x93),
+    ),
     "Function": _spans((0x3B, 0x44), (0x57, 0x58), (0x64, 0x66)),
     "Navigation": _spans((0xC7, 0xC9), (0xCB, 0xCB), (0xCD, 0xCD), (0xCF, 0xD3)),
     "Editing": [0x01, 0x0E, 0x0F, 0x1C, 0x39, 0x3A],
-    "Numpad": _spans((0x37, 0x37), (0x45, 0x45), (0x47, 0x53), (0x8D, 0x8D), (0x9C, 0x9C),
-                     (0xB3, 0xB3), (0xB5, 0xB5)),
+    "Numpad": _spans(
+        (0x37, 0x37),
+        (0x45, 0x45),
+        (0x47, 0x53),
+        (0x8D, 0x8D),
+        (0x9C, 0x9C),
+        (0xB3, 0xB3),
+        (0xB5, 0xB5),
+    ),
     "Modifier keys": [0x1D, 0x2A, 0x36, 0x38, 0x9D, 0xB8, 0xDB, 0xDC],
-    "Media & system": _spans((0x46, 0x46), (0x90, 0x90), (0x95, 0x95), (0x99, 0x99),
-                             (0xA0, 0xA2), (0xA4, 0xA4), (0xAE, 0xAE), (0xB0, 0xB0),
-                             (0xB2, 0xB2), (0xB7, 0xB7), (0xC5, 0xC5), (0xDD, 0xDF),
-                             (0xE3, 0xE3), (0xE5, 0xED)),
+    "Media & system": _spans(
+        (0x46, 0x46),
+        (0x90, 0x90),
+        (0x95, 0x95),
+        (0x99, 0x99),
+        (0xA0, 0xA2),
+        (0xA4, 0xA4),
+        (0xAE, 0xAE),
+        (0xB0, 0xB0),
+        (0xB2, 0xB2),
+        (0xB7, 0xB7),
+        (0xC5, 0xC5),
+        (0xDD, 0xDF),
+        (0xE3, 0xE3),
+        (0xE5, 0xED),
+    ),
     "Mouse": _spans((256, 265)),
     "Gamepad": _spans((266, 281)),
 }
@@ -413,7 +461,9 @@ def context_text(b: Keybind) -> str:
 
 def detected_label(b: Keybind) -> str:
     """The context the rules found for the bind, ignoring any override."""
-    context, known = (b.detected_context, b.detected_known) if b.override         else (b.context, b.context_known)
+    context, known = (
+        (b.detected_context, b.detected_known) if b.override else (b.context, b.context_known)
+    )
     return context if known else f"{context} (assumed)"
 
 
@@ -433,7 +483,9 @@ def context_tip(b: Keybind) -> str:
     """Tooltip of the Context cell."""
     if b.override:
         return f"Set by you. Detected: {detected_label(b)}."
-    return "" if b.context_known else         "Mod files don't record where a key works; Gameplay is assumed."
+    return (
+        "" if b.context_known else "Mod files don't record where a key works; Gameplay is assumed."
+    )
 
 
 def context_choices(binds: list[Keybind]) -> list[str]:
@@ -454,7 +506,7 @@ def modifier_note(b: Keybind, result: ScanResult) -> str:
 def modifier_users(b: Keybind, result: ScanResult) -> list[Keybind]:
     """The combos that hold this bare bind's key as a modifier (its Modifier warning)."""
     warnings = [f for f in marks(b, result) if f.severity is Severity.MODIFIER_WARNING]
-    if not warnings:            # most rows: no index to build (rebuild calls this per row)
+    if not warnings:  # most rows: no index to build (rebuild calls this per row)
         return []
     by_id = {x.id: x for x in result.binds}
     out, seen = [], {b.id}
@@ -467,7 +519,7 @@ def modifier_users(b: Keybind, result: ScanResult) -> list[Keybind]:
 
 
 def user_line(o: Keybind) -> str:
-    """"LShift + RB · One Click Power Attack NG · Key (DualAttack) · Gameplay"."""
+    """ "LShift + RB · One Click Power Attack NG · Key (DualAttack) · Gameplay"."""
     return f"{key_text(o)} · {o.mod} · {o.action} · {context_text(o)}"
 
 
@@ -535,8 +587,11 @@ class Filter:
             return False
         if self.device != "All" and device(b) != self.device:
             return False
-        if (self.keys or self.key_groups) and key_parts(b)[1] not in self.keys \
-                and key_group(b) not in self.key_groups:
+        if (
+            (self.keys or self.key_groups)
+            and key_parts(b)[1] not in self.keys
+            and key_group(b) not in self.key_groups
+        ):
             return False
         if self.conflicts_only and row_severity(b, result) not in WARNINGS:
             return False
@@ -572,8 +627,9 @@ def group_counts(binds, flt: Filter, result: ScanResult) -> list[tuple[str, int]
     return [(g, counts[g]) for g in KEY_GROUPS if counts[g] or g in flt.key_groups]
 
 
-def grouped_key_counts(binds, flt: Filter, result: ScanResult
-                       ) -> list[tuple[str, int, list[tuple[str, int]]]]:
+def grouped_key_counts(
+    binds, flt: Filter, result: ScanResult
+) -> list[tuple[str, int, list[tuple[str, int]]]]:
     """``group_counts`` with each group's key labels and counts, for the Keys tree.
 
     Keys are counted per (group, label), since one label can sit in two groups (the
@@ -581,10 +637,11 @@ def grouped_key_counts(binds, flt: Filter, result: ScanResult
     gone from the scan, are put under Other with 0.
     """
     others = dataclasses.replace(flt, keys=frozenset(), key_groups=frozenset())
-    counts = Counter((key_group(b), key_parts(b)[1])
-                     for b in binds if others.accepts(b, result))
-    tree = [(g, n, {k: c for (kg, k), c in counts.items() if kg == g})
-            for g, n in group_counts(binds, flt, result)]
+    counts = Counter((key_group(b), key_parts(b)[1]) for b in binds if others.accepts(b, result))
+    tree = [
+        (g, n, {k: c for (kg, k), c in counts.items() if kg == g})
+        for g, n in group_counts(binds, flt, result)
+    ]
     listed = {k for _, _, kids in tree for k in kids}
     stale = {k: 0 for k in flt.keys - listed}
     if stale:
@@ -592,8 +649,7 @@ def grouped_key_counts(binds, flt: Filter, result: ScanResult
             tree[-1][2].update(stale)
         else:
             tree.append(("Other", 0, stale))
-    return [(g, n, sorted(kids.items(), key=lambda kv: kv[0].casefold()))
-            for g, n, kids in tree]
+    return [(g, n, sorted(kids.items(), key=lambda kv: kv[0].casefold())) for g, n, kids in tree]
 
 
 def keys_button_text(keys, modifiers, groups=frozenset()) -> str:
@@ -619,7 +675,7 @@ def keys_button_tip(keys, modifiers, groups=frozenset()) -> str:
 
 def _picked(keys, groups) -> list[str]:
     """Checked groups in table order, then keys without regard to case."""
-    return ([g for g in KEY_GROUPS if g in groups] + sorted(keys, key=str.casefold))
+    return [g for g in KEY_GROUPS if g in groups] + sorted(keys, key=str.casefold)
 
 
 def _picked_modifiers(modifiers) -> list[str]:
@@ -685,8 +741,9 @@ def _key_group_sub(binds: list[Keybind], result: ScanResult, title: str) -> str:
     return " · ".join(parts)
 
 
-def group(binds: list[Keybind], result: ScanResult, by: str,
-          column: str = "key", descending: bool = False) -> list[Group]:
+def group(
+    binds: list[Keybind], result: ScanResult, by: str, column: str = "key", descending: bool = False
+) -> list[Group]:
     """Rows grouped for the tree, each group's rows sorted by ``column``.
 
     Group by Key: one group per key (combos join their key's group),
@@ -699,8 +756,13 @@ def group(binds: list[Keybind], result: ScanResult, by: str,
     buckets: dict[object, list[Keybind]] = {}
     for b in rows:
         if by == "Key":
-            k = (b.chord.code if b.chord else
-                 UNPAIRED_GROUP if b.unpaired_modifier is not None else UNBOUND_GROUP)
+            k = (
+                b.chord.code
+                if b.chord
+                else UNPAIRED_GROUP
+                if b.unpaired_modifier is not None
+                else UNBOUND_GROUP
+            )
         else:
             k = b.mod
         buckets.setdefault(k, []).append(b)
@@ -734,17 +796,17 @@ class Detail:
     key: str
     action: str
     mod: str
-    conflicts: list[str]        # "Mod · Action" of the other binds on the same chord,
-                                # "Mod ×3 · A, B, C" when one mod has several
-    overlaps: list[str]         # "Combo · Mod · Action" of binds this one overlaps
-    notes: list[tuple[Severity, str]]   # the row's other marks: unpaired, same mod
+    conflicts: list[str]  # "Mod · Action" of the other binds on the same chord,
+    # "Mod ×3 · A, B, C" when one mod has several
+    overlaps: list[str]  # "Combo · Mod · Action" of binds this one overlaps
+    notes: list[tuple[Severity, str]]  # the row's other marks: unpaired, same mod
     modifier_of: list[tuple[int, str]]  # (bind id, user_line) of combos using this key as modifier
     grid: list[tuple[str, str]]
     layers: list[str]
     path: str
     line: int | None
-    detected: str               # the detected context when overridden, else ""
-    override: str               # "", "bind" or "mod"
+    detected: str  # the detected context when overridden, else ""
+    override: str  # "", "bind" or "mod"
     can_open: bool
 
 
@@ -756,8 +818,10 @@ def fold_by_mod(binds: list[Keybind]) -> list[str]:
         if o.id not in seen:
             seen.add(o.id)
             by_mod.setdefault(o.mod, []).append(o.action)
-    return [f"{mod} · {acts[0]}" if len(acts) == 1 else f"{mod} ×{len(acts)} · {', '.join(acts)}"
-            for mod, acts in by_mod.items()]
+    return [
+        f"{mod} · {acts[0]}" if len(acts) == 1 else f"{mod} ×{len(acts)} · {', '.join(acts)}"
+        for mod, acts in by_mod.items()
+    ]
 
 
 def save_caption(filename: str) -> str:
@@ -776,9 +840,11 @@ def save_caption(filename: str) -> str:
 def detail(b: Keybind, result: ScanResult) -> Detail:
     by_id = {x.id: x for x in result.binds}
     conflicting, overlaps = [], []
-    notes = [(f.severity, f.summary) for f in marks(b, result)
-             if f.severity not in (Severity.CONFLICT, Severity.OVERLAP,
-                                   Severity.MODIFIER_WARNING)]
+    notes = [
+        (f.severity, f.summary)
+        for f in marks(b, result)
+        if f.severity not in (Severity.CONFLICT, Severity.OVERLAP, Severity.MODIFIER_WARNING)
+    ]
     modifier_of = [(o.id, user_line(o)) for o in modifier_users(b, result)]
     for f in result.by_bind.get(b.id, ()):
         others = [by_id[i] for i in f.bind_ids if i != b.id and i in by_id]
@@ -786,8 +852,9 @@ def detail(b: Keybind, result: ScanResult) -> Detail:
             conflicting += others
         elif f.severity is Severity.OVERLAP:
             mine = is_combo(b)
-            overlaps += [f"{key_text(o)} · {o.mod} · {o.action}" for o in others
-                         if is_combo(o) != mine]
+            overlaps += [
+                f"{key_text(o)} · {o.mod} · {o.action}" for o in others if is_combo(o) != mine
+            ]
     mods, key = key_parts(b)
     if b.chord is not None:
         code = f"{b.chord.code} ({b.chord.device})"
@@ -808,8 +875,12 @@ def detail(b: Keybind, result: ScanResult) -> Detail:
         ("Modifier", modifier),
         ("Context", context_text(b)),
         ("Source", f"{src.kind} · {filename}"),
-        ("Set in", src.set_in.value if b.status is BindStatus.SET_IN_GAME
-         else f"{src.set_in.value} · {b.status.value}"),
+        (
+            "Set in",
+            src.set_in.value
+            if b.status is BindStatus.SET_IN_GAME
+            else f"{src.set_in.value} · {b.status.value}",
+        ),
         ("Setting", src.setting),
         ("Value", src.raw_value or "—"),
     ]
@@ -819,13 +890,30 @@ def detail(b: Keybind, result: ScanResult) -> Detail:
         grid.insert(4, ("Winning mod", src.origin))
     elif src.set_in is SetIn.SAVE:
         grid.insert(4, ("Profile", src.origin))
-    layers = [f"{r.origin} · {r.set_in.value}"
-              + (f" · {r.vfs_path}" if r.set_in is SetIn.PLUGIN_DEFAULT else "")
-              + (f" · {r.raw_value}" if r.raw_value else "")
-              + (f" · line {r.line}" if r.line else "") for r in b.layers]
-    return Detail(mods, key, b.action, b.mod, fold_by_mod(conflicting), overlaps, notes,
-                  modifier_of, grid, layers, src.real_path, src.line,
-                  detected_text(b), b.override, src.can_open)
+    layers = [
+        f"{r.origin} · {r.set_in.value}"
+        + (f" · {r.vfs_path}" if r.set_in is SetIn.PLUGIN_DEFAULT else "")
+        + (f" · {r.raw_value}" if r.raw_value else "")
+        + (f" · line {r.line}" if r.line else "")
+        for r in b.layers
+    ]
+    return Detail(
+        mods,
+        key,
+        b.action,
+        b.mod,
+        fold_by_mod(conflicting),
+        overlaps,
+        notes,
+        modifier_of,
+        grid,
+        layers,
+        src.real_path,
+        src.line,
+        detected_text(b),
+        b.override,
+        src.can_open,
+    )
 
 
 MOD_GROUPINGS = ("None", "Context")
@@ -840,9 +928,9 @@ class KeyRow:
     action: str
     mods: tuple[str, ...]
     key: str
-    detected: str       # detected_label
-    own: str            # the per-bind override context, "" when none
-    effective: str      # the bind's current context
+    detected: str  # detected_label
+    own: str  # the per-bind override context, "" when none
+    effective: str  # the bind's current context
 
 
 @dataclass(frozen=True)
@@ -851,15 +939,15 @@ class ModRow:
 
     mod: str
     keys: tuple[KeyRow, ...]
-    detected: tuple[str, ...]   # distinct detected contexts, Global first then A to Z
-    mod_override: str           # "" when none
-    context: str                # mod_override, else the one detected context, else MIXED
-    own_count: int              # keys with a per-bind override
+    detected: tuple[str, ...]  # distinct detected contexts, Global first then A to Z
+    mod_override: str  # "" when none
+    context: str  # mod_override, else the one detected context, else MIXED
+    own_count: int  # keys with a per-bind override
 
 
 @dataclass(frozen=True)
 class ModGroup:
-    name: str                   # "" when not grouped
+    name: str  # "" when not grouped
     mods: tuple[ModRow, ...]
     key_count: int
 
@@ -868,8 +956,9 @@ def _detected_context(b: Keybind) -> str:
     return b.detected_context if b.override else b.context
 
 
-def mod_rows(binds: list[Keybind], overrides: Overrides, text: str = "",
-             overridden_only: bool = False) -> list[ModRow]:
+def mod_rows(
+    binds: list[Keybind], overrides: Overrides, text: str = "", overridden_only: bool = False
+) -> list[ModRow]:
     """The window's mods A to Z; binds are the post-reapply binds."""
     by_mod: dict[str, list[Keybind]] = {}
     for b in binds:
@@ -889,12 +978,27 @@ def mod_rows(binds: list[Keybind], overrides: Overrides, text: str = "",
         found = {_detected_context(b) for b in by_mod[mod]}
         detected = tuple(sorted(found, key=lambda c: (c != GLOBAL, c.casefold())))
         keys = tuple(
-            KeyRow(b.stable_key, b.action, tuple(key_parts(b)[0]), key_parts(b)[1],
-                   detected_label(b), b.context if b.override == "bind" else "", b.context)
-            for b in sorted(mine, key=lambda b: (b.action.casefold(), b.stable_key)))
-        rows.append(ModRow(mod, keys, detected, mod_override,
-                           mod_override or (detected[0] if len(detected) == 1 else MIXED),
-                           sum(1 for k in keys if k.own)))
+            KeyRow(
+                b.stable_key,
+                b.action,
+                tuple(key_parts(b)[0]),
+                key_parts(b)[1],
+                detected_label(b),
+                b.context if b.override == "bind" else "",
+                b.context,
+            )
+            for b in sorted(mine, key=lambda b: (b.action.casefold(), b.stable_key))
+        )
+        rows.append(
+            ModRow(
+                mod,
+                keys,
+                detected,
+                mod_override,
+                mod_override or (detected[0] if len(detected) == 1 else MIXED),
+                sum(1 for k in keys if k.own),
+            )
+        )
     return rows
 
 
@@ -920,11 +1024,13 @@ def group_label(g: ModGroup) -> str:
     return f"{n} mod{'s' * (n != 1)} · {g.key_count} key{'s' * (g.key_count != 1)}"
 
 
-LIMITS = ("Select a save to read supported SkyUI MCM keys and Extended Hotkey System "
-          "Favorites. Other keys in save games "
-          "may be unavailable, including MCM Helper GlobalValue keymaps. "
-          "Plugin defaults are excluded from confirmed conflicts. Mod hotkeys are treated as "
-          "Gameplay context. Left and right Shift/Ctrl/Alt are separate keys.")
+LIMITS = (
+    "Select a save to read supported SkyUI MCM keys and Extended Hotkey System "
+    "Favorites. Other keys in save games "
+    "may be unavailable, including MCM Helper GlobalValue keymaps. "
+    "Plugin defaults are excluded from confirmed conflicts. Mod hotkeys are treated as "
+    "Gameplay context. Left and right Shift/Ctrl/Alt are separate keys."
+)
 
 
 def footer_text(result: ScanResult) -> str:
@@ -945,10 +1051,15 @@ def footer_details(result: ScanResult) -> str:
         for c in result.cant_read:
             by_reason.setdefault(c.reason, []).append(c.mod)
         for reason, mods in by_reason.items():
-            parts.append(f"Can't read ({len(mods)}), {reason}:\n"
-                         + "\n".join(f"• {m}" for m in mods))
+            parts.append(
+                f"Can't read ({len(mods)}), {reason}:\n" + "\n".join(f"• {m}" for m in mods)
+            )
     if result.skipped:
-        parts.append("Skipped from library mods:\n" + "\n".join(
-            f"• {m}: {_plural(n, 'bind')}"
-            for m, n in sorted(result.skipped.items(), key=lambda kv: kv[0].casefold())))
+        parts.append(
+            "Skipped from library mods:\n"
+            + "\n".join(
+                f"• {m}: {_plural(n, 'bind')}"
+                for m, n in sorted(result.skipped.items(), key=lambda kv: kv[0].casefold())
+            )
+        )
     return "\n\n".join(parts)

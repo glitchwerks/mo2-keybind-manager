@@ -3,6 +3,7 @@
 The plugin class registers only inside MO2 (mobase importable); importing this
 package outside MO2 (unit tests) exposes just the Qt-free core.
 """
+
 try:
     import mobase  # noqa: F401
 

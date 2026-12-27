@@ -84,22 +84,21 @@ class TestLoadEnv(unittest.TestCase):
             return deploy.load_env(path)
 
     def test_reads_key_value_pairs(self):
-        self.assertEqual(self._load("MO2_DIR=C:/MO2\nOTHER=1\n"),
-                         {"MO2_DIR": "C:/MO2", "OTHER": "1"})
+        self.assertEqual(
+            self._load("MO2_DIR=C:/MO2\nOTHER=1\n"), {"MO2_DIR": "C:/MO2", "OTHER": "1"}
+        )
 
     def test_ignores_blank_lines_and_comments(self):
         env = self._load("# comment\n\n   \nMO2_DIR=/mo2\n  # indented\n")
         self.assertEqual(env, {"MO2_DIR": "/mo2"})
 
     def test_strips_whitespace_and_quotes(self):
-        self.assertEqual(self._load('A = "C:/My Games/MO2" \n')["A"],
-                         "C:/My Games/MO2")
+        self.assertEqual(self._load('A = "C:/My Games/MO2" \n')["A"], "C:/My Games/MO2")
         self.assertEqual(self._load("B='/x y'\n")["B"], "/x y")
         self.assertEqual(self._load("C=  plain  \n")["C"], "plain")
 
     def test_last_value_wins(self):
-        self.assertEqual(self._load("MO2_DIR=/a\nMO2_DIR=/b\n")["MO2_DIR"],
-                         "/b")
+        self.assertEqual(self._load("MO2_DIR=/a\nMO2_DIR=/b\n")["MO2_DIR"], "/b")
 
     def test_no_variable_expansion(self):
         env = self._load("A=/base\nB=$A/sub\nC=${A}/sub\n")
@@ -139,8 +138,7 @@ class _MO2Case(unittest.TestCase):
         self.dest = os.path.join(self.mo2, "plugins", "keybind_manager")
 
     def run_deploy(self, **kw):
-        return deploy.deploy(self.mo2, plugin_dir=self.plugin,
-                             license_path=self.license, **kw)
+        return deploy.deploy(self.mo2, plugin_dir=self.plugin, license_path=self.license, **kw)
 
 
 class TestDeploy(_MO2Case):
@@ -156,8 +154,7 @@ class TestDeploy(_MO2Case):
         for rel in _snapshot(self.dest):
             self.assertNotIn("__pycache__", rel)
             self.assertFalse(rel.endswith((".pyc", ".pyo")), rel)
-        self.assertFalse(
-            os.path.exists(os.path.join(self.dest, "__pycache__")))
+        self.assertFalse(os.path.exists(os.path.join(self.dest, "__pycache__")))
 
     def test_writes_repo_license_into_destination(self):
         self.run_deploy()
@@ -180,8 +177,7 @@ class TestDeploy(_MO2Case):
 
     def test_reports_destination_and_file_count(self):
         result = self.run_deploy()
-        self.assertEqual(os.path.normpath(result.destination),
-                         os.path.normpath(self.dest))
+        self.assertEqual(os.path.normpath(result.destination), os.path.normpath(self.dest))
         # __init__.py, sub/mod.py, rules/r.json, LICENSE
         self.assertEqual(result.file_count, 4)
         self.assertEqual(result.file_count, len(_snapshot(self.dest)))
@@ -198,7 +194,8 @@ class TestDeploy(_MO2Case):
         prefix = "plugins/keybind_manager/"
         self.assertEqual(
             {k: v for k, v in before.items() if not k.startswith(prefix)},
-            {k: v for k, v in after.items() if not k.startswith(prefix)})
+            {k: v for k, v in after.items() if not k.startswith(prefix)},
+        )
 
     def test_does_not_modify_the_source_plugin_dir(self):
         before = _snapshot(self.plugin)
@@ -221,8 +218,7 @@ class TestDryRun(_MO2Case):
 
     def test_dry_run_still_reports_what_it_would_do(self):
         result = self.run_deploy(dry_run=True)
-        self.assertEqual(os.path.normpath(result.destination),
-                         os.path.normpath(self.dest))
+        self.assertEqual(os.path.normpath(result.destination), os.path.normpath(self.dest))
         self.assertEqual(result.file_count, 4)
 
 
@@ -230,23 +226,20 @@ class TestDeployValidation(_MO2Case):
     def test_mo2_dir_not_a_directory(self):
         missing = os.path.join(self.tmp, "nope")
         with self.assertRaises(deploy.DeployError):
-            deploy.deploy(missing, plugin_dir=self.plugin,
-                          license_path=self.license)
+            deploy.deploy(missing, plugin_dir=self.plugin, license_path=self.license)
         self.assertFalse(os.path.exists(missing))
 
     def test_mo2_dir_is_a_file(self):
         f = os.path.join(self.tmp, "afile")
         _write(f)
         with self.assertRaises(deploy.DeployError):
-            deploy.deploy(f, plugin_dir=self.plugin,
-                          license_path=self.license)
+            deploy.deploy(f, plugin_dir=self.plugin, license_path=self.license)
 
     def test_mo2_dir_without_plugins_subfolder(self):
         bare = os.path.join(self.tmp, "bare")
         os.makedirs(bare)
         with self.assertRaises(deploy.DeployError) as cm:
-            deploy.deploy(bare, plugin_dir=self.plugin,
-                          license_path=self.license)
+            deploy.deploy(bare, plugin_dir=self.plugin, license_path=self.license)
         self.assertIn("plugins", str(cm.exception))
         self.assertEqual(os.listdir(bare), [])
 
@@ -260,13 +253,11 @@ class TestGetMo2Dir(_MO2Case):
 
     def test_returns_configured_directory(self):
         path = self._env(f"MO2_DIR={self.mo2}\n")
-        self.assertEqual(os.path.normpath(deploy.get_mo2_dir(path)),
-                         os.path.normpath(self.mo2))
+        self.assertEqual(os.path.normpath(deploy.get_mo2_dir(path)), os.path.normpath(self.mo2))
 
     def test_accepts_quoted_value(self):
         path = self._env(f'MO2_DIR="{self.mo2}"\n')
-        self.assertEqual(os.path.normpath(deploy.get_mo2_dir(path)),
-                         os.path.normpath(self.mo2))
+        self.assertEqual(os.path.normpath(deploy.get_mo2_dir(path)), os.path.normpath(self.mo2))
 
     def test_missing_env_file(self):
         with self.assertRaises(deploy.DeployError) as cm:
@@ -318,8 +309,7 @@ class TestMain(_MO2Case):
     def test_real_run_deploys_into_configured_mo2(self):
         code, _out, _err = self._run([], f"MO2_DIR={self.mo2}\n")
         self.assertEqual(code, 0)
-        self.assertTrue(
-            os.path.isfile(os.path.join(self.dest, "__init__.py")))
+        self.assertTrue(os.path.isfile(os.path.join(self.dest, "__init__.py")))
 
     def test_configuration_error_returns_nonzero_with_message(self):
         code, _out, err = self._run([], None)
@@ -333,14 +323,12 @@ class TestRepoFiles(unittest.TestCase):
             return [ln.strip() for ln in f.read().splitlines()]
 
     def test_env_is_gitignored(self):
-        self.assertTrue(
-            any(ln in (".env", "/.env") for ln in self._lines(".gitignore")))
+        self.assertTrue(any(ln in (".env", "/.env") for ln in self._lines(".gitignore")))
 
     def test_env_example_has_mo2_dir_placeholder(self):
         path = os.path.join(REPO_ROOT, ".env.example")
         self.assertTrue(os.path.isfile(path), ".env.example missing")
-        self.assertTrue(
-            any(ln.startswith("MO2_DIR=") for ln in self._lines(".env.example")))
+        self.assertTrue(any(ln.startswith("MO2_DIR=") for ln in self._lines(".env.example")))
 
     def test_env_example_is_not_gitignored(self):
         # A blanket `.env*` pattern would silently drop .env.example.
@@ -389,8 +377,7 @@ class _SafetyCase(_MO2Case):
                 self.assert_installed_intact()
 
     def kwargs(self, **over):
-        kw = dict(mo2_dir=self.mo2, plugin_dir=self.plugin,
-                  license_path=self.license)
+        kw = dict(mo2_dir=self.mo2, plugin_dir=self.plugin, license_path=self.license)
         kw.update(over)
         return kw
 
@@ -439,8 +426,7 @@ class TestSourceInsideDestination(_SafetyCase):
                 msg = str(cm.exception).lower()
                 self.assertTrue("refus" in msg or "inside" in msg, msg)
                 self.assertEqual(_snapshot(self.dest), before)
-                self.assertTrue(os.path.isfile(
-                    os.path.join(self.inner, ".git", "HEAD")))
+                self.assertTrue(os.path.isfile(os.path.join(self.inner, ".git", "HEAD")))
 
     def test_plugin_dir_inside_destination_is_refused(self):
         self.assert_refused(plugin_dir=self.inner)
@@ -454,9 +440,7 @@ class TestSourceInsideDestination(_SafetyCase):
     def test_comparison_uses_resolved_paths(self):
         dotted = os.path.join(self.dest, "..", "keybind_manager")
         self.assert_refused(plugin_dir=dotted)
-        self.assert_refused(
-            mo2_dir=os.path.join(self.mo2, "plugins", ".."),
-            plugin_dir=self.inner)
+        self.assert_refused(mo2_dir=os.path.join(self.mo2, "plugins", ".."), plugin_dir=self.inner)
 
     @unittest.skipUnless(os.name == "nt", "case-insensitive file system")
     def test_comparison_ignores_case_on_windows(self):
@@ -575,9 +559,12 @@ import subprocess  # noqa: E402
 
 def _git(repo, *args):
     subprocess.run(
-        ["git", "-c", "user.name=T", "-c", "user.email=t@example.com",
-         "-C", repo, *args],
-        check=True, capture_output=True, text=True, encoding="utf-8")
+        ["git", "-c", "user.name=T", "-c", "user.email=t@example.com", "-C", repo, *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
 
 
 @unittest.skipUnless(shutil.which("git"), "git not available")
@@ -594,7 +581,11 @@ class TestGetBuildId(unittest.TestCase):
     def _head(self):
         out = subprocess.run(
             ["git", "-C", self.repo, "rev-parse", "--short", "HEAD"],
-            check=True, capture_output=True, text=True, encoding="utf-8")
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
         return out.stdout.strip()
 
     def test_clean_repo_returns_short_sha(self):
@@ -602,8 +593,7 @@ class TestGetBuildId(unittest.TestCase):
 
     def test_modified_tracked_file_appends_dirty(self):
         _write(os.path.join(self.repo, "a.txt"), "two")
-        self.assertEqual(deploy.get_build_id(self.repo),
-                         self._head() + "-dirty")
+        self.assertEqual(deploy.get_build_id(self.repo), self._head() + "-dirty")
 
     def test_untracked_file_does_not_make_it_dirty(self):
         _write(os.path.join(self.repo, "new.txt"), "x")
@@ -614,14 +604,12 @@ class TestGetBuildIdFailures(unittest.TestCase):
     def test_non_repo_returns_none(self):
         with tempfile.TemporaryDirectory() as tmp:
             # Keep git from discovering a parent repository.
-            with mock.patch.dict(os.environ,
-                                 {"GIT_CEILING_DIRECTORIES": tmp}):
+            with mock.patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": tmp}):
                 self.assertIsNone(deploy.get_build_id(tmp))
 
     def test_git_missing_returns_none(self):
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch("subprocess.run",
-                            side_effect=FileNotFoundError("git")):
+            with mock.patch("subprocess.run", side_effect=FileNotFoundError("git")):
                 self.assertIsNone(deploy.get_build_id(tmp))
 
     def test_git_oserror_returns_none(self):
@@ -637,8 +625,7 @@ class TestGetBuildIdFailures(unittest.TestCase):
 
     def test_nonexistent_directory_returns_none(self):
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertIsNone(
-                deploy.get_build_id(os.path.join(tmp, "missing")))
+            self.assertIsNone(deploy.get_build_id(os.path.join(tmp, "missing")))
 
 
 class TestBuildStamp(_MO2Case):
@@ -648,8 +635,7 @@ class TestBuildStamp(_MO2Case):
 
     def test_dirty_id_written_verbatim(self):
         self.run_deploy(build_id="abc1234-dirty")
-        self.assertEqual(_snapshot(self.dest)["BUILD"],
-                         b"abc1234-dirty\n")
+        self.assertEqual(_snapshot(self.dest)["BUILD"], b"abc1234-dirty\n")
 
     def test_file_count_excludes_build(self):
         result = self.run_deploy(build_id="abc1234")
@@ -657,8 +643,7 @@ class TestBuildStamp(_MO2Case):
         self.assertEqual(len(_snapshot(self.dest)), 5)
 
     def test_result_reports_build(self):
-        self.assertEqual(self.run_deploy(build_id="abc1234").build,
-                         "abc1234")
+        self.assertEqual(self.run_deploy(build_id="abc1234").build, "abc1234")
 
     def test_no_build_id_writes_no_build_file(self):
         result = self.run_deploy()
@@ -713,8 +698,7 @@ class TestMainBuildStamp(_MO2Case):
             self.assertIn(expected, out)
 
     def test_main_uses_get_build_id_result(self):
-        with mock.patch.object(deploy, "get_build_id",
-                               return_value="fake123") as gb:
+        with mock.patch.object(deploy, "get_build_id", return_value="fake123") as gb:
             code, out = self._run([])
         self.assertEqual(code, 0)
         gb.assert_called_once()
@@ -730,8 +714,7 @@ class TestMainBuildStamp(_MO2Case):
 
     def test_main_dry_run_reports_build_and_writes_nothing(self):
         before = _snapshot(self.mo2)
-        with mock.patch.object(deploy, "get_build_id",
-                               return_value="fake123"):
+        with mock.patch.object(deploy, "get_build_id", return_value="fake123"):
             code, out = self._run(["--dry-run"])
         self.assertEqual(code, 0)
         self.assertEqual(_snapshot(self.mo2), before)
@@ -773,13 +756,11 @@ class TestGetMo2Dirs(_MultiCase):
         self.assertEqual(self._norm(got), self._norm([self.mo2b, self.mo2]))
 
     def test_whitespace_around_entries_is_trimmed(self):
-        got = deploy.get_mo2_dirs(
-            self.env(f"  {self.mo2}  ;\t{self.mo2b} "))
+        got = deploy.get_mo2_dirs(self.env(f"  {self.mo2}  ;\t{self.mo2b} "))
         self.assertEqual(self._norm(got), self._norm([self.mo2, self.mo2b]))
 
     def test_empty_entries_are_ignored(self):
-        got = deploy.get_mo2_dirs(
-            self.env(f";{self.mo2};; ;{self.mo2b};"))
+        got = deploy.get_mo2_dirs(self.env(f";{self.mo2};; ;{self.mo2b};"))
         self.assertEqual(self._norm(got), self._norm([self.mo2, self.mo2b]))
 
     def test_duplicate_paths_are_dropped_keeping_first(self):
@@ -793,13 +774,11 @@ class TestGetMo2Dirs(_MultiCase):
         got = deploy.get_mo2_dirs(self.env(";".join(spellings)))
         self.assertEqual(len(got), 2)
         self.assertEqual(os.path.realpath(got[0]), os.path.realpath(self.mo2))
-        self.assertEqual(os.path.realpath(got[1]),
-                         os.path.realpath(self.mo2b))
+        self.assertEqual(os.path.realpath(got[1]), os.path.realpath(self.mo2b))
 
     @unittest.skipUnless(os.name == "nt", "case-insensitive file system")
     def test_duplicate_detection_ignores_case_on_windows(self):
-        got = deploy.get_mo2_dirs(
-            self.env(f"{self.mo2};{self.mo2.upper()}"))
+        got = deploy.get_mo2_dirs(self.env(f"{self.mo2};{self.mo2.upper()}"))
         self.assertEqual(len(got), 1)
 
     def test_only_separators_and_whitespace_is_an_error(self):
@@ -871,8 +850,7 @@ class TestMainMultiTarget(_MultiCase):
         lines = [ln for ln in out.splitlines() if "Deployed" in ln]
         self.assertEqual(len(lines), 2, out)
         self.assertIn(os.path.normpath(self.dest), os.path.normpath(lines[0]))
-        self.assertIn(os.path.normpath(self.destb),
-                      os.path.normpath(lines[1]))
+        self.assertIn(os.path.normpath(self.destb), os.path.normpath(lines[1]))
 
     def test_restart_hint_printed_once(self):
         _code, out, _err = self.run_main(f"{self.mo2};{self.mo2b}")
@@ -882,8 +860,7 @@ class TestMainMultiTarget(_MultiCase):
         code, out, _err = self.run_main(self.mo2)
         self.assertEqual(code, 0)
         self.assertEqual(out.lower().count("restart mo2"), 1, out)
-        self.assertEqual(len([ln for ln in out.splitlines()
-                              if "Deployed" in ln]), 1, out)
+        self.assertEqual(len([ln for ln in out.splitlines() if "Deployed" in ln]), 1, out)
         self.assertFalse(os.path.exists(self.destb))
 
     def test_whitespace_and_empty_entries_still_deploy_both(self):
@@ -893,8 +870,7 @@ class TestMainMultiTarget(_MultiCase):
         self.assertTrue(self._installed(self.destb))
 
     def test_duplicate_target_is_deployed_once(self):
-        code, out, err = self.run_main(
-            f"{self.mo2};{self.mo2 + os.sep};{self.mo2b}")
+        code, out, err = self.run_main(f"{self.mo2};{self.mo2 + os.sep};{self.mo2b}")
         self.assertEqual(code, 0, err)
         lines = [ln for ln in out.splitlines() if "Deployed" in ln]
         self.assertEqual(len(lines), 2, out)
@@ -902,8 +878,7 @@ class TestMainMultiTarget(_MultiCase):
     def test_invalid_target_deploys_nothing_anywhere(self):
         missing = os.path.join(self.tmp, "nope")
         before = _snapshot(self.tmp)
-        code, out, err = self.run_main(
-            f"{self.mo2};{missing};{self.mo2b}")
+        code, out, err = self.run_main(f"{self.mo2};{missing};{self.mo2b}")
         self.assertNotEqual(code, 0)
         self.assertIn(missing, err)
         self.assertFalse(os.path.exists(self.dest))
@@ -931,8 +906,7 @@ class TestMainMultiTarget(_MultiCase):
         self.assertIn("boom copying to", err)
         self.assertTrue(self._installed(self.destb))
         self.assertFalse(self._installed(self.dest))
-        self.assertEqual(len([ln for ln in out.splitlines()
-                              if "Deployed" in ln]), 1, out)
+        self.assertEqual(len([ln for ln in out.splitlines() if "Deployed" in ln]), 1, out)
 
     def test_copy_failure_on_last_target_returns_one(self):
         with self._flaky(self.mo2b, "boom on second"):
@@ -949,23 +923,19 @@ class TestMainMultiTarget(_MultiCase):
     def test_dry_run_across_two_targets_changes_nothing(self):
         _write(os.path.join(self.dest, "stale.py"), "old")
         before = _snapshot(self.tmp)
-        code, out, err = self.run_main(
-            f"{self.mo2};{self.mo2b}", ["--dry-run"])
+        code, out, err = self.run_main(f"{self.mo2};{self.mo2b}", ["--dry-run"])
         self.assertEqual(code, 0, err)
         before.pop(".env", None)
         after = _snapshot(self.tmp)
         after.pop(".env", None)
         self.assertEqual(after, before)
-        self.assertEqual(
-            len([ln for ln in out.splitlines() if "Would deploy" in ln]),
-            2, out)
+        self.assertEqual(len([ln for ln in out.splitlines() if "Would deploy" in ln]), 2, out)
         self.assertNotIn("Deployed", out)
         self.assertNotIn("restart mo2", out.lower())
 
     def test_dry_run_with_invalid_target_fails_without_changes(self):
         missing = os.path.join(self.tmp, "nope")
-        code, _out, err = self.run_main(
-            f"{self.mo2};{missing}", ["--dry-run"])
+        code, _out, err = self.run_main(f"{self.mo2};{missing}", ["--dry-run"])
         self.assertNotEqual(code, 0)
         self.assertIn(missing, err)
 

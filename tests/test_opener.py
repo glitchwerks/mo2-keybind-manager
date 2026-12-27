@@ -1,4 +1,5 @@
 """Opening a file at a line: exact argv per editor, nothing launched."""
+
 import os
 import unittest
 
@@ -26,8 +27,9 @@ def no_which(_name):
 
 class TestFindVsCode(unittest.TestCase):
     def test_code_on_path_points_at_code_exe_one_folder_up(self):
-        found = find_vscode(lambda n: os.path.join(INSTALL, "bin", "code.cmd"),
-                            lambda p: p == CODE_EXE, env={})
+        found = find_vscode(
+            lambda n: os.path.join(INSTALL, "bin", "code.cmd"), lambda p: p == CODE_EXE, env={}
+        )
         self.assertEqual(found, CODE_EXE)
 
     def test_user_install_folder_when_not_on_path(self):
@@ -47,8 +49,9 @@ class TestFindVsCode(unittest.TestCase):
 
 class TestCommand(unittest.TestCase):
     def test_vscode_goes_to_the_line(self):
-        self.assertEqual(command(PATH, 12, vscode=CODE_EXE),
-                         [CODE_EXE, "-g", f"{os.path.normpath(PATH)}:12"])
+        self.assertEqual(
+            command(PATH, 12, vscode=CODE_EXE), [CODE_EXE, "-g", f"{os.path.normpath(PATH)}:12"]
+        )
 
     def test_vscode_without_a_line_opens_the_file(self):
         self.assertEqual(command(PATH, None, vscode=CODE_EXE), [CODE_EXE, os.path.normpath(PATH)])
@@ -60,8 +63,9 @@ class TestCommand(unittest.TestCase):
 
     def test_template_program_path_with_spaces(self):
         argv = command(PATH, None, '"C:\\Program Files\\Sublime Text\\subl.exe" "{path}:{line}"')
-        self.assertEqual(argv, ["C:\\Program Files\\Sublime Text\\subl.exe",
-                                f"{os.path.normpath(PATH)}:1"])
+        self.assertEqual(
+            argv, ["C:\\Program Files\\Sublime Text\\subl.exe", f"{os.path.normpath(PATH)}:1"]
+        )
 
     def test_no_editor(self):
         self.assertIsNone(command(PATH, 3, "  ", vscode=None))
@@ -70,16 +74,29 @@ class TestCommand(unittest.TestCase):
 class TestOpenAt(unittest.TestCase):
     def test_launches_vscode(self):
         run = Recorder()
-        done = open_at(PATH, 7, which=no_which, isfile=lambda p: p == CODE_EXE, popen=run,
-                       env={"LOCALAPPDATA": os.path.join("C:", "Users", "me", "AppData", "Local")})
+        done = open_at(
+            PATH,
+            7,
+            which=no_which,
+            isfile=lambda p: p == CODE_EXE,
+            popen=run,
+            env={"LOCALAPPDATA": os.path.join("C:", "Users", "me", "AppData", "Local")},
+        )
         self.assertTrue(done.ok)
         self.assertEqual(done.editor, "VS Code")
         self.assertEqual(run.calls, [[CODE_EXE, "-g", f"{os.path.normpath(PATH)}:7"]])
 
     def test_template_wins_over_vscode(self):
         run = Recorder()
-        done = open_at(PATH, 7, 'notepad++.exe -n{line} "{path}"', which=no_which,
-                       isfile=lambda p: True, popen=run, env={})
+        done = open_at(
+            PATH,
+            7,
+            'notepad++.exe -n{line} "{path}"',
+            which=no_which,
+            isfile=lambda p: True,
+            popen=run,
+            env={},
+        )
         self.assertEqual(done.editor, "notepad++.exe")
         self.assertEqual(run.calls[0][0], "notepad++.exe")
 
@@ -92,16 +109,19 @@ class TestOpenAt(unittest.TestCase):
 
     def test_a_malformed_template_falls_back_with_the_reason(self):
         run = Recorder()
-        done = open_at(PATH, 7, 'ed "{path}', which=no_which, isfile=lambda p: True,
-                       popen=run, env={})
-        self.assertEqual((done.ok, done.editor, done.error),
-                         (False, "editor_command", "No closing quotation"))
+        done = open_at(
+            PATH, 7, 'ed "{path}', which=no_which, isfile=lambda p: True, popen=run, env={}
+        )
+        self.assertEqual(
+            (done.ok, done.editor, done.error), (False, "editor_command", "No closing quotation")
+        )
         self.assertEqual(run.calls, [])
 
     def test_a_template_that_cannot_start_reports_why(self):
         run = Recorder(FileNotFoundError(2, "No such file"))
-        done = open_at(PATH, 7, "nope.exe {path}", which=no_which, isfile=lambda p: False,
-                       popen=run, env={})
+        done = open_at(
+            PATH, 7, "nope.exe {path}", which=no_which, isfile=lambda p: False, popen=run, env={}
+        )
         self.assertFalse(done.ok)
         self.assertEqual((done.editor, done.error), ("nope.exe", "No such file"))
 

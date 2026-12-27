@@ -4,25 +4,32 @@ Selection, hiding and the row numbers are Qt-free and live in ``view``; this
 file keeps the widget state, turns mouse and key input into ``view.click``
 calls, and paints each row (eye, badge, partial bar) from the palette.
 """
+
 from __future__ import annotations
 
 from PyQt6.QtCore import QModelIndex, QRect, QRectF, QSignalBlocker, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QFontMetrics, QPainter, QStandardItem, QStandardItemModel
-from PyQt6.QtWidgets import (QAbstractItemView, QListWidget, QListWidgetItem, QStyle,
-                             QStyledItemDelegate, QTreeView)
+from PyQt6.QtWidgets import (
+    QAbstractItemView,
+    QListWidget,
+    QListWidgetItem,
+    QStyle,
+    QStyledItemDelegate,
+    QTreeView,
+)
 
 from .. import view
 from . import theme
 from .paint import paint_icon
 
-ROW_ROLE = Qt.ItemDataRole.UserRole + 1     # the view.TreeRow behind every item
+ROW_ROLE = Qt.ItemDataRole.UserRole + 1  # the view.TreeRow behind every item
 
 ROW_H = 28
 ICON = 16
 BAR_W = 3
 HIDDEN_OPACITY = 0.45
 PARTIAL_BAR_ALPHA = 110
-TEXT_X = theme.SP_XS + ICON + theme.SP_XS      # label start; chevron sits left of it
+TEXT_X = theme.SP_XS + ICON + theme.SP_XS  # label start; chevron sits left of it
 MOD_INDENT = theme.SP_M
 BADGE_H = 18
 
@@ -76,25 +83,34 @@ class SidebarDelegate(QStyledItemDelegate):
             icon = "chevron_down" if sb.isExpanded(index) else "chevron_right"
             if index.model().rowCount(index):
                 paint_icon(p, QRectF(chevron_rect(rect)), icon, theme.color("mute"))
-            paint_icon(p, QRectF(eye_rect(rect)), "eye_off" if row.hidden else "eye",
-                       theme.color("mute" if row.hidden else "dim"))
+            paint_icon(
+                p,
+                QRectF(eye_rect(rect)),
+                "eye_off" if row.hidden else "eye",
+                theme.color("mute" if row.hidden else "dim"),
+            )
 
         small = theme.font(theme.BODY, theme.FS_XS)
         if not row.hidden:
             right = self._paint_counts(p, rect, right, row, state, small)
 
-        font = theme.font(theme.BODY, theme.FS_SM,
-                          QFont.Weight.DemiBold if is_context else QFont.Weight.Normal)
+        font = theme.font(
+            theme.BODY, theme.FS_SM, QFont.Weight.DemiBold if is_context else QFont.Weight.Normal
+        )
         font.setStrikeOut(row.hidden)
         x = rect.left() + TEXT_X + (MOD_INDENT if row.kind == "mod" else 0)
         label = "All" if row.kind == "all" else (row.mod if row.kind == "mod" else row.context)
         shade = "bone" if state == "whole" else ("soft" if row.kind != "mod" else "dim")
         p.setFont(font)
         p.setPen(theme.color(shade))
-        text = QFontMetrics(font).elidedText(label, Qt.TextElideMode.ElideRight,
-                                             max(right - theme.SP_S - x, 0))
-        p.drawText(QRect(x, rect.top(), max(right - x, 0), rect.height()),
-                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
+        text = QFontMetrics(font).elidedText(
+            label, Qt.TextElideMode.ElideRight, max(right - theme.SP_S - x, 0)
+        )
+        p.drawText(
+            QRect(x, rect.top(), max(right - x, 0), rect.height()),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            text,
+        )
 
         if sb.hasFocus() and index == sb.currentIndex():
             p.setOpacity(1.0)
@@ -103,8 +119,7 @@ class SidebarDelegate(QStyledItemDelegate):
             p.drawRect(rect.adjusted(1, 1, -1, -1))
         p.restore()
 
-    def _paint_counts(self, p, rect: QRect, right: int, row: view.TreeRow, state: str,
-                      font) -> int:
+    def _paint_counts(self, p, rect: QRect, right: int, row: view.TreeRow, state: str, font) -> int:
         """Badge (or plain count) and the partial "n/m" from ``right`` leftwards; the new edge."""
         fm = QFontMetrics(font)
         p.setFont(font)
@@ -114,20 +129,24 @@ class SidebarDelegate(QStyledItemDelegate):
         if row.conflicts:
             p.setPen(theme.color("ember_border"))
             p.setBrush(theme.color("ember_bg"))
-            p.drawRoundedRect(QRectF(box).adjusted(0.5, 0.5, -0.5, -0.5), theme.RADIUS, theme.RADIUS)
+            p.drawRoundedRect(
+                QRectF(box).adjusted(0.5, 0.5, -0.5, -0.5), theme.RADIUS, theme.RADIUS
+            )
             p.setPen(theme.color("ember_text"))
         else:
             p.setPen(theme.color("dim"))
         p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
         right = box.left() - theme.SP_XS
         if state == "partial" and row.kind == "context":
-            picked, total = view.partial_count(self.sidebar.selection, self.sidebar.rows,
-                                               row.context)
+            picked, total = view.partial_count(
+                self.sidebar.selection, self.sidebar.rows, row.context
+            )
             note = f"{picked}/{total}"
             nw = fm.horizontalAdvance(note)
             p.setPen(theme.color("gold_hi"))
-            p.drawText(QRect(right - nw, rect.top(), nw, rect.height()),
-                       Qt.AlignmentFlag.AlignCenter, note)
+            p.drawText(
+                QRect(right - nw, rect.top(), nw, rect.height()), Qt.AlignmentFlag.AlignCenter, note
+            )
             right -= nw + theme.SP_XS
         return right
 
@@ -150,8 +169,9 @@ class ModList(QListWidget):
             self.clear()
             for name in sorted(names, key=str.casefold):
                 item = QListWidgetItem(name)
-                item.setCheckState(Qt.CheckState.Unchecked if name in hidden
-                                   else Qt.CheckState.Checked)
+                item.setCheckState(
+                    Qt.CheckState.Unchecked if name in hidden else Qt.CheckState.Checked
+                )
                 item.setToolTip(f"{name}\nShow or hide across all contexts (Space or X)")
                 self.addItem(item)
                 if name == current:
@@ -170,7 +190,7 @@ class ContextSidebar(QTreeView):
     """All, Global, then each context with its mods; owns the selection."""
 
     selection_changed = pyqtSignal()
-    hide_requested = pyqtSignal(str)     # a context whose eye was toggled
+    hide_requested = pyqtSignal(str)  # a context whose eye was toggled
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -188,7 +208,7 @@ class ContextSidebar(QTreeView):
         self.rows: list[view.TreeRow] = []
         self.selection = view.EMPTY_SELECTION
         self.anchor: view.Key | None = None
-        self.folded: set[str] = set()            # contexts the user collapsed
+        self.folded: set[str] = set()  # contexts the user collapsed
         self.expanded.connect(lambda i: self.folded.discard(i.data(ROW_ROLE).context))
         self.collapsed.connect(lambda i: self.folded.add(i.data(ROW_ROLE).context))
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
@@ -209,7 +229,7 @@ class ContextSidebar(QTreeView):
     # ---- state ---------------------------------------------------------------
 
     def state_of(self, row: view.TreeRow) -> str:
-        """"whole", "partial" or "none" for painting a row."""
+        """ "whole", "partial" or "none" for painting a row."""
         s = self.selection
         if row.kind == "all":
             return "whole" if not (s.wholes or s.mods) else "none"
@@ -231,15 +251,17 @@ class ContextSidebar(QTreeView):
         self.rows = rows
         model: QStandardItemModel = self.model()
         model.clear()
-        parent = model.invisibleRootItem()
         for r in rows:
             item = QStandardItem()
             item.setData(r, ROW_ROLE)
-            item.setText(r.mod if r.kind == "mod" else r.context)   # accessible name; the delegate paints its own
+            item.setText(
+                r.mod if r.kind == "mod" else r.context
+            )  # accessible name; the delegate paints its own
             item.setFlags(Qt.ItemFlag.ItemIsEnabled)
             if r.kind == "context":
-                item.setToolTip(f"{r.context}: click the eye to "
-                                f"{'show' if r.hidden else 'hide'} (H)")
+                item.setToolTip(
+                    f"{r.context}: click the eye to {'show' if r.hidden else 'hide'} (H)"
+                )
                 top = item
                 model.appendRow(item)
             elif r.kind == "mod":
@@ -280,8 +302,15 @@ class ContextSidebar(QTreeView):
 
     def select(self, key: view.Key, *, ctrl: bool = False, shift: bool = False) -> None:
         """Click a row by key, as the mouse does: plain, ctrl or shift."""
-        sel, anchor = view.click(self.selection, self.anchor, key, self.rows, ctrl=ctrl,
-                                 shift=shift, collapsed=self.folded)
+        sel, anchor = view.click(
+            self.selection,
+            self.anchor,
+            key,
+            self.rows,
+            ctrl=ctrl,
+            shift=shift,
+            collapsed=self.folded,
+        )
         changed = sel != self.selection
         self.selection, self.anchor = sel, anchor
         self.viewport().update()
@@ -302,22 +331,27 @@ class ContextSidebar(QTreeView):
             self.setExpanded(index, not self.isExpanded(index))
         else:
             mods = e.modifiers()
-            self.select(row.key, ctrl=bool(mods & Qt.KeyboardModifier.ControlModifier),
-                        shift=bool(mods & Qt.KeyboardModifier.ShiftModifier))
+            self.select(
+                row.key,
+                ctrl=bool(mods & Qt.KeyboardModifier.ControlModifier),
+                shift=bool(mods & Qt.KeyboardModifier.ShiftModifier),
+            )
 
     def mouseDoubleClickEvent(self, e) -> None:
-        self.mousePressEvent(e)           # a fast second click on the eye must still count
+        self.mousePressEvent(e)  # a fast second click on the eye must still count
 
     def keyPressEvent(self, e) -> None:
         """H toggles the context. Enter and Space change the selection."""
         row = self.currentIndex().data(ROW_ROLE) if self.currentIndex().isValid() else None
         if row is not None and e.key() == Qt.Key.Key_H and row.kind != "all":
             self.hide_requested.emit(row.context)
-        elif row is not None and e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter,
-                                             Qt.Key.Key_Space):
+        elif row is not None and e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
             mods = e.modifiers()
-            space = e.key() == Qt.Key.Key_Space      # Space toggles, Enter replaces
-            self.select(row.key, ctrl=space or bool(mods & Qt.KeyboardModifier.ControlModifier),
-                        shift=bool(mods & Qt.KeyboardModifier.ShiftModifier))
+            space = e.key() == Qt.Key.Key_Space  # Space toggles, Enter replaces
+            self.select(
+                row.key,
+                ctrl=space or bool(mods & Qt.KeyboardModifier.ControlModifier),
+                shift=bool(mods & Qt.KeyboardModifier.ShiftModifier),
+            )
         else:
             super().keyPressEvent(e)

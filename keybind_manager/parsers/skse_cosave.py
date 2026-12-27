@@ -1,4 +1,5 @@
 """Bounded SKSE co-save container reader."""
+
 import struct
 from collections.abc import Iterator
 from pathlib import Path
@@ -6,8 +7,9 @@ from pathlib import Path
 from .ess import LIMIT, Reader
 
 
-def iter_records(path: Path, uid: bytes, *, count: int,
-                 label: str) -> Iterator[tuple[bytes, int, memoryview]]:
+def iter_records(
+    path: Path, uid: bytes, *, count: int, label: str
+) -> Iterator[tuple[bytes, int, memoryview]]:
     """Yield (tag, version, payload) for one plugin, using on-disk FourCC bytes.
 
     The caller specifies the expected record count and a diagnostic label.

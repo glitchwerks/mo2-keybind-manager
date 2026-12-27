@@ -1,4 +1,5 @@
 """Read the plugin list, form table and Papyrus block of a Skyrim SE save."""
+
 from __future__ import annotations
 
 import struct
@@ -22,7 +23,7 @@ class Reader:
         end = self.pos + size
         if size < 0 or end > len(self.data):
             raise ValueError("truncated save data")
-        piece = self.data[self.pos:end]
+        piece = self.data[self.pos : end]
         self.pos = end
         return piece
 
@@ -35,13 +36,13 @@ class Reader:
 
     def uint(self) -> int:
         """Consume a 32-bit unsigned integer."""
-        value, = struct.unpack_from("<I", self.data, self.pos)
+        (value,) = struct.unpack_from("<I", self.data, self.pos)
         self.pos += 4
         return value
 
     def short(self) -> int:
         """Consume a 16-bit unsigned integer."""
-        value, = struct.unpack_from("<H", self.data, self.pos)
+        (value,) = struct.unpack_from("<H", self.data, self.pos)
         self.pos += 2
         return value
 
@@ -78,11 +79,11 @@ def _lz4(data: memoryview, size: int) -> bytearray:
             raise ValueError("invalid LZ4 match")
         start = len(out) - offset
         if count <= offset:
-            out.extend(out[start:start + count])
+            out.extend(out[start : start + count])
         else:
             repeats, tail = divmod(count, offset)
             out.extend(out[start:] * repeats)
-            out.extend(out[start:start + tail])
+            out.extend(out[start : start + tail])
     if len(out) != size:
         raise ValueError("wrong LZ4 output size")
     return out
@@ -91,7 +92,7 @@ def _lz4(data: memoryview, size: int) -> bytearray:
 def _body(src: Reader, codec: int) -> Reader:
     """Decode only the body. File table offsets exclude compression fields."""
     if codec == 0:
-        return Reader(src.data[src.pos:])
+        return Reader(src.data[src.pos :])
     size, packed = src.uint(), src.uint()
     if size > LIMIT or packed != len(src.data) - src.pos:
         raise ValueError("invalid compressed size or over 128 MiB")

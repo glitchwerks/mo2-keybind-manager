@@ -14,6 +14,7 @@ Grammar, loosest to tightest binding::
 Operators are capitals only, so lowercase ``or`` stays a plain search word.
 Values with spaces are double-quoted: ``action:"open map"``.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -43,7 +44,7 @@ class ParseError:
 
 
 def modifier_name(label: str) -> str:
-    """"LShift" and "RShift" are both "shift"; anything else is its casefolded label."""
+    """ "LShift" and "RShift" are both "shift"; anything else is its casefolded label."""
     name = label.casefold()
     return name[1:] if name[1:] in MODIFIER_NAMES else name
 
@@ -59,7 +60,7 @@ Predicate = Callable[[Fields], bool]
 @dataclass(frozen=True)
 class Query:
     error: ParseError | None = None
-    predicate: Predicate | None = None      # None: nothing to test
+    predicate: Predicate | None = None  # None: nothing to test
 
     @property
     def active(self) -> bool:
@@ -78,9 +79,9 @@ class _Error(Exception):
 
 @dataclass(frozen=True)
 class _Token:
-    kind: str           # "(", ")", "NOT", "AND", "OR", "term"
+    kind: str  # "(", ")", "NOT", "AND", "OR", "term"
     pos: int
-    field: str = ""     # "" for a plain word
+    field: str = ""  # "" for a plain word
     value: str = ""
 
 
@@ -99,14 +100,14 @@ def _tokenize(text: str) -> list[_Token]:
             i += 1
         else:
             start = i
-            parts: list[str] = []       # the word with quotes removed
-            colon = -1                  # index in the unquoted word of the first ":"
+            parts: list[str] = []  # the word with quotes removed
+            colon = -1  # index in the unquoted word of the first ":"
             while i < n and not text[i].isspace() and text[i] not in "()":
                 if text[i] == '"':
                     end = text.find('"', i + 1)
                     if end < 0:
                         raise _Error("Missing closing quote", i)
-                    parts.append(text[i + 1:end])
+                    parts.append(text[i + 1 : end])
                     i = end + 1
                     continue
                 if text[i] == ":" and colon < 0 and "".join(parts):
@@ -117,7 +118,7 @@ def _tokenize(text: str) -> list[_Token]:
             if text[start:i] in _OPERATORS:
                 tokens.append(_Token(text[start:i], start))
             elif colon >= 0:
-                tokens.append(_Token("term", start, word[:colon].casefold(), word[colon + 1:]))
+                tokens.append(_Token("term", start, word[:colon].casefold(), word[colon + 1 :]))
             else:
                 tokens.append(_Token("term", start, "", word))
     return tokens
@@ -160,7 +161,7 @@ class _Parser:
     def parse(self) -> Predicate:
         pred = self.or_()
         tok = self.peek()
-        if tok is not None:                 # only a stray ")" can stop or_()
+        if tok is not None:  # only a stray ")" can stop or_()
             raise _Error("Unmatched ')'", tok.pos)
         return pred
 

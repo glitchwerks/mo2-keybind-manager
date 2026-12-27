@@ -2,8 +2,15 @@ import os
 import unittest
 
 from keybind_manager.model import SetIn
-from keybind_manager.vfs import (GAME, GAME_ROOT, OVERWRITE, DirVfs, OrganizerVfs, resolve,
-                                 set_in_for)
+from keybind_manager.vfs import (
+    GAME,
+    GAME_ROOT,
+    OVERWRITE,
+    DirVfs,
+    OrganizerVfs,
+    resolve,
+    set_in_for,
+)
 
 from .helpers import TempTree
 
@@ -19,10 +26,10 @@ class TestDirVfs(unittest.TestCase):
 
     def test_priority_order_winner_first(self):
         with TempTree(self.FILES) as root:
-            vfs = DirVfs(root, priority=["B", "A"])     # A wins
+            vfs = DirVfs(root, priority=["B", "A"])  # A wins
             copies = vfs.origins("MCM/Config/ModA/config.json")
             self.assertEqual([c.origin for c in copies], ["A", "B"])
-            vfs = DirVfs(root, priority=["A", "B"])     # B wins
+            vfs = DirVfs(root, priority=["A", "B"])  # B wins
             self.assertEqual(vfs.origins("mcm/CONFIG/moda/config.JSON")[0].origin, "B")
 
     def test_list_and_find_case_insensitive(self):
@@ -46,14 +53,19 @@ class TestDirVfs(unittest.TestCase):
             ow = resolve(vfs, "MCM/Settings/ModA.ini")
             self.assertEqual(set_in_for(vfs, "MCM/Settings/ModA.ini", ow), SetIn.OVERWRITE)
             cfg = resolve(vfs, "MCM/Config/ModB/settings.ini")
-            self.assertEqual(set_in_for(vfs, "MCM/Config/ModB/settings.ini", cfg), SetIn.MOD_DEFAULT)
+            self.assertEqual(
+                set_in_for(vfs, "MCM/Config/ModB/settings.ini", cfg), SetIn.MOD_DEFAULT
+            )
             real = os.path.join(root, "mods", "A", "x.txt")
             self.assertEqual(set_in_for(vfs, "x.txt", real), SetIn.MOD_FILE)
 
-
     def test_root_files_priority(self):
-        files = {"gameroot/enblocal.ini": "", "mods/Low/Root/ENBLOCAL.ini": "",
-                 "mods/High/Root/enblocal.ini": "", "overwrite/Root/enblocal.ini": ""}
+        files = {
+            "gameroot/enblocal.ini": "",
+            "mods/Low/Root/ENBLOCAL.ini": "",
+            "mods/High/Root/enblocal.ini": "",
+            "overwrite/Root/enblocal.ini": "",
+        }
         with TempTree(files) as root:
             copies = DirVfs(root, ["Low", "High"]).root_files("enblocal.ini")
         self.assertEqual([c.origin for c in copies], [OVERWRITE, "High", "Low", GAME_ROOT])
@@ -88,7 +100,7 @@ class _Mod:
 
 class _ModList:
     def __init__(self, root, mods):
-        self.root, self.mods = root, mods   # name -> active, lowest priority first
+        self.root, self.mods = root, mods  # name -> active, lowest priority first
 
     def allModsByProfilePriority(self):
         return list(self.mods)
@@ -124,8 +136,10 @@ class TestOrganizerVfsOutsideData(unittest.TestCase):
     def test_only_active_profile_or_shared_saves_are_listed(self):
         from keybind_manager.vfs import profile_saves
 
-        with TempTree({"profile/saves/A.ess": "", "profile/saves/A.skse": "",
-                       "shared/B.ESS": ""}) as root:
+        with TempTree(
+            {"profile/saves/A.ess": "", "profile/saves/A.skse": "", "shared/B.ESS": ""}
+        ) as root:
+
             class Organizer:
                 local = True
 
@@ -148,11 +162,11 @@ class TestOrganizerVfsOutsideData(unittest.TestCase):
                     return _Dir(os.path.join(root, "shared"))
 
             org = Organizer()
-            self.assertEqual(profile_saves(org, "NAC"),
-                             [os.path.join(root, "profile", "saves", "A.ess")])
+            self.assertEqual(
+                profile_saves(org, "NAC"), [os.path.join(root, "profile", "saves", "A.ess")]
+            )
             org.local = False
-            self.assertEqual(profile_saves(org, "NAC"),
-                             [os.path.join(root, "shared", "B.ESS")])
+            self.assertEqual(profile_saves(org, "NAC"), [os.path.join(root, "shared", "B.ESS")])
             with self.assertRaises(ValueError):
                 profile_saves(org, "Another")
 
@@ -160,13 +174,20 @@ class TestOrganizerVfsOutsideData(unittest.TestCase):
         files = {"game/ControlMap_Custom.txt": "", "docs/ControlMap_Custom.txt": ""}
         with TempTree(files) as root:
             vfs = OrganizerVfs(_Organizer(root, {}))
-            self.assertEqual(vfs.custom_controlmap(), os.path.join(root, "docs", "ControlMap_Custom.txt"))
+            self.assertEqual(
+                vfs.custom_controlmap(), os.path.join(root, "docs", "ControlMap_Custom.txt")
+            )
             os.remove(os.path.join(root, "docs", "ControlMap_Custom.txt"))
-            self.assertEqual(vfs.custom_controlmap(), os.path.join(root, "game", "ControlMap_Custom.txt"))
+            self.assertEqual(
+                vfs.custom_controlmap(), os.path.join(root, "game", "ControlMap_Custom.txt")
+            )
 
     def test_root_files_active_mods_only(self):
-        files = {"game/ReShade.ini": "", "mods/Off/Root/ReShade.ini": "",
-                 "mods/On/Root/reshade.ini": ""}
+        files = {
+            "game/ReShade.ini": "",
+            "mods/Off/Root/ReShade.ini": "",
+            "mods/On/Root/reshade.ini": "",
+        }
         with TempTree(files) as root:
             vfs = OrganizerVfs(_Organizer(root, {"On": True, "Off": False}))
             self.assertEqual([c.origin for c in vfs.root_files("ReShade.ini")], ["On", GAME_ROOT])

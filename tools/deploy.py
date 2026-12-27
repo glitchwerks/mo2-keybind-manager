@@ -6,6 +6,7 @@ a fresh copy of keybind_manager/ plus the repo LICENSE, skipping caches.
 Nothing outside those folders is touched. Every target is validated before
 any is changed. Use --dry-run to preview.
 """
+
 import argparse
 import os
 import shutil
@@ -37,10 +38,15 @@ def get_build_id(repo_root):
 
     Returns None on any failure (no git, not a repo, ...); never raises.
     """
+
     def git(*args):
         return subprocess.run(
-            ["git", "-C", repo_root, *args], check=True,
-            capture_output=True, text=True, encoding="utf-8").stdout.strip()
+            ["git", "-C", repo_root, *args],
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        ).stdout.strip()
 
     try:
         sha = git("rev-parse", "--short", "HEAD")
@@ -59,10 +65,10 @@ def load_env(path):
             lines = f.read().splitlines()
     except FileNotFoundError:
         raise DeployError(
-            f"No .env file at {path}; copy .env.example to .env and set "
-            "MO2_DIR.") from None
+            f"No .env file at {path}; copy .env.example to .env and set MO2_DIR."
+        ) from None
     except OSError as exc:
-        raise DeployError(f"Cannot read {path}: {exc.strerror or exc}")             from exc
+        raise DeployError(f"Cannot read {path}: {exc.strerror or exc}") from exc
     env = {}
     for line in lines:
         line = line.strip()
@@ -81,8 +87,7 @@ def _mo2_dir_problem(mo2_dir):
     if not os.path.isdir(mo2_dir):
         return f"MO2_DIR is not an existing directory: {mo2_dir}"
     if not os.path.isdir(os.path.join(mo2_dir, "plugins")):
-        return (f"MO2_DIR has no plugins folder: {mo2_dir}; point it at the "
-                "MO2 install folder.")
+        return f"MO2_DIR has no plugins folder: {mo2_dir}; point it at the MO2 install folder."
     return None
 
 
@@ -104,8 +109,7 @@ def get_mo2_dirs(env_path=DEFAULT_ENV_PATH):
     for entry in raw.split(";"):
         entry = entry.strip()
         if entry:
-            targets.setdefault(
-                os.path.normcase(os.path.realpath(entry)), entry)
+            targets.setdefault(os.path.normcase(os.path.realpath(entry)), entry)
     if not targets:
         raise DeployError(f"MO2_DIR is missing or empty in {env_path}")
     dirs = list(targets.values())
@@ -122,17 +126,18 @@ def get_mo2_dir(env_path=DEFAULT_ENV_PATH):
 
 def _plugin_files(plugin_dir):
     """Relative paths of the files to deploy, caches excluded."""
+
     def fail(exc):
-        raise DeployError(f"Cannot read source folder {exc.filename}: "
-                          f"{exc.strerror or exc}") from exc
+        raise DeployError(
+            f"Cannot read source folder {exc.filename}: {exc.strerror or exc}"
+        ) from exc
 
     found = []
     for root, dirs, files in os.walk(plugin_dir, onerror=fail):
         dirs[:] = [d for d in dirs if d != "__pycache__"]
         for fn in files:
             if not fn.endswith((".pyc", ".pyo")):
-                found.append(os.path.relpath(os.path.join(root, fn),
-                                             plugin_dir))
+                found.append(os.path.relpath(os.path.join(root, fn), plugin_dir))
     return found
 
 
@@ -146,8 +151,13 @@ def _is_inside(path, folder):
         return False
 
 
-def deploy(mo2_dir, plugin_dir=PLUGIN_DIR, dry_run=False,
-           license_path=os.path.join(REPO_ROOT, "LICENSE"), build_id=None):
+def deploy(
+    mo2_dir,
+    plugin_dir=PLUGIN_DIR,
+    dry_run=False,
+    license_path=os.path.join(REPO_ROOT, "LICENSE"),
+    build_id=None,
+):
     """Replace <mo2_dir>/plugins/keybind_manager with a copy of the plugin.
 
     A truthy build_id is written to a BUILD file in the destination (not
@@ -167,10 +177,14 @@ def deploy(mo2_dir, plugin_dir=PLUGIN_DIR, dry_run=False,
         if _is_inside(src, destination):
             raise DeployError(
                 f"Refusing to deploy: {src} is inside the destination "
-                f"{destination}, which would be deleted first.")
+                f"{destination}, which would be deleted first."
+            )
     files = _plugin_files(plugin_dir)
-    result = DeployResult(destination, len(files) + 1,  # +1 for LICENSE
-                          build_id or None)
+    result = DeployResult(
+        destination,
+        len(files) + 1,  # +1 for LICENSE
+        build_id or None,
+    )
     if dry_run:
         return result
     try:
@@ -182,22 +196,23 @@ def deploy(mo2_dir, plugin_dir=PLUGIN_DIR, dry_run=False,
             shutil.copyfile(os.path.join(plugin_dir, rel), target)
         shutil.copyfile(license_path, os.path.join(destination, "LICENSE"))
         if build_id:
-            with open(os.path.join(destination, "BUILD"), "w",
-                      encoding="utf-8", newline="\n") as f:
+            with open(os.path.join(destination, "BUILD"), "w", encoding="utf-8", newline="\n") as f:
                 f.write(build_id + "\n")
     except OSError as exc:
         raise DeployError(
             f"Deploy to {destination} failed: {exc.strerror or exc}. "
             "The installed copy may be missing or partial; fix the "
-            "problem and re-run.") from exc
+            "problem and re-run."
+        ) from exc
     return result
 
 
 def main(argv=None, env_path=DEFAULT_ENV_PATH):
     """CLI entry point; returns the process exit code."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--dry-run", action="store_true",
-                        help="show what would be deployed; change nothing")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="show what would be deployed; change nothing"
+    )
     args = parser.parse_args(argv)
     try:
         targets = get_mo2_dirs(env_path)
@@ -214,8 +229,10 @@ def main(argv=None, env_path=DEFAULT_ENV_PATH):
             print(f"error: {exc}", file=sys.stderr)
             failed = True
             continue
-        print(f"{verb} {result.file_count} files to {result.destination}"
-              + (f" (build {result.build})" if result.build else ""))
+        print(
+            f"{verb} {result.file_count} files to {result.destination}"
+            + (f" (build {result.build})" if result.build else "")
+        )
     if failed:
         return 1
     if not args.dry_run:

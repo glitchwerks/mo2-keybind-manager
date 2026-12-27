@@ -1,4 +1,5 @@
 """End-to-end scan of the synthetic modlist in tests/fixtures/modlist."""
+
 import copy
 import dataclasses
 import json
@@ -7,15 +8,28 @@ import unittest
 from keybind_manager import conflicts, scanner, view
 from keybind_manager.keycodes import chord_label
 from keybind_manager.model import BindStatus, ScanResult, Severity
-from keybind_manager.scanner import (apply_contexts, framework_of, load_contexts,
-                                     load_frameworks, scan)
+from keybind_manager.scanner import (
+    apply_contexts,
+    framework_of,
+    load_contexts,
+    load_frameworks,
+    scan,
+)
 from keybind_manager.vfs import DirVfs
 
 from .helpers import MODLIST, bind
 
-PRIORITY = ["Better Control Map", "Control Map Patch", "Dylbills Papyrus Functions",
-            "Hotkey Mod", "One Click Power Attack", "Plain MCM Mod", "Save Global Mod",
-            "True Directional Movement", "Wheeler"]
+PRIORITY = [
+    "Better Control Map",
+    "Control Map Patch",
+    "Dylbills Papyrus Functions",
+    "Hotkey Mod",
+    "One Click Power Attack",
+    "Plain MCM Mod",
+    "Save Global Mod",
+    "True Directional Movement",
+    "Wheeler",
+]
 
 
 class TestScan(unittest.TestCase):
@@ -32,25 +46,38 @@ class TestScan(unittest.TestCase):
 
     def test_findings(self):
         got = {(f.severity, tuple(self.describe(f))) for f in self.result.findings}
-        self.assertEqual(got, {
-            (Severity.CONFLICT, ("Control Map Patch: Journal", "Hotkey Mod: Open menu")),
-            (Severity.OVERLAP, ("Hotkey Mod: Toggle HUD", "One Click Power Attack: Power attack key")),
-            (Severity.MODIFIER_WARNING, ("Control Map Patch: Sprint", "Wheeler: Open wheel")),
-            (Severity.UNPAIRED, ("Wheeler: Dodge modifier",)),
-            (Severity.SAME_MOD, ("Hotkey Mod: Cycle A", "Hotkey Mod: Cycle B")),
-        })
+        self.assertEqual(
+            got,
+            {
+                (Severity.CONFLICT, ("Control Map Patch: Journal", "Hotkey Mod: Open menu")),
+                (
+                    Severity.OVERLAP,
+                    ("Hotkey Mod: Toggle HUD", "One Click Power Attack: Power attack key"),
+                ),
+                (Severity.MODIFIER_WARNING, ("Control Map Patch: Sprint", "Wheeler: Open wheel")),
+                (Severity.UNPAIRED, ("Wheeler: Dodge modifier",)),
+                (Severity.SAME_MOD, ("Hotkey Mod: Cycle A", "Hotkey Mod: Cycle B")),
+            },
+        )
 
     def test_statuses(self):
         status = {(b.mod, b.action): b.status for b in self.result.binds}
-        self.assertEqual(status[("One Click Power Attack", "Power attack key")], BindStatus.SET_IN_GAME)
+        self.assertEqual(
+            status[("One Click Power Attack", "Power attack key")], BindStatus.SET_IN_GAME
+        )
         self.assertEqual(status[("True Directional Movement", "Target lock")], BindStatus.DEFAULT)
-        self.assertEqual(status[("True Directional Movement", "Switch target left")], BindStatus.UNBOUND)
+        self.assertEqual(
+            status[("True Directional Movement", "Switch target left")], BindStatus.UNBOUND
+        )
         self.assertEqual(status[("Hotkey Mod", "Never set")], BindStatus.NO_KEY)
         self.assertEqual(status[("Hotkey Mod", "Cleared key")], BindStatus.UNBOUND)
 
     def test_chords(self):
-        chords = {(b.mod, b.action): chord_label(b.chord.code, b.chord.modifiers)
-                  for b in self.result.binds if b.chord}
+        chords = {
+            (b.mod, b.action): chord_label(b.chord.code, b.chord.modifiers)
+            for b in self.result.binds
+            if b.chord
+        }
         self.assertEqual(chords[("One Click Power Attack", "Power attack key")], "LShift + G")
         self.assertEqual(chords[("Wheeler", "Open wheel")], "LAlt + M")
         self.assertEqual(chords[("Control Map Patch", "Quicksave")], "F6")
@@ -72,16 +99,19 @@ class TestScan(unittest.TestCase):
                     self.assertEqual(view.detail(b, result).mod, winner)
                 # A second mod using 1 conflicts only when the keyboard bind wins.
                 other = bind(10_000, code=0x02, mod="Other Mod")
-                self.assertEqual([f.severity for f in conflicts.find(hotkeys + [other])],
-                                 [Severity.CONFLICT] if 0x02 in codes else [])
+                self.assertEqual(
+                    [f.severity for f in conflicts.find(hotkeys + [other])],
+                    [Severity.CONFLICT] if 0x02 in codes else [],
+                )
 
     def test_library_mod_skipped_and_counted(self):
         self.assertNotIn("Dylbills Papyrus Functions", {b.mod for b in self.result.binds})
         self.assertEqual(self.result.skipped, {"Dylbills Papyrus Functions": 1})
 
     def test_cant_read(self):
-        self.assertEqual(sorted(c.mod for c in self.result.cant_read),
-                         ["Plain MCM Mod", "Save Global Mod"])
+        self.assertEqual(
+            sorted(c.mod for c in self.result.cant_read), ["Plain MCM Mod", "Save Global Mod"]
+        )
 
     def test_orphan_user_entry_warns(self):
         self.assertEqual(len(self.result.warnings), 1)
@@ -102,7 +132,9 @@ class TestScan(unittest.TestCase):
 class TestFrameworks(unittest.TestCase):
     def test_matching_is_prefix_and_punctuation_blind(self):
         fw = load_frameworks()
-        self.assertEqual(framework_of("Dylbill's Papyrus Functions 7.3", fw), "Dylbills Papyrus Functions")
+        self.assertEqual(
+            framework_of("Dylbill's Papyrus Functions 7.3", fw), "Dylbills Papyrus Functions"
+        )
         self.assertEqual(framework_of("MCM Helper SE", fw), "MCM Helper")
         self.assertIsNone(framework_of("Hotkey Mod", fw))
         self.assertIsNone(framework_of("Patch for MCM Helper", fw))
@@ -162,7 +194,9 @@ class TestOverrides(unittest.TestCase):
         self.assertIs(b.context_known, True)
         self.assertEqual(b.detected_context, "Gameplay")
         self.assertIs(b.detected_known, False)
-        r = scanner.apply_overrides(self.rule, self.per_bind | {"binds": {self.rule.stable_key: "Global"}})
+        r = scanner.apply_overrides(
+            self.rule, self.per_bind | {"binds": {self.rule.stable_key: "Global"}}
+        )
         self.assertEqual(r.detected_context, "Photo Mode")
         self.assertIs(r.detected_known, True)
 
@@ -171,8 +205,9 @@ class TestOverrides(unittest.TestCase):
         for start in (self.b, self.rule):
             applied = scanner.apply_overrides(start, self.per_bind)
             self.assertEqual(scanner.apply_overrides(applied, self.EMPTY), start)
-            self.assertEqual(scanner.apply_overrides(applied, o2),
-                             scanner.apply_overrides(start, o2))
+            self.assertEqual(
+                scanner.apply_overrides(applied, o2), scanner.apply_overrides(start, o2)
+            )
 
     def test_stale_entries_are_ignored(self):
         o = {"binds": {"Gone|x": "Global"}, "mods": {"Gone": "Global"}}
@@ -181,15 +216,17 @@ class TestOverrides(unittest.TestCase):
         self.assertEqual(o, before)
 
     def test_reapply_uses_the_overridden_context(self):
-        other = dataclasses.replace(bind(2, 34, mod="Other", context="Menu Mode"),
-                                    context_known=True)
+        other = dataclasses.replace(
+            bind(2, 34, mod="Other", context="Menu Mode"), context_known=True
+        )
         r = ScanResult([bind(1, 34, mod="Up"), other], [], {})
         self.assertEqual(scanner.reapply(r, self.EMPTY).findings, [])
         for ctx in ("Global", "Menu Mode"):
             o = {"binds": {}, "mods": {"Up": ctx}}
             out = scanner.reapply(r, o)
-            self.assertEqual([(f.severity, f.bind_ids) for f in out.findings],
-                             [(Severity.CONFLICT, (1, 2))], ctx)
+            self.assertEqual(
+                [(f.severity, f.bind_ids) for f in out.findings], [(Severity.CONFLICT, (1, 2))], ctx
+            )
             self.assertEqual(out.by_bind[1], out.findings, ctx)
             self.assertEqual(scanner.reapply(out, self.EMPTY).findings, [], ctx)
 
@@ -213,10 +250,10 @@ class TestOverrides(unittest.TestCase):
         o = {"binds": {}, "mods": {"Up": "Global"}}
         first = scanner.reapply(ScanResult([bind(1, mod="Up")], [], {}), o)
         later = scanner.reapply(
-            ScanResult([bind(1, mod="Up"), bind(2, 40, mod="Up", action="Added")], [], {}), o)
+            ScanResult([bind(1, mod="Up"), bind(2, 40, mod="Up", action="Added")], [], {}), o
+        )
         self.assertEqual([b.context for b in first.binds], ["Global"])
         self.assertEqual([b.context for b in later.binds], ["Global", "Global"])
-
 
 
 class TestOverrideStorage(unittest.TestCase):
@@ -226,8 +263,9 @@ class TestOverrideStorage(unittest.TestCase):
 
     def test_load_valid(self):
         raw = '{"binds": {"A|x": "Global"}, "mods": {"A": "Menu Mode"}}'
-        self.assertEqual(scanner.load_overrides(raw),
-                         {"binds": {"A|x": "Global"}, "mods": {"A": "Menu Mode"}})
+        self.assertEqual(
+            scanner.load_overrides(raw), {"binds": {"A|x": "Global"}, "mods": {"A": "Menu Mode"}}
+        )
 
     def test_load_bad_input_is_no_overrides(self):
         for raw in (None, "", "not json", "[1]", "3", '{"binds": 3}', '{"mods": ["a"]}', 7):
@@ -236,8 +274,7 @@ class TestOverrideStorage(unittest.TestCase):
 
     def test_load_drops_bad_entries(self):
         raw = '{"binds": {"a": 1, "b": "Global", "c": ""}, "mods": {"m": null}}'
-        self.assertEqual(scanner.load_overrides(raw),
-                         {"binds": {"b": "Global"}, "mods": {}})
+        self.assertEqual(scanner.load_overrides(raw), {"binds": {"b": "Global"}, "mods": {}})
 
     def test_dump_round_trip(self):
         o = {"binds": {"A|x": "Global"}, "mods": {"B": "Menu Mode"}}

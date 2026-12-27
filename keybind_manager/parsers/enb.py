@@ -7,6 +7,7 @@ ENB), KeyFPSLimit, KeyBruteForce and KeyEditor (Shift + Enter). The others
 A value of 0 means no key; ``KeyCombination=0`` means no modifier. Every other ``Key*`` setting is read as a single
 key, so keys added by newer ENB versions still show up.
 """
+
 from __future__ import annotations
 
 from ..keycodes import parse_int, vk_to_dik
@@ -17,7 +18,7 @@ from .game_root import action_name, add_bind, read_section
 KIND = "ENB"
 FILE = "enblocal.ini"
 COMBINATION = "keycombination"
-SHIFT = 42                  # KeyCombination's default (VK 16) when the setting is absent
+SHIFT = 42  # KeyCombination's default (VK 16) when the setting is absent
 WITH_COMBINATION = frozenset({"keyuseeffect", "keyfpslimit", "keybruteforce", "keyeditor"})
 
 
@@ -36,7 +37,8 @@ class EnbParser:
             if not combo_ok:
                 result.warnings.append(
                     f"ENB: {FILE} line {entry.line}: KeyCombination value {entry.value!r} "
-                    "is not a known key; skipping the keys held with it")
+                    "is not a known key; skipping the keys held with it"
+                )
             combo = vk_to_dik(vk) if combo_ok and vk else None
         for entry, ref, layers in entries:
             key = entry.key.casefold()
@@ -48,11 +50,13 @@ class EnbParser:
             if vk is None or (vk and vk_to_dik(vk) is None):
                 result.warnings.append(
                     f"ENB: {FILE} line {entry.line}: {entry.key} value {entry.value!r} "
-                    "is not a known key")
+                    "is not a known key"
+                )
                 continue
             mods = {combo} if combo and key in WITH_COMBINATION else set()
-            add_bind(result, action_name(entry.key), ref, layers,
-                     vk_to_dik(vk) if vk else None, mods)
+            add_bind(
+                result, action_name(entry.key), ref, layers, vk_to_dik(vk) if vk else None, mods
+            )
         return result
 
 

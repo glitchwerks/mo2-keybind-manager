@@ -1,6 +1,7 @@
 """Extended Hotkey System 1.1.0, serialization v2 (Vermunds/ExtendedHotkeySystem-SE
 at 9bb41a9, src/Serialization.cpp and src/Hooks_FavoritesHandler.cpp).
 """
+
 from __future__ import annotations
 
 import struct
@@ -8,8 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from ..keycodes import controlmap_to_code
-from ..model import (GAMEPLAY, BindStatus, CantRead, KeyChord, Keybind, ParseResult,
-                     SetIn, SourceRef)
+from ..model import GAMEPLAY, BindStatus, CantRead, Keybind, KeyChord, ParseResult, SetIn, SourceRef
 from ..parsers import controlmap
 from ..parsers.skse_cosave import iter_records
 from ..vfs import read_error
@@ -39,7 +39,7 @@ def _assignments(path: Path, owner: str, profile: str) -> list[Keybind]:
     binds = []
     for tag, form in ((b"KHBK", "Normal"), (b"PMAV", "Vampire")):
         data = records[tag]
-        count, = struct.unpack_from("<I", data)
+        (count,) = struct.unpack_from("<I", data)
         # At most one assignment per keyboard or mouse button in each form.
         if count > 247 or len(data) != 4 + count * 16:
             raise ValueError("invalid EHS assignment count")
@@ -60,17 +60,40 @@ def _assignments(path: Path, owner: str, profile: str) -> list[Keybind]:
             if code is None or code in seen:
                 raise ValueError("invalid or duplicate EHS key")
             seen.add(code)
-            ref = SourceRef("SKSE co-save", path.name, str(path), profile, SetIn.SAVE,
-                            None, None, str(mask), f"EHS/{form}/{item}")
-            binds.append(Keybind(0, owner, f"{form} favorite · {item}", GAMEPLAY, True,
-                                 KeyChord(code), BindStatus.SET_IN_GAME, ref))
+            ref = SourceRef(
+                "SKSE co-save",
+                path.name,
+                str(path),
+                profile,
+                SetIn.SAVE,
+                None,
+                None,
+                str(mask),
+                f"EHS/{form}/{item}",
+            )
+            binds.append(
+                Keybind(
+                    0,
+                    owner,
+                    f"{form} favorite · {item}",
+                    GAMEPLAY,
+                    True,
+                    KeyChord(code),
+                    BindStatus.SET_IN_GAME,
+                    ref,
+                )
+            )
     return binds
 
 
 def _favorites_slot(b: Keybind) -> bool:
-    return (b.source.kind == controlmap.KIND and b.context == GAMEPLAY
-            and b.action.casefold() in SLOTS and b.chord is not None
-            and b.chord.device in ("Keyboard", "Mouse"))
+    return (
+        b.source.kind == controlmap.KIND
+        and b.context == GAMEPLAY
+        and b.action.casefold() in SLOTS
+        and b.chord is not None
+        and b.chord.device in ("Keyboard", "Mouse")
+    )
 
 
 def apply(binds: tuple[Keybind, ...], owner: str, save_path: str, profile: str) -> ParseResult:
@@ -96,8 +119,7 @@ def apply(binds: tuple[Keybind, ...], owner: str, save_path: str, profile: str) 
         result.cant_read.append(CantRead(owner, reason, "Favorites hotkeys are unconfirmed."))
     note = f"{NAME} replaces this Favorites slot. {reason}."
     result.binds = [
-        replace(b, status=status, behavior_note=note) if _favorites_slot(b) else b
-        for b in binds
+        replace(b, status=status, behavior_note=note) if _favorites_slot(b) else b for b in binds
     ]
     result.binds.extend(assignments)
     return result

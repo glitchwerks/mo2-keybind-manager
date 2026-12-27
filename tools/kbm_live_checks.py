@@ -1,14 +1,15 @@
 """Opt-in MO2 developer tool. Copy only this file beside keybind_manager."""
+
+import hashlib
+import json
+import os
+import re
+import time
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import asdict
 from datetime import datetime, timezone
-import hashlib
-import json
-import os
 from pathlib import Path
-import re
-import time
 from typing import NamedTuple
 
 
@@ -79,25 +80,45 @@ def _opened(make, settings, guard):
 def _choices(d):
     """Compare actual controls on reopen, including transient defaults."""
     return (
-        d.device.value(), d.grouping.value(), d.filter_box.text(),
-        d.key_filter, d.key_groups, d.modifiers, d.conflicts_only.isChecked(),
-        d.assume_defaults.isChecked(), d.save_box.currentData(),
-        frozenset(d._hidden), d.selection_text.toolTip(), d.sidebar.selection,
+        d.device.value(),
+        d.grouping.value(),
+        d.filter_box.text(),
+        d.key_filter,
+        d.key_groups,
+        d.modifiers,
+        d.conflicts_only.isChecked(),
+        d.assume_defaults.isChecked(),
+        d.save_box.currentData(),
+        frozenset(d._hidden),
+        d.selection_text.toolTip(),
+        d.sidebar.selection,
         d._category,
     )
 
 
 def _choice_changes(before, after):
     """Describe differing persisted or transient controls without values."""
-    names = ("device", "grouping", "search", "keys", "key groups",
-             "modifiers", "conflicts only", "assumed defaults", "save",
-             "hidden contexts", "mod choices", "sidebar", "category")
-    return ", ".join(name for name, old, new in zip(names, before, after)
-                     if old != new)
+    names = (
+        "device",
+        "grouping",
+        "search",
+        "keys",
+        "key groups",
+        "modifiers",
+        "conflicts only",
+        "assumed defaults",
+        "save",
+        "hidden contexts",
+        "mod choices",
+        "sidebar",
+        "category",
+    )
+    return ", ".join(name for name, old, new in zip(names, before, after) if old != new)
 
 
 def _totals(d):
     from keybind_manager.scanner import summary
+
     return asdict(summary(d.result))
 
 
@@ -125,16 +146,20 @@ def _categories(d, report):
         expected = int(re.findall(r"\d+", labels[name])[-1])
         shown = len(d.model.rows)
         require(shown == expected, f"{name} expected {expected}, got {shown}")
-        require(d.selection_text.text().startswith(f"Showing {shown} bind"),
-                f"{name} footer disagrees")
+        require(
+            d.selection_text.text().startswith(f"Showing {shown} bind"), f"{name} footer disagrees"
+        )
         if not shown:
             require(d.message.isVisible(), f"{name} missing empty state")
-        require(labels == {k: p.text() for k, p in d.pills.items()},
-                f"{name} changed summary totals")
+        require(
+            labels == {k: p.text() for k, p in d.pills.items()}, f"{name} changed summary totals"
+        )
         report["categories"][name] = shown
     _press(d.pills["unpaired"], Qt.Key.Key_Space)
-    require(not d._category and len(d.model.rows) == report["baseline"]["binds"],
-            "Space did not restore the baseline")
+    require(
+        not d._category and len(d.model.rows) == report["baseline"]["binds"],
+        "Space did not restore the baseline",
+    )
 
 
 def _owner(d, binding):
@@ -143,7 +168,7 @@ def _owner(d, binding):
 
     if hasattr(d, "sidebar_tabs"):
         d.sidebar_tabs.setCurrentIndex(1)
-        item, = d.mods.findItems(binding.mod, Qt.MatchFlag.MatchExactly)
+        (item,) = d.mods.findItems(binding.mod, Qt.MatchFlag.MatchExactly)
         d.mods.setCurrentItem(item)
         _press(d.mods, Qt.Key.Key_Space)
         d.sidebar_tabs.setCurrentIndex(0)
@@ -166,9 +191,11 @@ def _rescan(d, report, guard):
         if first.mod == other.mod or first.chord.modifiers:
             continue
         _owner(d, first)
-        require(first.mod in d.selection_text.toolTip().splitlines()
-                and _totals(d)["conflicts"] < report["baseline"]["conflicts"],
-                "Owner did not clear conflict")
+        require(
+            first.mod in d.selection_text.toolTip().splitlines()
+            and _totals(d)["conflicts"] < report["baseline"]["conflicts"],
+            "Owner did not clear conflict",
+        )
         retained = any(b.mod == first.mod for b in d.result.binds)
         require(retained != hasattr(d, "sidebar_tabs"), "Unexpected owner visibility")
         _owner(d, first)
@@ -187,15 +214,18 @@ def _rescan(d, report, guard):
     d.rescan_btn.click()
     _wait(d, before)
     guard()
-    require(_choices(d) == filters and len(d.model.rows) == shown
-            and _totals(d) == report["baseline"], "Filtered rescan changed results")
+    require(
+        _choices(d) == filters and len(d.model.rows) == shown and _totals(d) == report["baseline"],
+        "Filtered rescan changed results",
+    )
     d.pills["conflicts"].click()
-    require(not d._category and _choices(d)[:-1] == filters[:-1],
-            "Clearing category changed other filters")
+    require(
+        not d._category and _choices(d)[:-1] == filters[:-1],
+        "Clearing category changed other filters",
+    )
     d.set_key_filter([])
     d.device.buttons["All"].click()
-    require(len(d.model.rows) == report["baseline"]["binds"],
-            "Could not clear combined filters")
+    require(len(d.model.rows) == report["baseline"]["binds"], "Could not clear combined filters")
     report["filtered_rescan"] = "pass"
 
 
@@ -209,10 +239,15 @@ def _assumed(d, report):
     require(d.assume_defaults.isChecked(), "Assumed checks not enabled")
     require(_totals(d) == report["baseline"], "Assumptions changed totals")
     report["assumed"] = count()
-    default = next((b for b in d.result.binds
-                    if b.status is BindStatus.PLUGIN_DEFAULT
-                    and any(f.severity is Severity.ASSUMED
-                            for f in d.result.by_bind.get(b.id, []))), None)
+    default = next(
+        (
+            b
+            for b in d.result.binds
+            if b.status is BindStatus.PLUGIN_DEFAULT
+            and any(f.severity is Severity.ASSUMED for f in d.result.by_bind.get(b.id, []))
+        ),
+        None,
+    )
     if not default:
         report["owner"] = "skip — no assumed default on this profile"
         return
@@ -233,8 +268,7 @@ def _assumed(d, report):
 def _saved(d, path, report, guard):
     from keybind_manager.model import BindStatus, SetIn, Severity
 
-    defaults = {b.stable_key for b in d.result.binds
-                if b.status is BindStatus.PLUGIN_DEFAULT}
+    defaults = {b.stable_key for b in d.result.binds if b.status is BindStatus.PLUGIN_DEFAULT}
     guard()
     index = d.save_box.findData(path)
     require(index > 0, "Selected save no longer available")
@@ -247,26 +281,35 @@ def _saved(d, path, report, guard):
     require(saved, "No supported saved bindings found")
     replaced = [b for b in saved if b.stable_key in defaults]
     for binding in replaced:
-        require(any(layer.set_in is SetIn.PLUGIN_DEFAULT for layer in binding.layers)
-                and sum(b.stable_key == binding.stable_key for b in d.result.binds) == 1,
-                "Missing or duplicate default after loading save")
+        require(
+            any(layer.set_in is SetIn.PLUGIN_DEFAULT for layer in binding.layers)
+            and sum(b.stable_key == binding.stable_key for b in d.result.binds) == 1,
+            "Missing or duplicate default after loading save",
+        )
     report["replaced_defaults"] = len(replaced)
     remaining = {b.id for b in d.result.binds if b.status is BindStatus.PLUGIN_DEFAULT}
-    require(all(remaining.intersection(f.bind_ids) for b in saved
-                for f in d.result.by_bind.get(b.id, []) if f.severity is Severity.ASSUMED),
-            "Saved binding still has an assumed finding without a default")
+    require(
+        all(
+            remaining.intersection(f.bind_ids)
+            for b in saved
+            for f in d.result.by_bind.get(b.id, [])
+            if f.severity is Severity.ASSUMED
+        ),
+        "Saved binding still has an assumed finding without a default",
+    )
     report["saved_bindings"] = len(saved)
     report["save_warnings"] = len(d.result.warnings)
     report["saved_overlaps"] = sum(
-        any(f.severity is Severity.OVERLAP
-            for f in d.result.by_bind.get(b.id, [])) for b in saved
+        any(f.severity is Severity.OVERLAP for f in d.result.by_bind.get(b.id, [])) for b in saved
     )
     before = d.result
     d.save_box.setCurrentIndex(0)
     _wait(d, before)
     guard()
-    require(not d.save_box.currentData() and _totals(d) == report["baseline"],
-            "Clearing the save did not restore baseline")
+    require(
+        not d.save_box.currentData() and _totals(d) == report["baseline"],
+        "Clearing the save did not restore baseline",
+    )
     report["save"] = "pass" if replaced else "skip — no matching plugin default"
     report["overlap"] = "pass" if report["saved_overlaps"] else "skip — no saved overlap"
 
@@ -290,10 +333,15 @@ def run(target: Target, identify, read, make, save=None) -> dict:
     """
     from keybind_manager.build_info import window_title
 
-    report = {"profile": target.profile, "version": target.version,
-              "build": target.build or "unstamped", "categories": {},
-              "save": "not run" if save else "skip — no save selected",
-              "restored": False, "blockers": []}
+    report = {
+        "profile": target.profile,
+        "version": target.version,
+        "build": target.build or "unstamped",
+        "categories": {},
+        "save": "not run" if save else "skip — no save selected",
+        "restored": False,
+        "blockers": [],
+    }
     original = start = None
 
     def guard():
@@ -304,20 +352,32 @@ def run(target: Target, identify, read, make, save=None) -> dict:
         guard()
         original = deepcopy(read())
         with _opened(make, original, guard) as d:
-            require(d.windowTitle() == window_title(target.version, target.build),
-                    "Unexpected dialog build")
+            require(
+                d.windowTitle() == window_title(target.version, target.build),
+                "Unexpected dialog build",
+            )
             start = _choices(d)
             report["starting"] = _totals(d)
             report["warnings"] = len(d.result.warnings)
         step = "Baseline"
-        clean = {**original, "device": "All", "key_filter": [],
-                 "key_groups": [], "modifiers": "", "assume_defaults": "",
-                 "hidden_contexts": "", "excluded_mods": ""}
+        clean = {
+            **original,
+            "device": "All",
+            "key_filter": [],
+            "key_groups": [],
+            "modifiers": "",
+            "assume_defaults": "",
+            "hidden_contexts": "",
+            "excluded_mods": "",
+        }
         with _opened(make, clean, guard) as d:
             baseline = report["baseline"] = _totals(d)
-            require(not d.save_box.currentData() and baseline["binds"] > 0
-                    and len(d.model.rows) == baseline["binds"],
-                    "Expected an unfiltered no-save baseline")
+            require(
+                not d.save_box.currentData()
+                and baseline["binds"] > 0
+                and len(d.model.rows) == baseline["binds"],
+                "Expected an unfiltered no-save baseline",
+            )
             step = "Categories"
             _categories(d, report)
             step = "Conflict and rescan"
@@ -339,8 +399,7 @@ def run(target: Target, identify, read, make, save=None) -> dict:
                     require(start is not None, "Reopened choices lack a baseline")
                     changes = _choice_changes(start, _choices(d))
                     require(not changes, "Reopened choices differ: " + changes)
-                    require(_totals(d) == report["starting"],
-                            "Reopened totals differ")
+                    require(_totals(d) == report["starting"], "Reopened totals differ")
                 guard()
                 require(read() == original, "Settings changed after reopen")
                 report["restored"] = True
@@ -352,28 +411,41 @@ def run(target: Target, identify, read, make, save=None) -> dict:
 TITLE = "Keybind Manager live checks"
 REQUEST_ENV = "KBM_LIVE_REQUEST"
 SETTINGS = (
-    "geometry", "group_by", "device", "key_filter", "key_groups",
-    "modifiers", "hidden_contexts", "excluded_mods", "assume_defaults",
-    "context_overrides", "contexts_group", "contexts_overridden_only",
+    "geometry",
+    "group_by",
+    "device",
+    "key_filter",
+    "key_groups",
+    "modifiers",
+    "hidden_contexts",
+    "excluded_mods",
+    "assume_defaults",
+    "context_overrides",
+    "contexts_group",
+    "contexts_overridden_only",
 )
 
 
 def _target(org):
     """Bind the confirmation to the running MO2 and installed plugin."""
     from PyQt6.QtCore import QCoreApplication
+
     from keybind_manager import plugin_tools
     from keybind_manager.build_info import read_build
 
     root = Path(QCoreApplication.applicationFilePath()).resolve().parent
     package = root / "plugins" / "keybind_manager"
-    require(Path(plugin_tools.__file__).resolve().parent == package.resolve(),
-            "Keybind Manager is not from this MO2 installation")
+    require(
+        Path(plugin_tools.__file__).resolve().parent == package.resolve(),
+        "Keybind Manager is not from this MO2 installation",
+    )
     instance = Path(org.basePath())
     require(instance.is_absolute() and instance.is_dir(), "Invalid MO2 instance base directory")
     profile = org.profileName()
     require(profile and profile == org.profile().name(), "No stable profile")
-    return Target(str(instance.resolve()), profile, plugin_tools.VERSION.canonicalString(),
-                  read_build() or "")
+    return Target(
+        str(instance.resolve()), profile, plugin_tools.VERSION.canonicalString(), read_build() or ""
+    )
 
 
 def _read_settings(org):
@@ -391,15 +463,25 @@ def _make_dialog(org, parent, target, store):
     from keybind_manager.ui.dialog import KeybindDialog
     from keybind_manager.vfs import OrganizerVfs, profile_saves
 
-    return KeybindDialog(lambda: OrganizerVfs(org), target.profile, store,
-                         parent, version=target.version,
-                         saves=lambda: profile_saves(org, target.profile))
+    return KeybindDialog(
+        lambda: OrganizerVfs(org),
+        target.profile,
+        store,
+        parent,
+        version=target.version,
+        saves=lambda: profile_saves(org, target.profile),
+    )
 
 
 def _run_host(org, parent, target, save):
     """Run the same live scenarios for interactive and unattended requests."""
-    return run(target, lambda: _target(org), lambda: _read_settings(org),
-               lambda store: _make_dialog(org, parent, target, store), save)
+    return run(
+        target,
+        lambda: _target(org),
+        lambda: _read_settings(org),
+        lambda store: _make_dialog(org, parent, target, store),
+        save,
+    )
 
 
 def _select_save(paths: list[str], selection: str | None) -> str | None:
@@ -411,11 +493,9 @@ def _select_save(paths: list[str], selection: str | None) -> str | None:
         return None
     requested = Path(selection)
     if requested.is_absolute():
-        matches = [p for p in paths
-                   if Path(p).resolve() == requested.resolve()]
+        matches = [p for p in paths if Path(p).resolve() == requested.resolve()]
     else:
-        matches = [p for p in paths
-                   if Path(p).name.casefold() == selection.casefold()]
+        matches = [p for p in paths if Path(p).name.casefold() == selection.casefold()]
     require(len(matches) == 1, "Configured save missing or ambiguous")
     try:
         with Path(matches[0]).open("rb") as source:
@@ -429,16 +509,17 @@ def _fingerprint(org) -> dict:
     """Hash persisted choices and viewer settings without exposing values."""
     from keybind_manager.plugin_tools import settings_paths
 
-    settings = json.dumps(_read_settings(org), sort_keys=True,
-                          ensure_ascii=False).encode("utf-8")
+    settings = json.dumps(_read_settings(org), sort_keys=True, ensure_ascii=False).encode("utf-8")
     paths = settings_paths(org)
     viewer = None
     if paths is not None:
-        viewer = [hashlib.sha256(path.read_bytes()).hexdigest()
-                  if path is not None and path.exists() else None
-                  for path in paths]
-    return {"settings": hashlib.sha256(settings).hexdigest(),
-            "viewer": viewer}
+        viewer = [
+            hashlib.sha256(path.read_bytes()).hexdigest()
+            if path is not None and path.exists()
+            else None
+            for path in paths
+        ]
+    return {"settings": hashlib.sha256(settings).hexdigest(), "viewer": viewer}
 
 
 def _automated(org, parent, request: dict) -> dict:
@@ -450,13 +531,14 @@ def _automated(org, parent, request: dict) -> dict:
     require(target == expected, "Unexpected instance, profile or build")
     initial = _fingerprint(org)
     if request["phase"] == "verify":
-        require(initial == request["initial"],
-                "Persistent choices or viewer settings changed after restart")
+        require(
+            initial == request["initial"],
+            "Persistent choices or viewer settings changed after restart",
+        )
         return {"restored_after_restart": True, "blockers": []}
     require(request["phase"] == "run", "Unknown live-check phase")
     try:
-        save = _select_save(profile_saves(org, target.profile),
-                            request["save"])
+        save = _select_save(profile_saves(org, target.profile), request["save"])
         report = _run_host(org, parent, target, save)
     except Exception as exc:
         report = {"blockers": [_reason(exc)], "restored": False}
@@ -472,6 +554,7 @@ def _automated(org, parent, request: dict) -> dict:
 def _startup(org, parent, request_path: str) -> None:
     """Dispatch one explicit startup request, write evidence and close MO2."""
     import logging
+
     from PyQt6.QtCore import QTimer
 
     try:
@@ -484,8 +567,7 @@ def _startup(org, parent, request_path: str) -> None:
             report = {"blockers": [_reason(exc)]}
         report.update(run_id=request["run_id"], phase=request["phase"])
         temporary = path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(report, indent=2, ensure_ascii=False),
-                             encoding="utf-8")
+        temporary.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
         temporary.replace(path)
     finally:
         QTimer.singleShot(0, parent.close)
@@ -507,13 +589,17 @@ def _queue_startup(org, parent, request_path: str) -> None:
 def display(org, parent) -> None:
     """Confirm the host and optional save, then record local JSON evidence."""
     from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox
+
     from keybind_manager.ui.dialog import KeybindDialog
     from keybind_manager.vfs import profile_saves
     from keybind_manager.view import save_caption
 
-    require(not any(isinstance(w, KeybindDialog) and w.isVisible()
-                    for w in QApplication.topLevelWidgets()),
-            "Close Keybind Manager before running checks")
+    require(
+        not any(
+            isinstance(w, KeybindDialog) and w.isVisible() for w in QApplication.topLevelWidgets()
+        ),
+        "Close Keybind Manager before running checks",
+    )
     target = _target(org)
     question = (
         f"Instance — {target.instance}\nProfile — {target.profile}\n"
@@ -522,19 +608,18 @@ def display(org, parent) -> None:
         "the dialog and write a report in the instance’s logs folder."
     )
     buttons = QMessageBox.StandardButton
-    if QMessageBox.question(parent, TITLE, question, buttons.Yes | buttons.No,
-                            buttons.No) != buttons.Yes:
+    if (
+        QMessageBox.question(parent, TITLE, question, buttons.Yes | buttons.No, buttons.No)
+        != buttons.Yes
+    ):
         return
     paths = profile_saves(org, target.profile)
     save = None
     if paths:
         names = ["Skip saved-key check"] + [
-            f"{i} · {save_caption(Path(path).name)}"
-            for i, path in enumerate(paths, 1)
+            f"{i} · {save_caption(Path(path).name)}" for i, path in enumerate(paths, 1)
         ]
-        choice, ok = QInputDialog.getItem(
-            parent, TITLE, "Optional save to read", names, 0, False
-        )
+        choice, ok = QInputDialog.getItem(parent, TITLE, "Optional save to read", names, 0, False)
         if not ok:
             return
         index = names.index(choice)
@@ -552,13 +637,14 @@ def display(org, parent) -> None:
         QMessageBox.warning(parent, TITLE, f"{message}\n\n{path}")
     else:
         QMessageBox.information(
-            parent, TITLE,
+            parent,
+            TITLE,
             "Settings and counts verified on reopen.\n"
             f"Scan warnings — {report['warnings']}\n"
             f"Conflict owner — {report['conflict_owner']}\n"
             f"Saved bindings — {report['save']}\n"
             f"Saved overlap — {report.get('overlap', 'not run')}\n"
-            f"Assumed owner — {report['owner']}\n\n{path}"
+            f"Assumed owner — {report['owner']}\n\n{path}",
         )
 
 
@@ -576,6 +662,7 @@ def createPlugin():
             self.parent_widget = None
             request = os.environ.get(REQUEST_ENV)
             if request:
+
                 def ready(parent):
                     _queue_startup(organizer, parent, request)
 
@@ -614,7 +701,8 @@ def createPlugin():
                 display(self.org, self.parent_widget)
             except Exception as exc:
                 logging.exception("Live checks could not finish")
-                QMessageBox.warning(self.parent_widget, TITLE,
-                                    f"{_reason(exc)}. Check the MO2 log.")
+                QMessageBox.warning(
+                    self.parent_widget, TITLE, f"{_reason(exc)}. Check the MO2 log."
+                )
 
     return LiveChecks()

@@ -1,17 +1,18 @@
 """Run the installed MO2 checks end to end from a local Windows command."""
+
 import argparse
-from contextlib import contextmanager
 import csv
 import json
 import math
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import uuid
+from contextlib import contextmanager
+from pathlib import Path
 
 from tools import deploy
 from tools.kbm_live_checks import REQUEST_ENV
@@ -70,8 +71,10 @@ def _session_lock():
 def _idle() -> None:
     """Reject existing MO2 sessions, including ones using another instance."""
     result = subprocess.run(
-        ["tasklist.exe", "/FI", "IMAGENAME eq ModOrganizer.exe",
-         "/FO", "CSV", "/NH"], capture_output=True, text=True, check=True
+        ["tasklist.exe", "/FI", "IMAGENAME eq ModOrganizer.exe", "/FO", "CSV", "/NH"],
+        capture_output=True,
+        text=True,
+        check=True,
     )
     for row in csv.reader(result.stdout.splitlines()):
         if row and row[0].casefold() == "modorganizer.exe":
@@ -84,8 +87,7 @@ def _ini_path(install: Path, instance: str) -> Path:
         return install / "ModOrganizer.ini"
     if Path(instance).name != instance or instance in (".", ".."):
         raise WorkflowError("Expected a named MO2 instance")
-    return (Path(os.environ["LOCALAPPDATA"]) / "ModOrganizer" / instance
-            / "ModOrganizer.ini")
+    return Path(os.environ["LOCALAPPDATA"]) / "ModOrganizer" / instance / "ModOrganizer.ini"
 
 
 PROFILE_LINE = re.compile(rb"(?m)^selected_profile=[^\r\n]*")
@@ -172,8 +174,9 @@ def _temporary_install(install: Path, build: str, report: dict):
             )
 
 
-def _launch(exe: Path, instance: str, profile: str, request: dict,
-            folder: Path, timeout: float) -> dict:
+def _launch(
+    exe: Path, instance: str, profile: str, request: dict, folder: Path, timeout: float
+) -> dict:
     """Start one owned MO2 process and read its fresh phase report."""
     _idle()
     request_path = folder / (request["phase"] + "-request.json")
@@ -185,29 +188,31 @@ def _launch(exe: Path, instance: str, profile: str, request: dict,
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env[REQUEST_ENV] = str(request_path)
     process = subprocess.Popen(
-        [str(exe), "--instance", instance, "--profile", profile],
-        cwd=exe.parent, env=env
+        [str(exe), "--instance", instance, "--profile", profile], cwd=exe.parent, env=env
     )
     try:
         code = process.wait(timeout=timeout)
     except (subprocess.TimeoutExpired, KeyboardInterrupt) as exc:
-        error = (LaunchTimeout if isinstance(exc, subprocess.TimeoutExpired)
-                 else WorkflowError)
-        message = (f"MO2 did not exit in the {request['phase']} phase"
-                   if error is LaunchTimeout
-                   else f"MO2 launch interrupted in {request['phase']}")
+        error = LaunchTimeout if isinstance(exc, subprocess.TimeoutExpired) else WorkflowError
+        message = (
+            f"MO2 did not exit in the {request['phase']} phase"
+            if error is LaunchTimeout
+            else f"MO2 launch interrupted in {request['phase']}"
+        )
         # Ask the owned process to close before resorting to termination.
         try:
             try:
-                subprocess.run(["taskkill.exe", "/PID", str(process.pid)],
-                               capture_output=True, timeout=15)
+                subprocess.run(
+                    ["taskkill.exe", "/PID", str(process.pid)], capture_output=True, timeout=15
+                )
                 process.wait(timeout=20)
             except (OSError, subprocess.TimeoutExpired):
                 process.terminate()
                 process.wait(timeout=30)
         except (OSError, subprocess.SubprocessError, KeyboardInterrupt) as cleanup_exc:
-            message += (f". Could not close owned MO2: "
-                        f"{str(cleanup_exc) or type(cleanup_exc).__name__}")
+            message += (
+                f". Could not close owned MO2: {str(cleanup_exc) or type(cleanup_exc).__name__}"
+            )
         raise error(message) from exc
     if code:
         raise WorkflowError(f"MO2 exited with code {code} in {request['phase']}")
@@ -217,8 +222,11 @@ def _launch(exe: Path, instance: str, profile: str, request: dict,
         result = json.loads(result_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise EvidenceError(f"Cannot read phase report for {request['phase']}: {exc}") from exc
-    if (not isinstance(result, dict) or result.get("run_id") != request["run_id"]
-            or result.get("phase") != request["phase"]):
+    if (
+        not isinstance(result, dict)
+        or result.get("run_id") != request["run_id"]
+        or result.get("phase") != request["phase"]
+    ):
         raise EvidenceError("Unexpected live-check report identity")
     if not isinstance(result.get("blockers"), list):
         raise EvidenceError(f"Missing blocker evidence for {request['phase']}")
@@ -237,8 +245,7 @@ def execute(args: argparse.Namespace, report: dict) -> None:
         raise ConfigurationError("Expected a valid MO2 installation")
     if not base.is_dir():
         raise ConfigurationError("Expected an existing MO2 instance base directory")
-    if (not args.profile or args.profile in (".", "..")
-            or Path(args.profile).name != args.profile):
+    if not args.profile or args.profile in (".", "..") or Path(args.profile).name != args.profile:
         raise ConfigurationError("Expected an existing profile name")
     profiles = args.profiles_dir or base / "profiles"
     if not (profiles / args.profile).is_dir():
@@ -256,28 +263,36 @@ def execute(args: argparse.Namespace, report: dict) -> None:
     build = deploy.get_build_id(deploy.REPO_ROOT)
     if not build:
         raise ConfigurationError("Cannot identify the candidate git build")
-    target = {"instance": str(base), "profile": args.profile,
-              "version": plugin_version() + ".0", "build": build}
-    report.update(target_version=target["version"], target_build=build,
-                  profile=args.profile)
+    target = {
+        "instance": str(base),
+        "profile": args.profile,
+        "version": plugin_version() + ".0",
+        "build": build,
+    }
+    report.update(target_version=target["version"], target_build=build, profile=args.profile)
     common = {"run_id": report["run_id"], "target": target}
     with tempfile.TemporaryDirectory(prefix="kbm-live-") as directory:
         folder = Path(directory)
         try:
             with _temporary_install(install, build, report):
                 report["run"] = _launch(
-                    exe, args.instance, args.profile,
+                    exe,
+                    args.instance,
+                    args.profile,
                     {**common, "phase": "run", "save": args.save},
-                    folder, args.timeout
+                    folder,
+                    args.timeout,
                 )
                 initial = report["run"].get("initial")
-                if (not isinstance(initial, dict)
-                        or not {"settings", "viewer"} <= initial.keys()):
+                if not isinstance(initial, dict) or not {"settings", "viewer"} <= initial.keys():
                     raise EvidenceError("Initial settings evidence missing")
                 report["verify"] = _launch(
-                    exe, args.instance, args.profile,
+                    exe,
+                    args.instance,
+                    args.profile,
                     {**common, "phase": "verify", "initial": initial},
-                    folder, args.timeout
+                    folder,
+                    args.timeout,
                 )
                 run = report["run"]
                 verify = report["verify"]
@@ -308,7 +323,8 @@ def _successful(report: dict, save_required: bool) -> bool:
     run = report.get("run", {})
     verify = report.get("verify", {})
     return (
-        not report["blockers"] and report["cleanup"]
+        not report["blockers"]
+        and report["cleanup"]
         and not run.get("blockers", ["missing"])
         and run.get("restored") is True
         and set(run.get("categories", {})) == REQUIRED_CATEGORIES
@@ -323,25 +339,29 @@ def main(argv: list[str] | None = None) -> int:
     """Parse local test parameters and retain a report for every outcome."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mo2-dir", type=Path, required=True)
-    parser.add_argument("--instance-dir", type=Path, required=True,
-                        help="MO2 instance base directory")
-    parser.add_argument("--instance", default="",
-                        help="Named MO2 instance, omit for portable")
+    parser.add_argument(
+        "--instance-dir", type=Path, required=True, help="MO2 instance base directory"
+    )
+    parser.add_argument("--instance", default="", help="Named MO2 instance, omit for portable")
     parser.add_argument("--profile", required=True)
-    parser.add_argument("--profiles-dir", type=Path,
-                        help="Override instance base/profiles if customized")
+    parser.add_argument(
+        "--profiles-dir", type=Path, help="Override instance base/profiles if customized"
+    )
     save = parser.add_mutually_exclusive_group(required=True)
     save.add_argument("--save", help="Exact ESS filename or absolute path")
     save.add_argument("--no-save", action="store_true")
-    parser.add_argument("--timeout", type=float, default=600,
-                        help="Maximum seconds per MO2 launch")
-    parser.add_argument("--report", type=Path,
-                        help="New local JSON report path (default: dist)")
+    parser.add_argument("--timeout", type=float, default=600, help="Maximum seconds per MO2 launch")
+    parser.add_argument("--report", type=Path, help="New local JSON report path (default: dist)")
     args = parser.parse_args(argv)
     run_id = uuid.uuid4().hex
     path = args.report or Path("dist") / f"kbm-live-{run_id}.json"
-    report = {"run_id": run_id, "blockers": [], "cleanup": False,
-              "installation_restored": False, "profile_restored": False}
+    report = {
+        "run_id": run_id,
+        "blockers": [],
+        "cleanup": False,
+        "installation_restored": False,
+        "profile_restored": False,
+    }
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         output = path.open("x", encoding="utf-8")
@@ -361,8 +381,7 @@ def main(argv: list[str] | None = None) -> int:
                 exit_code = exc.exit_code
             except (Exception, KeyboardInterrupt) as exc:
                 report["blockers"].append(str(exc) or type(exc).__name__)
-            report["cleanup"] = (report["installation_restored"]
-                                 and report["profile_restored"])
+            report["cleanup"] = report["installation_restored"] and report["profile_restored"]
             report["passed"] = _successful(report, args.save is not None)
             if report["passed"]:
                 exit_code = 0

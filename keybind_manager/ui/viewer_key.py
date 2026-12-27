@@ -1,10 +1,21 @@
 """Viewer shortcut picker. The selected key is written only on Save."""
+
 import sys
 
 from PyQt6.QtCore import QEvent, Qt
 from PyQt6.QtGui import QKeySequence
-from PyQt6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel,
-                             QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout)
+from PyQt6.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QVBoxLayout,
+)
 
 from .. import viewer_key
 from ..keycodes import DIK_NAMES, label, name_to_code
@@ -53,7 +64,9 @@ class ViewerKeyDialog(QDialog):
         self.combo = QComboBox()
         self.combo.setAccessibleName("Viewer shortcut")
         self.choices = {0: "Launcher only"}
-        for code in sorted(set(DIK_NAMES) | {settings.key}, key=lambda c: (c != viewer_key.DEFAULT, c)):
+        for code in sorted(
+            set(DIK_NAMES) | {settings.key}, key=lambda c: (c != viewer_key.DEFAULT, c)
+        ):
             if code > 1:
                 self.choices[code] = label(code)
         used = {key for b in binds if b.counts for key in (b.chord.code, *b.chord.modifiers)}
@@ -72,8 +85,9 @@ class ViewerKeyDialog(QDialog):
         note.setTextFormat(Qt.TextFormat.PlainText)
         note.setWordWrap(True)
         layout.addWidget(note)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save |
-                                   QDialogButtonBox.StandardButton.Cancel)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
+        )
         self.save_button = buttons.button(QDialogButtonBox.StandardButton.Save)
         self.save_button.setObjectName("primary")
         buttons.accepted.connect(self.save)
@@ -97,8 +111,11 @@ class ViewerKeyDialog(QDialog):
             normalized = name.casefold().replace(" ", "")
             if query not in normalized:
                 continue
-            suffix = "  ·  Reserved" if self.blocked[code] else (
-                f"  ·  In use ({len(self.uses[code])})" if code in self.uses else "")
+            suffix = (
+                "  ·  Reserved"
+                if self.blocked[code]
+                else (f"  ·  In use ({len(self.uses[code])})" if code in self.uses else "")
+            )
             if query == normalized or (not query and code == previous):
                 selected = self.combo.count()
             self.combo.addItem(name + suffix, code)
@@ -117,8 +134,11 @@ class ViewerKeyDialog(QDialog):
             self.update_conflicts()
 
     def eventFilter(self, obj, event):
-        if (obj is self.search and event.type() == QEvent.Type.KeyPress
-                and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)):
+        if (
+            obj is self.search
+            and event.type() == QEvent.Type.KeyPress
+            and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        ):
             self.combo.showPopup()
             return True  # Keep the key from activating the dialog's default Save button.
         if obj is self.capture and self.capture.isChecked():
@@ -138,13 +158,20 @@ class ViewerKeyDialog(QDialog):
         if event.key() == Qt.Key.Key_Escape:
             self.capture.setChecked(False)
             return
-        if event.key() in (Qt.Key.Key_Control, Qt.Key.Key_Shift, Qt.Key.Key_Alt,
-                           Qt.Key.Key_Meta, Qt.Key.Key_AltGr):
+        if event.key() in (
+            Qt.Key.Key_Control,
+            Qt.Key.Key_Shift,
+            Qt.Key.Key_Alt,
+            Qt.Key.Key_Meta,
+            Qt.Key.Key_AltGr,
+        ):
             self.status.setText("To bind a modifier by itself, select it in the list.")
             return
         if event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier:
-            self.status.setText("Magelight accepts one key per viewer shortcut. "
-                                "Release the modifiers and try again, or press Esc.")
+            self.status.setText(
+                "Magelight accepts one key per viewer shortcut. "
+                "Release the modifiers and try again, or press Esc."
+            )
             return
         code = _key_code(event)
         if not code or code not in self.choices:
@@ -165,7 +192,9 @@ class ViewerKeyDialog(QDialog):
         if blocked:
             self.status.setText(blocked)
         elif collisions:
-            self.status.setText("Already used in this profile. Opening the viewer may trigger these actions.")
+            self.status.setText(
+                "Already used in this profile. Opening the viewer may trigger these actions."
+            )
         elif code:
             self.status.setText("No known uses in the full profile scan.")
         else:

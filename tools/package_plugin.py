@@ -5,6 +5,7 @@ folder, ready to unzip into MO2's plugins/, with the GPL text as
 keybind_manager/LICENSE. Tests and fixtures live outside the package, so only
 caches need excluding.
 """
+
 import os
 import re
 import zipfile

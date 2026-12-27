@@ -3,6 +3,7 @@
 Filtering, grouping and sorting happen in ``view`` (Qt-free); a rebuild is a
 few milliseconds even for thousands of binds, so the model stays dumb.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -16,11 +17,10 @@ from ..model import Keybind, ScanResult, Severity
 from . import theme
 from .paint import paint_chord, paint_icon
 
-KIND_ROLE = Qt.ItemDataRole.UserRole + 1     # "group" or "bind"
-ID_ROLE = Qt.ItemDataRole.UserRole + 2       # bind id on every cell of a bind row
+KIND_ROLE = Qt.ItemDataRole.UserRole + 1  # "group" or "bind"
+ID_ROLE = Qt.ItemDataRole.UserRole + 2  # bind id on every cell of a bind row
 
-COL_SEVERITY, COL_KEY, COL_MOD, COL_ACTION, COL_CONTEXT, COL_SOURCE, COL_SET_IN, COL_OPEN = \
-    range(8)
+COL_SEVERITY, COL_KEY, COL_MOD, COL_ACTION, COL_CONTEXT, COL_SOURCE, COL_SET_IN, COL_OPEN = range(8)
 
 
 @dataclass(frozen=True)
@@ -29,28 +29,37 @@ class RowView:
     modifiers: list[str]
     key: str
     code: str
-    note: str               # modifier warning line under the key caps
+    note: str  # modifier warning line under the key caps
     bound: bool
     set_in: str
     set_in_gold: bool
     context_known: bool
-    modifier_tip: str       # tooltip on the key cell: combos that use this key as modifier
+    modifier_tip: str  # tooltip on the key cell: combos that use this key as modifier
     can_open: bool
 
 
 def row_view(b: Keybind, result: ScanResult) -> RowView:
     mods, key = view.key_parts(b)
-    return RowView(view.row_severity(b, result), mods, key, view.code_text(b),
-                   view.modifier_note(b, result), b.chord is not None, view.set_in_text(b),
-                   view.set_in_text(b) == "Overwrite", b.context_known,
-                   view.modifier_tip(b, result), b.source.can_open)
+    return RowView(
+        view.row_severity(b, result),
+        mods,
+        key,
+        view.code_text(b),
+        view.modifier_note(b, result),
+        b.chord is not None,
+        view.set_in_text(b),
+        view.set_in_text(b) == "Overwrite",
+        b.context_known,
+        view.modifier_tip(b, result),
+        b.source.can_open,
+    )
 
 
 class BindModel(QStandardItemModel):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.rows: dict[int, RowView] = {}
-        self.groups: dict[int, view.Group] = {}     # top-level row -> group
+        self.groups: dict[int, view.Group] = {}  # top-level row -> group
         self.setHorizontalHeaderLabels(list(view.COLUMNS))
 
     def set_sort(self, column: int, descending: bool) -> None:
@@ -90,11 +99,19 @@ class BindModel(QStandardItemModel):
 
     @staticmethod
     def _bind_row(b: Keybind, rv: RowView) -> list[QStandardItem]:
-        texts = ["", view.key_text(b), b.mod, b.action, view.context_text(b), b.source.kind,
-                 rv.set_in, ""]
+        texts = [
+            "",
+            view.key_text(b),
+            b.mod,
+            b.action,
+            view.context_text(b),
+            b.source.kind,
+            rv.set_in,
+            "",
+        ]
         tips = {
-            COL_SEVERITY: rv.modifier_tip or (
-                rv.severity.name.replace("_", " ").capitalize() if rv.severity else ""),
+            COL_SEVERITY: rv.modifier_tip
+            or (rv.severity.name.replace("_", " ").capitalize() if rv.severity else ""),
             COL_KEY: rv.modifier_tip,
             COL_CONTEXT: view.context_tip(b),
             COL_SET_IN: b.status.value,
@@ -130,8 +147,16 @@ class BindDelegate(QStyledItemDelegate):
         width = cls.MIN_KEY_WIDTH
         for bind in result.binds:
             mods, key = view.key_parts(bind)
-            end = paint_chord(None, 0, 0, mods, key, big=False,
-                              key_fg=theme.color("bone"), key_border=theme.color("line_hi"))
+            end = paint_chord(
+                None,
+                0,
+                0,
+                mods,
+                key,
+                big=False,
+                key_fg=theme.color("bone"),
+                key_border=theme.color("line_hi"),
+            )
             code = metrics.horizontalAdvance(view.code_text(bind))
             note = metrics.horizontalAdvance(view.modifier_note(bind, result))
             width = max(width, 2 * theme.SP_S + max(int(end) + cls.CODE_GAP + code, note))
@@ -168,34 +193,54 @@ class BindDelegate(QStyledItemDelegate):
         col = index.column()
         if selected:
             self._paint_selection(p, option, r, col)
-        p.setClipRect(option.rect)          # a narrowed column must not paint into the next
+        p.setClipRect(option.rect)  # a narrowed column must not paint into the next
         conflict = rv.severity is Severity.CONFLICT
         mid = (self.ROW_H - 14) / 2
         if col == COL_SEVERITY and rv.severity:
             name = theme.ICONS[rv.severity]
-            paint_icon(p, QRectF(r.left() + theme.GUTTER, r.top() + mid, 14, 14), name,
-                       theme.color(theme.SEVERITY[rv.severity][0]))
+            paint_icon(
+                p,
+                QRectF(r.left() + theme.GUTTER, r.top() + mid, 14, 14),
+                name,
+                theme.color(theme.SEVERITY[rv.severity][0]),
+            )
         elif col == COL_KEY:
             key_fg = theme.color("ember" if conflict else "bone" if rv.bound else "mute")
             border = theme.color("ember_border" if conflict else "line_hi")
             top = r.top() + (self.ROW_H - self.CHIP_H) / 2
-            end = paint_chord(p, r.left() + theme.SP_S, top, rv.modifiers, rv.key, big=False,
-                              key_fg=key_fg, key_border=border)
+            end = paint_chord(
+                p,
+                r.left() + theme.SP_S,
+                top,
+                rv.modifiers,
+                rv.key,
+                big=False,
+                key_fg=key_fg,
+                key_border=border,
+            )
             p.setPen(theme.color("mute"))
             p.setFont(theme.font(theme.BODY, theme.FS_XS))
             code_x = end + self.CODE_GAP
-            p.drawText(QRectF(code_x, top, max(0.0, r.right() - code_x), self.CHIP_H),
-                       Qt.AlignmentFlag.AlignVCenter, rv.code)
+            p.drawText(
+                QRectF(code_x, top, max(0.0, r.right() - code_x), self.CHIP_H),
+                Qt.AlignmentFlag.AlignVCenter,
+                rv.code,
+            )
             if rv.note:
                 p.setPen(theme.color("stamina_note"))
-                p.drawText(QRectF(r.left() + theme.SP_S, r.top() + self.ROW_H - 4,
-                                  r.width() - theme.SP_L, 16),
-                           Qt.AlignmentFlag.AlignVCenter, rv.note)
+                p.drawText(
+                    QRectF(
+                        r.left() + theme.SP_S, r.top() + self.ROW_H - 4, r.width() - theme.SP_L, 16
+                    ),
+                    Qt.AlignmentFlag.AlignVCenter,
+                    rv.note,
+                )
         elif col == COL_SET_IN:
             f = theme.font(theme.BODY, theme.FS_XS)
             w = QFontMetrics(f).horizontalAdvance(rv.set_in) + 2 * theme.SP_S
-            badge = QRectF(r.left() + theme.SP_S, r.top() + (self.ROW_H - self.CHIP_H) / 2, w,
-                           self.CHIP_H)
+            badge = QRectF(
+                r.left() + theme.SP_S, r.top() + (self.ROW_H - self.CHIP_H) / 2, w, self.CHIP_H
+            )
             p.setRenderHint(p.RenderHint.Antialiasing)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(theme.color("badge_gold" if rv.set_in_gold else "raised"))
@@ -211,15 +256,23 @@ class BindDelegate(QStyledItemDelegate):
             p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), theme.RADIUS, theme.RADIUS)
             paint_icon(p, box.adjusted(6, 6, -6, -6), "open", theme.color("gold"))
         else:
-            fg = "bone" if col == COL_MOD or (col == COL_ACTION and rv.bound) else (
-                "mute" if col == COL_ACTION or (col == COL_CONTEXT and not rv.context_known)
-                else "dim")
+            fg = (
+                "bone"
+                if col == COL_MOD or (col == COL_ACTION and rv.bound)
+                else (
+                    "mute"
+                    if col == COL_ACTION or (col == COL_CONTEXT and not rv.context_known)
+                    else "dim"
+                )
+            )
             p.setPen(theme.color(fg))
             p.setFont(theme.font(theme.BODY, theme.FS_SM))
-            text_rect = QRectF(r.left() + theme.SP_S, r.top(), r.width() - 2 * theme.SP_S,
-                               self.ROW_H)
-            text = QFontMetrics(p.font()).elidedText(index.data() or "", Qt.TextElideMode.ElideRight,
-                                                     int(text_rect.width()))
+            text_rect = QRectF(
+                r.left() + theme.SP_S, r.top(), r.width() - 2 * theme.SP_S, self.ROW_H
+            )
+            text = QFontMetrics(p.font()).elidedText(
+                index.data() or "", Qt.TextElideMode.ElideRight, int(text_rect.width())
+            )
             p.drawText(text_rect, Qt.AlignmentFlag.AlignVCenter, text)
         p.restore()
 
@@ -248,8 +301,12 @@ class BindDelegate(QStyledItemDelegate):
         p.drawLine(r.bottomLeft(), r.bottomRight())
         x = r.left() + theme.GUTTER
         if g.severity is Severity.CONFLICT:
-            paint_icon(p, QRectF(x, r.top() + (r.height() - 16) / 2, 16, 16), "conflict",
-                       theme.color("ember"))
+            paint_icon(
+                p,
+                QRectF(x, r.top() + (r.height() - 16) / 2, 16, 16),
+                "conflict",
+                theme.color("ember"),
+            )
             x += 16 + theme.SP_S
         title_font = theme.font(theme.HEADING, theme.FS_MD, QFont.Weight.Bold, spacing=6)
         p.setFont(title_font)
@@ -262,7 +319,10 @@ class BindDelegate(QStyledItemDelegate):
         sub_color = theme.color(fg)
         sub_color.setAlphaF(theme.SUB_ALPHA)
         p.setPen(sub_color)
-        sub = QFontMetrics(sub_font).elidedText(g.sub, Qt.TextElideMode.ElideRight,
-                                                int(max(0.0, r.right() - x - theme.SP_M)))
-        p.drawText(QRectF(x, r.top(), r.right() - x, r.height()), Qt.AlignmentFlag.AlignVCenter, sub)
+        sub = QFontMetrics(sub_font).elidedText(
+            g.sub, Qt.TextElideMode.ElideRight, int(max(0.0, r.right() - x - theme.SP_M))
+        )
+        p.drawText(
+            QRectF(x, r.top(), r.right() - x, r.height()), Qt.AlignmentFlag.AlignVCenter, sub
+        )
         p.restore()

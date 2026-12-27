@@ -306,6 +306,11 @@ coding conventions, test commands, branches, commits, pull requests and releases
 The core uses the Python standard library. The dialog uses PyQt6 (MO2 2.5+).
 Follow the [testing instructions](docs/CONTRIBUTING.md#testing) to run the
 Python and viewer suites with the same settings as CI.
+Install the pinned Ruff development tool with
+`uv pip install -r requirements-dev.txt`, then run
+`python -m ruff check .` and `python -m ruff format --check .` before pushing.
+See the [Python standards](docs/CONTRIBUTING.md#python-standards) for conventions
+and the testing instructions for automatic fixes.
 
 ### Testing dialog interactions
 

@@ -1,4 +1,5 @@
 """The context/mod sidebar tree: build, selection, filter and footer text (#17)."""
+
 import unittest
 
 from keybind_manager import conflicts, view
@@ -53,11 +54,22 @@ class TestBuildTree(unittest.TestCase):
         tree = make_tree()
         self.assertEqual(
             keys(tree),
-            [ALL,
-             (GLOBAL, None), (GLOBAL, "ENB"), (GLOBAL, "ReShade"),
-             (GAMEPLAY, None), (GAMEPLAY, "ModA"), (GAMEPLAY, "ModB"), (GAMEPLAY, "ModC"),
-             (CREATIONS, None), (CREATIONS, "Beta"),
-             (MENU, None), (MENU, "Alpha"), (MENU, "Zed")])
+            [
+                ALL,
+                (GLOBAL, None),
+                (GLOBAL, "ENB"),
+                (GLOBAL, "ReShade"),
+                (GAMEPLAY, None),
+                (GAMEPLAY, "ModA"),
+                (GAMEPLAY, "ModB"),
+                (GAMEPLAY, "ModC"),
+                (CREATIONS, None),
+                (CREATIONS, "Beta"),
+                (MENU, None),
+                (MENU, "Alpha"),
+                (MENU, "Zed"),
+            ],
+        )
 
     def test_row_kinds(self):
         tree = make_tree()
@@ -76,16 +88,16 @@ class TestBuildTree(unittest.TestCase):
 
     def test_conflict_counts_per_context_and_mod(self):
         tree = make_tree()
-        self.assertEqual(row(tree, GAMEPLAY).conflicts, 3)   # ModA, ModB (30) and ModC (88)
+        self.assertEqual(row(tree, GAMEPLAY).conflicts, 3)  # ModA, ModB (30) and ModC (88)
         self.assertEqual(row(tree, GAMEPLAY, "ModA").conflicts, 1)
-        self.assertEqual(row(tree, GAMEPLAY, "ModB").conflicts, 1)   # only its 30, not its 31
+        self.assertEqual(row(tree, GAMEPLAY, "ModB").conflicts, 1)  # only its 30, not its 31
         self.assertEqual(row(tree, GAMEPLAY, "ModC").conflicts, 1)
         self.assertEqual(row(tree, MENU).conflicts, 0)
         self.assertEqual(row(tree, MENU, "Zed").conflicts, 0)
 
     def test_global_collision_counts_on_the_global_and_the_context_row(self):
         tree = make_tree()
-        self.assertEqual(row(tree, GLOBAL).conflicts, 1)          # ENB vs ModC
+        self.assertEqual(row(tree, GLOBAL).conflicts, 1)  # ENB vs ModC
         self.assertEqual(row(tree, GLOBAL, "ENB").conflicts, 1)
         self.assertEqual(row(tree, GLOBAL, "ReShade").conflicts, 0)
         self.assertEqual(row(tree, GAMEPLAY, "ModC").conflicts, 1)
@@ -105,7 +117,7 @@ class TestBuildTree(unittest.TestCase):
 
     def test_hiding_a_context_drops_conflicts_against_it_from_other_rows(self):
         tree = make_tree(hidden={GAMEPLAY})
-        self.assertEqual(row(tree, GLOBAL).conflicts, 0)    # ENB only collided with Gameplay
+        self.assertEqual(row(tree, GLOBAL).conflicts, 0)  # ENB only collided with Gameplay
 
     def test_hiding_global_removes_its_collision_from_the_context(self):
         tree = make_tree(hidden={GLOBAL})
@@ -201,43 +213,70 @@ class TestShiftClick(unittest.TestCase):
         self.tree = make_tree()
 
     def test_range_inside_one_context(self):
-        got, _ = view.click(sel(mods={(GAMEPLAY, "ModA")}), (GAMEPLAY, "ModA"),
-                            (GAMEPLAY, "ModC"), self.tree, shift=True)
+        got, _ = view.click(
+            sel(mods={(GAMEPLAY, "ModA")}),
+            (GAMEPLAY, "ModA"),
+            (GAMEPLAY, "ModC"),
+            self.tree,
+            shift=True,
+        )
         self.assertEqual(got, sel(mods={(GAMEPLAY, m) for m in ("ModA", "ModB", "ModC")}))
 
     def test_range_runs_in_tree_order_in_either_direction(self):
-        got, _ = view.click(sel(mods={(GAMEPLAY, "ModC")}), (GAMEPLAY, "ModC"),
-                            (GAMEPLAY, "ModA"), self.tree, shift=True)
+        got, _ = view.click(
+            sel(mods={(GAMEPLAY, "ModC")}),
+            (GAMEPLAY, "ModC"),
+            (GAMEPLAY, "ModA"),
+            self.tree,
+            shift=True,
+        )
         self.assertEqual(got, sel(mods={(GAMEPLAY, m) for m in ("ModA", "ModB", "ModC")}))
 
     def test_range_replaces_the_previous_selection(self):
         before = sel(mods={(GAMEPLAY, "ModA"), (MENU, "Zed")})
-        got, _ = view.click(before, (GAMEPLAY, "ModA"), (GAMEPLAY, "ModB"), self.tree,
-                            shift=True)
+        got, _ = view.click(before, (GAMEPLAY, "ModA"), (GAMEPLAY, "ModB"), self.tree, shift=True)
         self.assertEqual(got, sel(mods={(GAMEPLAY, "ModA"), (GAMEPLAY, "ModB")}))
 
     def test_range_across_contexts_takes_the_mods_of_context_rows_in_between(self):
-        got, _ = view.click(sel(mods={(GAMEPLAY, "ModC")}), (GAMEPLAY, "ModC"),
-                            (CREATIONS, "Beta"), self.tree, shift=True)
+        got, _ = view.click(
+            sel(mods={(GAMEPLAY, "ModC")}),
+            (GAMEPLAY, "ModC"),
+            (CREATIONS, "Beta"),
+            self.tree,
+            shift=True,
+        )
         self.assertEqual(got, sel(mods={(GAMEPLAY, "ModC"), (CREATIONS, "Beta")}))
 
     def test_range_over_a_context_row_contributes_all_its_mods(self):
-        got, _ = view.click(sel(mods={(GLOBAL, "ReShade")}), (GLOBAL, "ReShade"),
-                            (CREATIONS, None), self.tree, shift=True)
+        got, _ = view.click(
+            sel(mods={(GLOBAL, "ReShade")}),
+            (GLOBAL, "ReShade"),
+            (CREATIONS, None),
+            self.tree,
+            shift=True,
+        )
         want = {(GLOBAL, "ReShade"), (CREATIONS, "Beta")} | {
-            (GAMEPLAY, m) for m in ("ModA", "ModB", "ModC")}
+            (GAMEPLAY, m) for m in ("ModA", "ModB", "ModC")
+        }
         self.assertEqual(got, sel(mods=want))
 
     def test_collapsed_groups_are_skipped_in_the_range(self):
-        got, _ = view.click(sel(mods={(GLOBAL, "ENB")}), (GLOBAL, "ENB"), (CREATIONS, "Beta"),
-                            self.tree, shift=True, collapsed={GAMEPLAY})
+        got, _ = view.click(
+            sel(mods={(GLOBAL, "ENB")}),
+            (GLOBAL, "ENB"),
+            (CREATIONS, "Beta"),
+            self.tree,
+            shift=True,
+            collapsed={GAMEPLAY},
+        )
         want = {(GLOBAL, "ENB"), (GLOBAL, "ReShade"), (CREATIONS, "Beta")}
         self.assertEqual(got.mods, want)
         self.assertEqual(got.wholes, frozenset())
 
     def test_range_between_context_rows_with_the_first_collapsed(self):
-        got, _ = view.click(sel(), (GLOBAL, None), (GAMEPLAY, None), self.tree, shift=True,
-                            collapsed={GLOBAL})
+        got, _ = view.click(
+            sel(), (GLOBAL, None), (GAMEPLAY, None), self.tree, shift=True, collapsed={GLOBAL}
+        )
         self.assertEqual(got.mods, {(GAMEPLAY, "ModA"), (GAMEPLAY, "ModB"), (GAMEPLAY, "ModC")})
 
     def test_without_an_anchor_shift_acts_as_a_plain_click(self):
@@ -273,11 +312,21 @@ class TestHiddenRowsRejectClicks(unittest.TestCase):
         self.assertEqual(got, (self.before, self.anchor))
 
     def test_shift_range_skips_hidden_contexts(self):
-        got, _ = view.click(sel(mods={(GAMEPLAY, "ModC")}), (GAMEPLAY, "ModC"),
-                            (CREATIONS, "Beta"), self.tree, shift=True)
+        got, _ = view.click(
+            sel(mods={(GAMEPLAY, "ModC")}),
+            (GAMEPLAY, "ModC"),
+            (CREATIONS, "Beta"),
+            self.tree,
+            shift=True,
+        )
         self.assertEqual(got, sel(mods={(GAMEPLAY, "ModC"), (CREATIONS, "Beta")}))
-        got, _ = view.click(sel(mods={(CREATIONS, "Beta")}), (CREATIONS, "Beta"),
-                            (GAMEPLAY, "ModA"), self.tree, shift=True)
+        got, _ = view.click(
+            sel(mods={(CREATIONS, "Beta")}),
+            (CREATIONS, "Beta"),
+            (GAMEPLAY, "ModA"),
+            self.tree,
+            shift=True,
+        )
         self.assertFalse({m for m in got.mods if m[0] == MENU})
 
 
@@ -358,8 +407,7 @@ class TestReconcile(unittest.TestCase):
         self.assertEqual(view.reconcile(before, make_tree()), view.EMPTY_SELECTION)
 
     def test_empty_stays_empty(self):
-        self.assertEqual(view.reconcile(view.EMPTY_SELECTION, make_tree()),
-                         view.EMPTY_SELECTION)
+        self.assertEqual(view.reconcile(view.EMPTY_SELECTION, make_tree()), view.EMPTY_SELECTION)
 
 
 class TestInSelection(unittest.TestCase):
@@ -410,27 +458,35 @@ class TestSummaryText(unittest.TestCase):
         self.tree = make_tree()
 
     def test_all(self):
-        self.assertEqual(view.selection_summary(view.EMPTY_SELECTION, 9, self.tree),
-                         "Showing 9 binds")
+        self.assertEqual(
+            view.selection_summary(view.EMPTY_SELECTION, 9, self.tree), "Showing 9 binds"
+        )
 
     def test_whole_context(self):
-        self.assertEqual(view.selection_summary(sel(wholes={GAMEPLAY}), 6, self.tree),
-                         "Showing 6 · Gameplay (all mods)")
+        self.assertEqual(
+            view.selection_summary(sel(wholes={GAMEPLAY}), 6, self.tree),
+            "Showing 6 · Gameplay (all mods)",
+        )
 
     def test_individual_mods_of_a_context_in_tree_order(self):
         s = sel(mods={(MENU, "Zed"), (MENU, "Alpha")})
-        self.assertEqual(view.selection_summary(s, 4, self.tree),
-                         "Showing 4 · Menu Mode: Alpha, Zed")
+        self.assertEqual(
+            view.selection_summary(s, 4, self.tree), "Showing 4 · Menu Mode: Alpha, Zed"
+        )
 
     def test_mixed_whole_and_mods(self):
         s = sel(wholes={GAMEPLAY}, mods={(MENU, "Zed"), (MENU, "Alpha")})
-        self.assertEqual(view.selection_summary(s, 7, self.tree),
-                         "Showing 7 · Gameplay (all mods) · Menu Mode: Alpha, Zed")
+        self.assertEqual(
+            view.selection_summary(s, 7, self.tree),
+            "Showing 7 · Gameplay (all mods) · Menu Mode: Alpha, Zed",
+        )
 
     def test_items_follow_tree_order_not_insertion_order(self):
         s = sel(wholes={MENU}, mods={(GAMEPLAY, "ModA")})
-        self.assertEqual(view.selection_summary(s, 5, self.tree),
-                         "Showing 5 · Gameplay: ModA · Menu Mode (all mods)")
+        self.assertEqual(
+            view.selection_summary(s, 5, self.tree),
+            "Showing 5 · Gameplay: ModA · Menu Mode (all mods)",
+        )
 
 
 class TestHiddenText(unittest.TestCase):

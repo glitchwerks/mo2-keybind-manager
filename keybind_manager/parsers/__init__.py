@@ -2,8 +2,17 @@
 
 Adding a source is adding a module and listing it here.
 """
-from . import (controlmap, enb, mcm_hotkeys, mcm_keymaps, plugin_defaults,
-               reshade, save_bound, skse_rules)
+
+from . import (
+    controlmap,
+    enb,
+    mcm_hotkeys,
+    mcm_keymaps,
+    plugin_defaults,
+    reshade,
+    save_bound,
+    skse_rules,
+)
 
 PARSERS = [
     mcm_hotkeys.PARSER,
