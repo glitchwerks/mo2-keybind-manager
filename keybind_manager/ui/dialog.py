@@ -39,6 +39,7 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QSizePolicy,
     QSplitter,
@@ -160,6 +161,8 @@ class KeybindDialog(QDialog):
         self._overrides: Overrides = {"binds": {}, "mods": {}}  # the user's contexts
         self._by_id = {}
         self._worker: ScanWorker | None = None
+        self._scan_active = False  # includes UI-thread capture before the worker starts
+        self._closing = False
         self._status = ""  # "Scanning…" or a failure: shown instead of the table
         self._valid_text = ""  # the last filter text that parsed
         self._key_activation = False  # set by eventFilter for Enter on the tree
@@ -168,22 +171,85 @@ class KeybindDialog(QDialog):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
-        root.addWidget(self._build_header(profile))
-        root.addWidget(self._build_body(), 1)
-        root.addWidget(self._build_footer())
+        self._pages = QStackedWidget()
+        root.addWidget(self._pages)
+        self._main_page = QWidget()
+        main = QVBoxLayout(self._main_page)
+        main.setContentsMargins(0, 0, 0, 0)
+        main.setSpacing(0)
+        main.addWidget(self._build_header(profile))
+        main.addWidget(self._build_body(), 1)
+        main.addWidget(self._build_footer())
+        self._pages.addWidget(self._main_page)
+        self._initial_page = self._build_initial_page(profile)
+        self._pages.addWidget(self._initial_page)
+        self._pages.setCurrentWidget(self._initial_page)
 
         self._filter_timer = QTimer(self)
         self._filter_timer.setSingleShot(True)
         self._filter_timer.setInterval(150)
         self._filter_timer.timeout.connect(self._refresh)
-        QShortcut(QKeySequence.StandardKey.Find, self, self.filter_box.setFocus)
-        QShortcut(QKeySequence("Ctrl+B"), self, self._toggle_sidebar)
-        QShortcut(QKeySequence("Ctrl+M"), self, self.open_contexts)
+        self._main_shortcuts = (
+            QShortcut(QKeySequence.StandardKey.Find, self, self.filter_box.setFocus),
+            QShortcut(QKeySequence("Ctrl+B"), self, self._toggle_sidebar),
+            QShortcut(QKeySequence("Ctrl+M"), self, self.open_contexts),
+        )
+        for shortcut in self._main_shortcuts:
+            shortcut.setEnabled(False)
         self._build_contexts_window()
         self._restore()
         QTimer.singleShot(0, self.rescan)
 
     # ---- layout -------------------------------------------------------------
+
+    def _build_titles(self, profile: str) -> tuple[QVBoxLayout, QLabel]:
+        titles = QVBoxLayout()
+        titles.setSpacing(theme.SP_XS)
+        title = QLabel("Keybind Manager")
+        title.setObjectName("title")
+        title.setFont(theme.font(theme.HEADING, theme.FS_TITLE, QFont.Weight.Bold, spacing=6))
+        profile_label = QLabel(
+            f"Profile: <b style='color:{theme.PALETTE['bone']}'>{_esc(profile)}</b>"
+        )
+        profile_label.setObjectName("profile")
+        titles.addWidget(title)
+        titles.addWidget(profile_label)
+        return titles, profile_label
+
+    def _build_initial_page(self, profile: str) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(theme.GUTTER, theme.SP_L, theme.GUTTER, theme.SP_M)
+        lay.setSpacing(theme.SP_M)
+        titles, self.initial_profile = self._build_titles(profile)
+        lay.addLayout(titles)
+        lay.addWidget(DiamondDivider())
+        lay.addStretch(1)
+
+        self.initial_status = QLabel("Scanning…")
+        self.initial_status.setObjectName("empty")
+        self.initial_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.initial_status.setWordWrap(True)
+        self.initial_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(self.initial_status)
+        self.initial_progress = QProgressBar()
+        self.initial_progress.setRange(0, 0)
+        self.initial_progress.setTextVisible(False)
+        self.initial_progress.setAccessibleName("Scanning profile")
+        self.initial_progress.setFixedWidth(240)
+        lay.addWidget(self.initial_progress, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.retry_btn = QPushButton("Retry")
+        self.retry_btn.setAutoDefault(False)
+        self.retry_btn.clicked.connect(self.rescan)
+        self.retry_btn.hide()
+        lay.addWidget(self.retry_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+        lay.addStretch(1)
+
+        close = QPushButton("Close")
+        close.setAutoDefault(False)
+        close.clicked.connect(self.accept)
+        lay.addWidget(close, 0, Qt.AlignmentFlag.AlignRight)
+        return page
 
     def _build_header(self, profile: str) -> QWidget:
         w = QWidget()
@@ -192,17 +258,7 @@ class KeybindDialog(QDialog):
         lay.setSpacing(theme.SP_M)
 
         top = QHBoxLayout()
-        titles = QVBoxLayout()
-        titles.setSpacing(theme.SP_XS)
-        title = QLabel("Keybind Manager")
-        title.setObjectName("title")
-        title.setFont(theme.font(theme.HEADING, theme.FS_TITLE, QFont.Weight.Bold, spacing=6))
-        self.profile_label = QLabel(
-            f"Profile: <b style='color:{theme.PALETTE['bone']}'>{_esc(profile)}</b>"
-        )
-        self.profile_label.setObjectName("profile")
-        titles.addWidget(title)
-        titles.addWidget(self.profile_label)
+        titles, self.profile_label = self._build_titles(profile)
         top.addLayout(titles, 1)
         self.assume_defaults = QCheckBox("Assumed/Default Conflicts")
         self.assume_defaults.setToolTip(
@@ -606,19 +662,28 @@ class KeybindDialog(QDialog):
         ViewerKeyDialog(self, settings, self._full.binds, " ".join(notes)).open()
 
     def rescan(self) -> None:
-        if self._worker is not None and self._worker.isRunning():
+        if self._closing or self._scan_active:
             return
+        self._scan_active = True
         self.rescan_btn.setEnabled(False)
         self.save_box.setEnabled(False)
         self.viewer_button.setEnabled(False)
+        if self._pages.currentWidget() is self._initial_page:
+            self.retry_btn.setEnabled(False)
+            self.retry_btn.hide()
+            self.initial_progress.show()
         self._show_message("Scanning…")
         QGuiApplication.processEvents()
+        if self._closing:
+            return
         try:
             path = self._refresh_saves()
             snap = capture(self._vfs_source())
         except Exception as exc:  # noqa: BLE001 - an organizer failure must not close MO2
             self._failed(f"{type(exc).__name__}: {exc}")
             self._enable_scan_controls()
+            return
+        if self._closing:
             return
         self._worker = ScanWorker(
             snap, copy.deepcopy(self._overrides), save_path=path, profile=self._profile
@@ -630,8 +695,10 @@ class KeybindDialog(QDialog):
 
     def _enable_scan_controls(self) -> None:
         """Restore controls only when rescan() can accept the next selection."""
+        self._scan_active = False
         self.rescan_btn.setEnabled(True)
         self.save_box.setEnabled(self.save_box.count() > 1)
+        self.retry_btn.setEnabled(True)
 
     def _scanned(self, result: ScanResult) -> None:
         if self._save_warning:
@@ -651,6 +718,10 @@ class KeybindDialog(QDialog):
         self.warnings_btn.setText(f"{n} warning{'s' * (n != 1)}")
         self.warnings_btn.setVisible(bool(n))
         self._apply_contexts()
+        if self._pages.currentWidget() is self._initial_page:
+            self._pages.setCurrentWidget(self._main_page)
+            for shortcut in self._main_shortcuts:
+                shortcut.setEnabled(True)
 
     # ---- contexts -----------------------------------------------------------
 
@@ -765,6 +836,9 @@ class KeybindDialog(QDialog):
 
     def _failed(self, message: str) -> None:
         self._show_message(f"The scan failed: {message}")
+        if self._pages.currentWidget() is self._initial_page:
+            self.initial_progress.hide()
+            self.retry_btn.show()
 
     def _set_stale(self, stale: bool) -> None:
         """Grey the pills while a scan runs or after it fails: they count the last good scan."""
@@ -786,6 +860,8 @@ class KeybindDialog(QDialog):
         self.detail.show_detail(None)
         self.message.setText(text)
         self.stack.setCurrentWidget(self.message)
+        if self._pages.currentWidget() is self._initial_page:
+            self.initial_status.setText(text)
 
     # ---- table --------------------------------------------------------------
 
@@ -1110,6 +1186,7 @@ class KeybindDialog(QDialog):
         )
 
     def done(self, code: int) -> None:
+        self._closing = True
         self._save()
         self.contexts_window.hide()
         worker = self._worker

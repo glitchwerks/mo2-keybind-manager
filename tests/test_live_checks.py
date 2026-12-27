@@ -59,6 +59,7 @@ class TestLiveChecks(unittest.TestCase):
     def test_real_dialog_baseline_and_isolated_reopen(self):
         report = self.run_live()
         self.assertEqual(report["blockers"], [])
+        self.assertEqual(report["initial_scan"], "pass")
         self.assertEqual(report["baseline"]["binds"], 19)
         self.assertEqual(report["baseline"]["conflict_binds"], 9)
         self.assertEqual(report["categories"]["conflicts"], 9)
@@ -71,6 +72,17 @@ class TestLiveChecks(unittest.TestCase):
         self.assertGreaterEqual(len(self.opened), 3)
         self.assertNotIn("Wheeler", json.dumps(report))
         self.assertNotIn(ui.GOLDEN, json.dumps(report))
+
+    def test_startup_check_detects_main_interface_exposed_before_scan(self):
+        def make(store):
+            d = self.make(store)
+            d._pages.setCurrentWidget(d._main_page)
+            return d
+
+        report = self.run_live(make=make)
+        self.assertTrue(report["blockers"])
+        self.assertIn("Initial scan page exposes the main interface", report["blockers"][0])
+        self.assertNotIn("initial_scan", report)
 
     def test_instance_identity_is_independent_of_the_plugin_installation(self) -> None:
         """Guard the selected instance even when two hosts share an executable."""
