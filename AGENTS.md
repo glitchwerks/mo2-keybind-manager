@@ -4,6 +4,11 @@ Before starting work, read and follow [the contribution guide](docs/CONTRIBUTING
 It is the source of truth for repository conventions. Before opening a pull
 request, check your changes against its [PR checklist](docs/CONTRIBUTING.md#pull-requests).
 
+Use the guide's native GitHub issue Type, Priority, Status, sub-issues and
+dependency links. Apply the relevant area labels. Open a draft PR on the first
+push. Link completed delivery work with `Closes #N` and partial work with
+`Refs #N`. Keep an issue open while required live verification is outstanding.
+
 ## Project purpose
 
 Keybind Manager is a Mod Organizer 2 (MO2) tool for Skyrim SE/AE. It lists

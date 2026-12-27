@@ -1,6 +1,6 @@
 name: Feature request
 description: New behavior in the dialog or scan.
-labels: ["enhancement"]
+type: Feature
 body:
   - type: textarea
     id: problem
@@ -13,6 +13,13 @@ body:
     id: proposal
     attributes:
       label: Proposed behavior
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Describe the observable result and how to verify it. For a parent feature, link independently tracked deliverables as sub-issues.
     validations:
       required: true
   - type: textarea
