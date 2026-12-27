@@ -317,6 +317,10 @@ asynchronous changes. Derive click positions from widget geometry and the
 active Qt style. Mock external effects such as clipboard writes and file
 manager launches at the OS boundary.
 
+Before each release, [review UI automation candidates](docs/CONTRIBUTING.md#review-ui-automation-candidates).
+Compare new interactions and manual test results with existing coverage,
+then record the outcome in the release tracker or PR.
+
 ### Fixtures and packaging
 
 The golden scan (`tests/test_golden.py`) reproduces the mockup's 19 binds and

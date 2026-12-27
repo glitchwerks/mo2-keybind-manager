@@ -130,9 +130,35 @@ If signals disagree, any "apply" row wins. When CodeRabbit requests changes, fix
 Versions follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
 1. Open a `chore/release-X.Y.Z` PR. Set `VERSION` in [plugin_tools.py](../keybind_manager/plugin_tools.py), update versioned examples in the README and move the `[Unreleased]` entries under `## [X.Y.Z] - YYYY-MM-DD`.
-2. After it merges, check out the merge commit on `main`. Run `git tag vX.Y.Z` then `git push origin vX.Y.Z`.
-3. From the tagged commit, run `python tools/package_plugin.py` to build `dist/keybind-manager-X.Y.Z.zip`. This plugin already includes the exporter.
-4. When shipping the optional viewer, run `python tools/package_viewer.py` to build `dist/keybind-viewer-magelight-<version>.zip`. The viewer has its own version in the [manifest](../Magelight/KeybindManager/manifest.json). The script also creates a stamped exporter ZIP and a browser preview for [local testing](design/in-game-keybind-viewer.md).
-5. Create a GitHub Release for the tag. Use that version's changelog section as the notes. Attach the plugin ZIP and, if applicable, the Magelight viewer ZIP. See [v1.3.0](https://github.com/glitchwerks/mo2-keybind-manager/releases/tag/v1.3.0) for an example.
+2. Before merging, [review UI automation candidates](#review-ui-automation-candidates) and record the outcome in the release tracker or PR.
+3. After it merges, check out the merge commit on `main`. Run `git tag vX.Y.Z` then `git push origin vX.Y.Z`.
+4. From the tagged commit, run `python tools/package_plugin.py` to build `dist/keybind-manager-X.Y.Z.zip`. This plugin already includes the exporter.
+5. When shipping the optional viewer, run `python tools/package_viewer.py` to build `dist/keybind-viewer-magelight-<version>.zip`. The viewer has its own version in the [manifest](../Magelight/KeybindManager/manifest.json). The script also creates a stamped exporter ZIP and a browser preview for [local testing](design/in-game-keybind-viewer.md).
+6. Create a GitHub Release for the tag. Use that version's changelog section as the notes. Attach the plugin ZIP and, if applicable, the Magelight viewer ZIP. See [v1.3.0](https://github.com/glitchwerks/mo2-keybind-manager/releases/tag/v1.3.0) for an example.
 
 Use the same process for patch releases from `main`.
+
+### Review UI automation candidates
+
+For every release, including patches, compare the changes since the previous
+tag and the current release checklist with the [existing dialog tests](../tests/test_dialog.py).
+Look for new or changed controls, regressions found during testing, repeated
+manual steps, and checks that failed or were skipped. Revisit earlier deferrals.
+Use [#79](https://github.com/glitchwerks/mo2-keybind-manager/issues/79) as a
+starting point and update expectations when behavior changes.
+
+Record the outcome for each candidate in the release tracker or PR.
+
+- **Covered** — Link the test that exercises the behavior and the run that verified it.
+- **Automatable** — Add a deterministic test or link a follow-up GitHub issue
+  with the steps and expected result. Search existing issues first. Keep the
+  [regression test requirement](#testing) for fixes in this release.
+- **Live check** — Explain which MO2, profile or game behavior needs a live
+  check. Record the result or the reason for skipping it and verify that
+  any changed settings were restored.
+
+When there are no new candidates, record **No new UI automation candidates**
+and the scope reviewed. Keep automated and live results separate. For example,
+the [1.5 NAC run](https://github.com/glitchwerks/mo2-keybind-manager/issues/69)
+skipped the three-owner conflict on the live profile even though the synthetic
+test passed.
