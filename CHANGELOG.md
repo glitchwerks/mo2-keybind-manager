@@ -5,6 +5,11 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- The Key column keeps long chords, key codes and modifier notes readable
+  with the sidebar open. Narrow tables scroll horizontally when needed (#81).
+
 ## [1.5.0] - 2026-12-26
 
 ### Added

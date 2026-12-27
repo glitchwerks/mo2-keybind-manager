@@ -964,6 +964,8 @@ class TestDialog(unittest.TestCase):
         d.show()
         d.tree.setFocus()
         cell = d.tree.currentIndex().siblingAtColumn(7)
+        d.tree.scrollTo(cell)
+        self.assertTrue(d.tree.viewport().rect().contains(d.tree.visualRect(cell)))
         center = d.tree.visualRect(cell).center()
         QTest.mouseClick(d.tree.viewport(), Qt.MouseButton.LeftButton, pos=center)
         QTest.keyClick(d.tree, Qt.Key.Key_Return)
@@ -975,6 +977,8 @@ class TestDialog(unittest.TestCase):
         d._open = opened.append
         d.show()
         cell = d.tree.currentIndex().siblingAtColumn(7)
+        d.tree.scrollTo(cell)
+        self.assertTrue(d.tree.viewport().rect().contains(d.tree.visualRect(cell)))
         center = d.tree.visualRect(cell).center()
         QTest.mouseClick(d.tree.viewport(), Qt.MouseButton.LeftButton, pos=center)
         QTest.mouseDClick(d.tree.viewport(), Qt.MouseButton.LeftButton, pos=center)
@@ -1024,6 +1028,51 @@ class TestDialog(unittest.TestCase):
         d.resize(1600, 860)
         d._scanned(d._full)
         self.assertEqual(d.tree.columnWidth(COL_KEY), 160)
+
+    def test_default_width_keeps_long_keys_and_readable_text_columns(self):
+        from PyQt6.QtGui import QFontMetrics
+        from keybind_manager.ui import theme
+        from keybind_manager.ui.bind_model import COL_ACTION, COL_KEY, COL_MOD, COL_SOURCE
+        from keybind_manager.ui.paint import paint_chord
+        from .helpers import bind
+
+        d = self.shown(self.open())
+        d.resize(1280, 860)
+        binds = [bind(1, 87, (29, 42)), bind(2, 183, (29,)),
+                 bind(3, 29, mod="Bare Ctrl")]
+        d._scanned(dataclasses.replace(d._full, binds=binds))
+        self.app.processEvents()
+        width = d.tree.columnWidth
+        metrics = QFontMetrics(theme.font(theme.BODY, theme.FS_XS))
+        note = next(row.note for row in d.model.rows.values() if row.note)
+        self.assertGreaterEqual(width(COL_KEY), metrics.horizontalAdvance(note) + theme.SP_L)
+        self.assertGreaterEqual(min(width(COL_MOD), width(COL_ACTION)), 90)
+        for row in d.model.rows.values():
+            end = paint_chord(None, theme.SP_S, 0, row.modifiers, row.key, big=False,
+                              key_fg=theme.color("bone"), key_border=theme.color("line_hi"))
+            self.assertGreaterEqual(width(COL_KEY), end + 6 + metrics.horizontalAdvance(row.code))
+        narrow = width(COL_KEY)
+        d.tree.setColumnWidth(COL_SOURCE, 180)
+        self.app.processEvents()
+        self.assertTrue(d.tree.horizontalScrollBar().isVisible())
+        cell = d.tree.currentIndex().siblingAtColumn(7)
+        d.tree.scrollTo(cell)
+        self.assertTrue(d.tree.viewport().rect().contains(d.tree.visualRect(cell)))
+        d.resize(1800, 860)
+        self.app.processEvents()
+        self.assertFalse(d.tree.horizontalScrollBar().isVisible())
+        self.assertEqual(width(COL_KEY), narrow)
+        available = width(COL_MOD) + width(COL_ACTION)
+        self.assertGreater(available, 180)
+        d.tree.setColumnWidth(COL_SOURCE, width(COL_SOURCE) + 40)
+        self.app.processEvents()
+        self.assertEqual(width(COL_MOD) + width(COL_ACTION), available - 40)
+        d.tree.setColumnWidth(COL_KEY, 160)
+        d.resize(1280, 860)
+        self.app.processEvents()
+        d._scanned(d._full)
+        self.assertEqual(width(COL_KEY), 160)
+        self.assertGreaterEqual(min(width(COL_MOD), width(COL_ACTION)), 90)
 
     def test_long_save_name_leaves_details_and_action_visible(self):
         from .helpers import TempTree
