@@ -336,11 +336,15 @@ saved key and control subscriptions against a local MO2 profile, and
 registration and MCM observation reports. Use
 `python -m tools.probe_pex_calls --help` to inspect typed calls in candidate
 loose Papyrus scripts, and `python -m tools.probe_pex_saved_values --help`
-to resolve typed member candidates against selected saves. For a Skyrim SE 1.5.97
+to resolve typed member, reference and indexed array candidates against selected saves.
+`python -m tools.probe_pex_coverage --help` compares candidate-level results.
+`python -m tools.probe_jsonutil_keymaps --help` measures typed external JSON controls.
+For a Skyrim SE 1.5.97
 runtime experiment, build the optional KeybindDiscovery SKSE DLL with CMake
 and CommonLibSSE. `python -m tools.probe_passive_keybinds --help` describes
-the opt-in, fail-closed passive protocol scaffold. Live observation is gated on
-runtime compatibility. `python -m tools.probe_mcm_keymaps --help` covers the
+the opt-in passive registration observer and report validation. Stage the matching
+request before launch; the experimental 0.3.1 DLL requires exact SKSE 2.0.20
+compatibility and controlled live verification. `python -m tools.probe_mcm_keymaps --help` covers the
 earlier laboratory automatic capture of registered SkyUI MCM pages and keymaps.
 The [discovery guide](docs/design/generic-key-discovery.md) covers the commands,
 private diagnostic reports and controlled runtime verification.

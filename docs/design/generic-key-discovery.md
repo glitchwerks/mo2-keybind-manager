@@ -129,6 +129,64 @@ index and [reproducible query tool](../../tools/probe_pex_saved_values.py)
 retain unique, ambiguous and unresolved candidate status. Records of the
 read-only pilot and sanitized counts belong to #101.
 
+### Expanded typed ESS and external JSON pilot
+
+The next offline increment resolves exact serialized Papyrus object references
+to their target script instance and reads typed auto-property members on that
+instance. Exact integer-array indices can also be resolved from saved array
+records. The reader retains ambiguous, unresolved and malformed references,
+and supports String queries without changing serialized value case. See
+[`save_keys.py`](../../keybind_manager/parsers/save_keys.py),
+[`pex_keymaps.py`](../../keybind_manager/parsers/pex_keymaps.py) and
+[`probe_pex_saved_values.py`](../../tools/probe_pex_saved_values.py).
+
+The subsequent read-only NAC pilot identified 101 typed keymap call sites
+and 40 saved integer locators, comprising 14 direct members, 20 referenced
+members and six array elements. Every locator returned a raw integer in each
+of four existing saves. Per save, 14 values are valid keycodes, 20 are `0` or
+`-1` and six are `888` with unresolved semantics. Thirteen candidate providers
+have typed locators. This expands the earlier 14-site measurement, while
+dynamic page state, provider identity and action ownership remain provisional.
+The [candidate coverage comparison](../../tools/probe_pex_coverage.py) matches
+the same four ESS fingerprints and PEX call-site identities. Within the 82
+candidate inventory it found 13 named valid-value sites across eight winning
+candidate providers, compared with four sites across four providers in the
+earlier pilot. The additional valid value outside that inventory belongs to a
+winning patch. OBody is also already covered by the production explicit rule.
+
+The [JsonUtil keymap analyzer](../../keybind_manager/parsers/jsonutil_keymaps.py)
+recognizes an exact typed native `GetIntValue` call directly feeding a supported
+MCM declaration. It requires a literal file path or a typed String member,
+a literal key and an integer default. The [diagnostic query](../../tools/probe_jsonutil_keymaps.py)
+recovers a String member from the selected save, resolves the winning loose
+Data file and reads only its explicit typed integer. The native library's
+[file path handling](https://github.com/eeveelo/PapyrusUtil/blob/master/External.h)
+and [lowercased integer lookup](https://github.com/eeveelo/PapyrusUtil/blob/master/External.cpp)
+were checked on 2026-12-27. Paths are confined to virtual Data; absent or
+coerced values remain unresolved. The winning loose JsonUtil PEX declaration
+is checked for the exact global/native Int signature.
+
+The NAC pilot located five such sites in Swiftly Order Squad. All four
+ESS files contained the exact `fileName` member referencing `Quick Follower
+Commands.json`, which the active mod supplied. The explicit `dxcode` value
+was 22 (U) and the other four controls were `-1`. The private report retains
+the matching PEX, JSON, save and profile fingerprints. This diagnostic does
+not infer settings from file names or activate MCM pages.
+Combined, the two offline pilots provide named, valid-value site evidence
+for nine of the 82 candidate providers. This is a provisional provider
+coverage measure, including previously supported bindings.
+
+```bash
+python -m tools.probe_jsonutil_keymaps --help
+```
+
+The same four PapyrusUtil co-save INTV records were also checked against
+the [version 1 stream schema](https://github.com/eeveelo/PapyrusUtil/blob/master/Serialize.cpp)
+and [typed value storage implementation](https://github.com/eeveelo/PapyrusUtil/blob/master/Data.cpp)
+(fetched 2026-12-27). They contained 733, 727, 471 and 471 scalar integers,
+respectively. No direct StorageUtil integer read was found among the initial
+unresolved typed MCM declarations, so these payloads remain a research lead.
+
 ## Native compatibility boundary
 
 NAC uses Skyrim 1.5.97 and SKSE 2.0.20. The official 2.0.20 distribution
@@ -141,7 +199,7 @@ descriptors, existing hooks, arguments, caller identity, original-call
 forwarding and a disposable fixture on the actual runtime. The passive
 companion is being developed independently of the laboratory MCM traversal.
 
-The 0.3.0 native diagnostic scaffold introduces the independent `KBM-PASSIVE1`
+The 0.3.0 native diagnostic scaffold introduced the independent `KBM-PASSIVE1`
 request and report contract. It validates the selected ESS/co-save fingerprints
 and request metadata, consumes a request ID once per process, bounds event
 storage and separates successful load generations. A present passive request
@@ -161,16 +219,55 @@ python -m tools.probe_passive_keybinds analyze --help
 
 The optional request belongs at `SKSE/Plugins/KeybindDiscovery/passive-request.txt`;
 the native report path is `SKSE/Plugins/KeybindDiscovery/passive-runtime.json`.
-The 0.3.0 scaffold deliberately marks live game-memory capabilities unavailable
-until engine thread confinement is substantiated. SKSE's 2.0.20 NewGame
-notification is sent after the engine reset, so generation checks alone cannot
-prove game-memory safety. Registration and natural MCM hooks also remain
-unavailable pending independently validated ABI and forwarding fixtures.
+The 0.3.1 registration observer installs only when a valid passive request
+is present before Skyrim starts. It independently matches the released
+SKSE DLL hash, exact native descriptors, callback pointers, vtable slots and
+code signatures before atomically replacing per-descriptor callback pointers.
+The callback slot at offset `0x50` and short-signature flag at offset `0x58`
+were verified in the 18 registration constructors of the matching binary.
+It forwards the original exactly once and records bounded copied parameters,
+including numeric key bits, control names, a FormID or alias ID when available,
+and whether the invocation occurred during the selected load. It cannot infer
+the calling script, VM handle, or whether the registration mutation succeeded.
+The dedicated reporter publishes debounced, atomic snapshots of copied events;
+`observed` means all 18 hooks are installed with no dropped events at the time
+of publication. It does not imply a complete list of current keybindings.
+
+The raw recipient and control-map snapshots remain unavailable until engine
+thread confinement is substantiated. SKSE's 2.0.20 NewGame notification is sent
+after the engine reset, so the controlled trial must load the requested save
+once without switching saves or starting a new game. Existing saved registrations
+remain available through the offline co-save reader. Natural MCM observations
+need an independently validated hook; the registration observer dispatches
+no menu callbacks.
 See [`passive_capture.cpp`](../../skse/KeybindDiscovery/src/passive_capture.cpp),
 [`passive_protocol.h`](../../skse/KeybindDiscovery/src/passive_protocol.h) and
+[`registration_hooks.cpp`](../../skse/KeybindDiscovery/src/registration_hooks.cpp),
 [`probe_passive_keybinds.py`](../../tools/probe_passive_keybinds.py).
-Native and Python protocol tests validate this scaffold without a new Skyrim
-run. A live passive trial follows the compatibility gate.
+The native and Python protocol tests exercise the 0.3.1 observer contract.
+For live verification, stage the DLL and matching request, launch the selected
+profile, load the selected ESS, wait through a controlled passive interval,
+preserve the final runtime report and SKSE log, then exit without saving.
+Validate the preserved request and report with `probe_passive_keybinds analyze`
+and compare the original ESS/co-save hashes. A successful live trial still
+requires an independent check of original-call behavior and attribution.
+
+An independent ABI audit also located a possible natural SkyUI observer
+at the original SKSE `UIInvokeDelegate::Run` boundary. The matching 2.0.20
+source and binary describe a serialized UI queue that invokes the original
+command and deletes it afterward. The NAC archived `SKI_ConfigBase.pex`
+was verified to write option flags, label buffers and numeric value buffers
+followed by a bounded flush of at most 128 options. Page and menu titles
+are separate commands, so a future observer must correlate only complete
+sequences and preserve ambiguous ownership. This is a follow-on feasibility
+finding, with no UI hook installed in 0.3.1. See #101 for the sanitized audit
+checkpoint.
+
+The 0.3.1 local Debug build, two native protocol tests, 1,051 offscreen
+Python tests, eleven viewer tests and an independent static review passed.
+The registration DLL and request are retained for the controlled NAC test.
+The workstation was locked during this checkpoint, so no live deployment,
+callback observations or changes to the existing saves were performed.
 
 ## Evidence available from the co-save
 
