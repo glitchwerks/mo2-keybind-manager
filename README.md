@@ -317,6 +317,22 @@ asynchronous changes. Derive click positions from widget geometry and the
 active Qt style. Mock external effects such as clipboard writes and file
 manager launches at the OS boundary.
 
+### Release UI checks
+
+From the repository root with PyQt6 installed, run `python -m tools.release_checks`.
+The [runner](tools/release_checks.py) requires offscreen Qt and uses temporary
+synthetic profiles. It writes `dist/ui-release.md` and publishes the same
+Markdown in the first Python job's GitHub Actions summary. It does not
+launch MO2 or Skyrim, edit a real profile or post to GitHub.
+
+The report maps [#79](https://github.com/glitchwerks/mo2-keybind-manager/issues/79)
+to named tests. A scenario may cover multiple IDs. Each ID requires all
+its scenarios to pass. Missing, skipped and failed scripts make the command
+fail. A failed assertion counts as exercised. Missing and skipped checks
+do not. Checks 05 and 06 require complete key cells at 1280 px with the
+sidebar open and collapsed, and at 1800 px with the sidebar open (#81).
+Additional 1.4 checks cover the context tree and viewer shortcut picker.
+
 Before each release, [review UI automation candidates](docs/CONTRIBUTING.md#review-ui-automation-candidates).
 Compare new interactions and manual test results with existing coverage,
 then record the outcome in the release tracker or PR.
