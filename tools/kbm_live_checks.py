@@ -355,9 +355,11 @@ def _target(org):
     package = root / "plugins" / "keybind_manager"
     require(Path(plugin_tools.__file__).resolve().parent == package.resolve(),
             "Keybind Manager is not from this MO2 installation")
+    instance = Path(org.basePath())
+    require(instance.is_absolute() and instance.is_dir(), "Invalid MO2 instance base directory")
     profile = org.profileName()
     require(profile and profile == org.profile().name(), "No stable profile")
-    return Target(str(root), profile, plugin_tools.VERSION.canonicalString(),
+    return Target(str(instance.resolve()), profile, plugin_tools.VERSION.canonicalString(),
                   read_build() or "")
 
 
@@ -376,7 +378,7 @@ def display(org, parent) -> None:
         f"Instance — {target.instance}\nProfile — {target.profile}\n"
         f"Keybind Manager {target.version} · {target.build or 'unstamped'}\n\n"
         "Run live checks using private settings? The tool will reopen "
-        "the dialog and write a local report in MO2/logs."
+        "the dialog and write a report in the instance’s logs folder."
     )
     buttons = QMessageBox.StandardButton
     if QMessageBox.question(parent, TITLE, question, buttons.Yes | buttons.No,
@@ -414,6 +416,7 @@ def display(org, parent) -> None:
     report = run(target, lambda: _target(org), read, make, save)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     path = Path(target.instance, "logs", f"kbm-live-{stamp}.json")
+    path.parent.mkdir(exist_ok=True)
     with path.open("x", encoding="utf-8") as output:
         json.dump(report, output, indent=2, ensure_ascii=False)
     if report["blockers"]:

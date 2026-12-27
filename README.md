@@ -344,15 +344,16 @@ then record the outcome in the release tracker or PR.
    The helper is for local testing and stays outside the release ZIP.
 2. Start MO2, select the test profile and close any open Keybind Manager
    dialog. Choose **Tools → Keybind Manager live checks**. Confirm the
-   instance, profile, version and build. For an unstamped ZIP, verify the
-   installed release separately. Decline if anything differs.
+   instance base directory, profile, version and build. For an unstamped ZIP,
+   verify the installed release separately. Decline if anything differs.
 3. Optionally choose a save with a supported plugin default and an overlap.
    Wait for the result. The tool scans the active profile with a private
    copy of the dialog settings. It checks category counts, rescans with
    filters active and exercises available conflict owners and saved keys.
    It never edits mods, saves or the viewer shortcut.
-4. Review the local `logs/kbm-live-*.json` report in MO2. It includes the
-   profile name, counts, skips and blockers. Keep it private. The tool
+4. Review `logs/kbm-live-*.json` under the confirmed instance base directory.
+   The helper creates the `logs` folder if needed. Keep the report private.
+   It includes the profile name, counts, skips and blockers. The tool
    compares MO2 settings and reopens the dialog with a fresh copy even
    after a failed run when the target and settings are still unchanged.
    Treat missing evidence, any blocker or `restored: false` as unresolved.

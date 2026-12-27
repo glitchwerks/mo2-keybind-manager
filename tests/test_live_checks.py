@@ -64,6 +64,38 @@ class TestLiveChecks(unittest.TestCase):
         self.assertNotIn("Wheeler", json.dumps(report))
         self.assertNotIn(ui.GOLDEN, json.dumps(report))
 
+    def test_instance_identity_is_independent_of_the_plugin_installation(self) -> None:
+        """Guard the selected instance even when two hosts share an executable."""
+        from unittest.mock import Mock, patch
+        from PyQt6.QtCore import QCoreApplication
+
+        with TempTree({"install/ModOrganizer.exe": "", "instance/profile.ini": ""}) as root:
+            install = Path(root, "install")
+            instance = Path(root, "instance").resolve()
+            org = Mock()
+            org.basePath.return_value = str(instance)
+            org.profileName.return_value = org.profile.return_value.name.return_value = "Test"
+            plugin_tools = Mock()
+            plugin_tools.__file__ = str(install / "plugins/keybind_manager/plugin_tools.py")
+            plugin_tools.VERSION.canonicalString.return_value = "1.5.0"
+            with patch.object(QCoreApplication, "applicationFilePath",
+                              return_value=str(install / "ModOrganizer.exe")), \
+                    patch("keybind_manager.plugin_tools", plugin_tools, create=True):
+                target = live._target(org)
+                self.assertEqual(target.instance, str(instance))
+                org.basePath.return_value = root
+                report = self.run_live(target=target, identify=lambda: live._target(org))
+                self.assertTrue(report["blockers"])
+                self.assertEqual(self.opened, [])
+                for invalid in (".", str(instance / "missing")):
+                    org.basePath.return_value = invalid
+                    with self.assertRaises(live.CheckFailed):
+                        live._target(org)
+                org.basePath.return_value = str(instance)
+                plugin_tools.__file__ = str(instance / "plugins/keybind_manager/plugin_tools.py")
+                with self.assertRaises(live.CheckFailed):
+                    live._target(org)
+
     def test_changed_instance_profile_or_build_aborts_before_scan(self):
         for field in ("instance", "profile", "version", "build"):
             with self.subTest(field=field):
@@ -167,7 +199,6 @@ class TestLiveChecks(unittest.TestCase):
             org.persistent.side_effect = lambda _, key, default: self.settings.get(key, default)
             target = self.target._replace(instance=root)
             path = str(Path(root, "private.ess"))
-            Path(root, "logs").mkdir()
             with patch.object(live, "_target", return_value=target), \
                     patch.object(QMessageBox, "question",
                                  return_value=QMessageBox.StandardButton.Yes), \
