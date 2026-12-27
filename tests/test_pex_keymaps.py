@@ -199,6 +199,104 @@ class TestPexKeymaps(unittest.TestCase):
         self.assertEqual(candidate.key_expression.declaring_script, "Intermediate")
         self.assertEqual(candidate.key_expression.member, "::Key_var")
 
+    def test_typed_cross_script_auto_property_resolves_reference_and_member(self):
+        target = PexFixture()
+        target_object = parse_pex(
+            target.file(
+                [
+                    target.object(
+                        [],
+                        name="Controller",
+                        parent="Quest",
+                        fields=[target.field("::Key_var", "Int", target.integer(-1))],
+                        properties=[target.property("Key", "Int", "::Key_var")],
+                    )
+                ]
+            )
+        ).objects[0]
+        f = KeymapFixture()
+        get = b"\x1c" + f.ident("Key") + f.ident("controller") + f.ident("temp")
+        script = f.script(
+            [get, f.keymap(f.ident("temp"))],
+            fields=[f.field("controller", "Controller", b"\x00")],
+        )
+        self.assertEqual(find_keymap_calls(script)[0].key_expression.kind, "unknown")
+        expression = find_keymap_calls(script, ancestors={"Controller": target_object})[
+            0
+        ].key_expression
+        self.assertEqual(expression.kind, "reference_member")
+        self.assertEqual(expression.receiver_script, "Controller")
+        self.assertEqual(expression.receiver_declaring_script, "Sample")
+        self.assertEqual(expression.receiver_member, "controller")
+        self.assertEqual(expression.declaring_script, "Controller")
+        self.assertEqual(expression.member, "::Key_var")
+
+    def test_cross_receiver_local_with_conflicting_assignments_stays_unresolved(self):
+        target = PexFixture()
+        target_object = parse_pex(
+            target.file(
+                [
+                    target.object(
+                        [],
+                        name="Controller",
+                        parent="Quest",
+                        fields=[target.field("::Key_var", "Int", target.integer(-1))],
+                        properties=[target.property("Key", "Int", "::Key_var")],
+                    )
+                ]
+            )
+        ).objects[0]
+        f = KeymapFixture()
+        get = b"\x1c" + f.ident("Key") + f.ident("receiver") + f.ident("temp")
+        code = [
+            f.jump_if(3),
+            f.assign("receiver", f.ident("first")),
+            f.jump(2),
+            f.assign("receiver", f.ident("second")),
+            get,
+            f.keymap(f.ident("temp")),
+        ]
+        func = f.function(
+            "OnPageReset",
+            code,
+            params=(("cond", "Bool"),),
+            locals_=(("receiver", "Controller"), ("temp", "Int")),
+        )
+        script = parse_pex(
+            f.file(
+                [
+                    f.object(
+                        [("", [func])],
+                        fields=[
+                            f.field("first", "Controller", b"\x00"),
+                            f.field("second", "Controller", b"\x00"),
+                        ],
+                    )
+                ]
+            )
+        )
+        expression = find_keymap_calls(script, ancestors={"Controller": target_object})[
+            0
+        ].key_expression
+        self.assertEqual(expression.kind, "unknown")
+
+    def test_int_array_key_requires_typed_member_and_literal_index(self):
+        f = KeymapFixture()
+        get = b"\x20" + f.ident("temp") + f.ident("keys") + f.integer(2)
+        script = f.script(
+            [get, f.keymap(f.ident("temp"))], fields=[f.field("keys", "Int[]", b"\x00")]
+        )
+        expression = find_keymap_calls(script)[0].key_expression
+        self.assertEqual(expression.kind, "array_member")
+        self.assertEqual((expression.member, expression.array_index), ("keys", 2))
+        f = KeymapFixture()
+        get = b"\x20" + f.ident("temp") + f.ident("keys") + f.ident("index")
+        script = f.script(
+            [get, f.keymap(f.ident("temp"))],
+            fields=[f.field("keys", "Int[]", b"\x00"), f.field("index", "Int", f.integer(2))],
+        )
+        self.assertEqual(find_keymap_calls(script)[0].key_expression.kind, "unknown")
+
     def test_unreachable_call_and_wrong_signature_are_not_classified(self):
         f = KeymapFixture()
         wrong = f.call(23, [f.ident("AddKeyMapOption"), f.ident("self"), f.ident("dst")], [])
@@ -220,6 +318,47 @@ class TestPexKeymaps(unittest.TestCase):
 
 
 class TestLoosePexPilot(unittest.TestCase):
+    def test_cross_reference_loads_exact_winning_target_script(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            mods = base / "mods"
+            for name in ("Interface", "Controller Patch", "Controller Original"):
+                (mods / name / "Scripts").mkdir(parents=True)
+            f = KeymapFixture()
+            get = b"\x1c" + f.ident("Key") + f.ident("controller") + f.ident("temp")
+            fn = f.function(
+                "OnPageReset", [get, f.keymap(f.ident("temp"))], locals_=(("temp", "Int"),)
+            )
+            data = f.file(
+                [f.object([("", [fn])], fields=[f.field("controller", "Controller", b"\x00")])]
+            )
+            (mods / "Interface" / "Scripts" / "Sample.pex").write_bytes(data)
+            for name, member in (
+                ("Controller Patch", "CurrentKey"),
+                ("Controller Original", "OldKey"),
+            ):
+                target = PexFixture()
+                data = target.file(
+                    [
+                        target.object(
+                            [],
+                            name="Controller",
+                            parent="Quest",
+                            fields=[target.field(member, "Int", target.integer(-1))],
+                            properties=[target.property("Key", "Int", member)],
+                        )
+                    ]
+                )
+                (mods / name / "Scripts" / "Controller.pex").write_bytes(data)
+            modlist = base / "modlist.txt"
+            modlist.write_text(
+                "+Interface\n+Controller Patch\n+Controller Original\n", encoding="utf-8"
+            )
+            (site,) = scan_loose_candidates(modlist, mods, {"Interface"})["sites"]
+            self.assertEqual(site["key_expression"]["kind"], "reference_member")
+            self.assertEqual(site["key_expression"]["member"], "CurrentKey")
+            self.assertEqual(site["receiver_winning_provider"], "Controller Patch")
+
     def test_output_rejects_mod_sources_and_existing_aliases(self):
         import os
 

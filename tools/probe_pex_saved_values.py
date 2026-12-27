@@ -12,7 +12,7 @@ from pathlib import Path
 from keybind_manager.discovery import MAX_REPORT_BYTES, load_report
 from keybind_manager.keycodes import is_valid_code
 from keybind_manager.parsers.ess import LIMIT, Save, read_save
-from keybind_manager.parsers.save_keys import MemberQuery, read_int_members, script_static_forms
+from keybind_manager.parsers.save_keys import MemberQuery, read_typed_members, script_static_forms
 
 _MAX_SITES = 65_536
 _MAX_SAVES = 64
@@ -47,7 +47,7 @@ def _member_sites(report: dict) -> list[tuple[int, dict]]:
         value_type = expression.get("type")
         if (
             site.get("kind") == "keymap"
-            and expression.get("kind") == "member"
+            and expression.get("kind") in ("member", "reference_member", "array_member")
             and isinstance(value_type, str)
             and value_type.casefold() == "int"
         ):
@@ -68,19 +68,52 @@ def analyze_saved_values(report: dict, save: Save) -> dict:
     """
     selected = _member_sites(report)
     locators = {}
+    references = {}
+    arrays = {}
     for index, site in selected:
         expression = site["key_expression"]
         locator = site.get("script"), expression.get("declaring_script"), expression.get("member")
-        if all(_valid_locator(name) for name in locator):
-            locators[index] = locator
+        if not all(_valid_locator(name) for name in locator):
+            continue
+        if expression["kind"] == "reference_member":
+            receiver = tuple(
+                expression.get(name)
+                for name in ("receiver_script", "receiver_declaring_script", "receiver_member")
+            )
+            if not all(_valid_locator(name) for name in receiver):
+                continue
+            references[index] = receiver
+        elif expression["kind"] == "array_member":
+            element = expression.get("array_index")
+            if type(element) is not int or not 0 <= element < LIMIT // 5:
+                continue
+            arrays[index] = element
+        locators[index] = locator
 
     forms = script_static_forms(save, dict.fromkeys(locator[0] for locator in locators.values()))
     queries = {}
+    reference_queries = {}
     for index, (script, declaring, member) in locators.items():
         candidates = forms[script]
         if len(candidates) == 1:
-            queries[index] = MemberQuery(candidates[0], script, declaring, member)
-    values = read_int_members(save, queries.values())
+            if index in references:
+                receiver_type, receiver_declaring, receiver_member = references[index]
+                reference_queries[index] = MemberQuery(
+                    candidates[0], script, receiver_declaring, receiver_member, receiver_type
+                )
+            elif index in arrays:
+                queries[index] = MemberQuery(
+                    candidates[0], script, declaring, member, "Int[]", arrays[index]
+                )
+            else:
+                queries[index] = MemberQuery(candidates[0], script, declaring, member)
+    reference_results = read_typed_members(save, reference_queries.values())
+    for index, reference_query in reference_queries.items():
+        target = reference_results[reference_query].reference
+        if target is not None:
+            _, declaring, member = locators[index]
+            queries[index] = MemberQuery(target.form, target.script, declaring, member)
+    values = read_typed_members(save, queries.values())
 
     observations = []
     statuses = Counter()
@@ -88,9 +121,21 @@ def analyze_saved_values(report: dict, save: Save) -> dict:
     for index, _ in selected:
         locator = locators.get(index)
         query = queries.get(index)
+        reference_query = reference_queries.get(index)
         row = {"site_index": index, "raw_value": None}
+        if index in arrays:
+            row["array_index"] = arrays[index]
+        if reference_query is not None:
+            reference_result = reference_results[reference_query]
+            row["source_save_local_form"] = f"{reference_query.form:08X}"
+            if reference_result.reference is not None:
+                row["reference_instance_id"] = f"{reference_result.reference.instance_id:016X}"
         if locator is None:
             status = "invalid_locator"
+        elif reference_query is not None and query is None:
+            row["static_form_count"] = 1
+            row["reason"] = str(reference_results[reference_query].reason)
+            status = "unresolved_reference"
         elif query is None:
             count = len(forms[locator[0]])
             row["static_form_count"] = count
@@ -117,7 +162,10 @@ def analyze_saved_values(report: dict, save: Save) -> dict:
     return {
         "summary": {
             "selected_sites": len(selected),
-            "unique_static_form_sites": len(queries),
+            "unique_static_form_sites": len(queries.keys() | reference_queries.keys()),
+            "reference_member_sites": len(references),
+            "resolved_reference_sites": len(queries.keys() & reference_queries.keys()),
+            "array_member_sites": len(arrays),
             "status_counts": dict(statuses),
             "unknown_raw_value_counts": dict(unknown),
         },

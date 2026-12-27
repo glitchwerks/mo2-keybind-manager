@@ -1,4 +1,4 @@
-"""Read verified integer members from Skyrim SE Papyrus instances."""
+"""Read exact typed members from Skyrim SE Papyrus instances."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from .ess import LIMIT, Reader, Save, read_save
 from .plugin_defaults import Rule, rules_for
 
 _MAX_STATIC_FORMS = 65_536
+_MAX_ARRAY_HEADERS = 65_536
 
 
 @dataclass(frozen=True)
@@ -26,12 +27,16 @@ class MemberQuery:
     ``form`` is a resolved, save-local full or light FormID. An auto-property
     uses its backing member (for example ``::PresetKey_var``). The caller
     establishes the binding semantics and the identity of the target form.
+    An optional type selects an exact String or object reference. An Int[]
+    query additionally requires a literal, zero-based ``array_index``.
     """
 
     form: int
     script: str
     declaring_script: str
     member: str
+    value_type: str = "Int"
+    array_index: int | None = None
 
 
 class MemberIssue(StrEnum):
@@ -43,6 +48,9 @@ class MemberIssue(StrEnum):
     MISSING_MEMBER = "missing_member"
     AMBIGUOUS_MEMBER = "ambiguous_member"
     NON_INTEGER = "non_integer"
+    TYPE_MISMATCH = "type_mismatch"
+    UNRESOLVED_REFERENCE = "unresolved_reference"
+    UNRESOLVED_ARRAY = "unresolved_array"
     UNSUPPORTED_FORM = "unsupported_form"
     MISSING_INSTANCE = "missing_instance"
     AMBIGUOUS_INSTANCE = "ambiguous_instance"
@@ -52,12 +60,22 @@ class MemberIssue(StrEnum):
 
 
 @dataclass(frozen=True)
-class MemberResult:
-    """Raw signed integer, or an unresolved reason and diagnostic detail."""
+class ReferenceTarget:
+    """Exact serialized Papyrus reference to one static script attachment."""
 
-    value: int | None = None
+    script: str
+    form: int
+    instance_id: int
+
+
+@dataclass(frozen=True)
+class MemberResult:
+    """Exact typed scalar or static instance reference, with unresolved diagnostics."""
+
+    value: int | str | None = None
     reason: MemberIssue | None = None
     detail: str = ""
+    reference: ReferenceTarget | None = None
 
 
 @dataclass(frozen=True)
@@ -75,14 +93,21 @@ class _ClassLayout:
     leave: int
 
 
-def _definitions(reader: Reader) -> tuple[list[bytes], dict[int, tuple[int, memoryview]]]:
+def _definitions(
+    reader: Reader, originals: list[bytes] | None = None
+) -> tuple[list[bytes], dict[int, tuple[int, memoryview]]]:
     """Index script definitions while retaining views of the member tables."""
     if reader.short() not in (2, 3, 4, 5, 6):
         raise ValueError("unsupported Papyrus version")
     count = reader.uint()
     if count > 1_000_000:
         raise ValueError("unsupported Papyrus string count")
-    strings = [reader.string().lower() for _ in range(count)]
+    strings = []
+    for _ in range(count):
+        raw = reader.string()
+        if originals is not None:
+            originals.append(raw)
+        strings.append(raw.lower())
     definitions = {}
     count = reader.uint()
     if count > len(strings):
@@ -201,14 +226,17 @@ def _layouts(
 
 
 def _member_slots(
-    reader: Reader, queries: tuple[MemberQuery, ...], results: dict[MemberQuery, MemberResult]
-) -> dict[MemberQuery, _MemberSlot]:
+    reader: Reader,
+    queries: tuple[MemberQuery, ...],
+    results: dict[MemberQuery, MemberResult],
+    originals: list[bytes] | None,
+) -> tuple[dict[MemberQuery, _MemberSlot], list[bytes]]:
     """Index only requested declarations and resolve each exact inherited slot."""
-    strings, definitions = _definitions(reader)
+    strings, definitions = _definitions(reader, originals)
     requested = {
         name.encode().lower()
         for query in queries
-        for name in (query.script, query.declaring_script)
+        for name in (query.script, query.declaring_script, query.value_type)
     }
     scripts = defaultdict(list)
     for script in definitions:
@@ -243,10 +271,8 @@ def _member_slots(
                 key = declaring, member
                 if key in members:
                     members[key] = MemberResult(reason=MemberIssue.AMBIGUOUS_MEMBER)
-                elif strings[kind] != b"int":
-                    members[key] = MemberResult(reason=MemberIssue.NON_INTEGER)
                 else:
-                    members[key] = index
+                    members[key] = index, strings[kind]
 
     layouts = _layouts((attached for attached, _, _ in resolved.values()), strings, definitions)
     slots = {}
@@ -265,21 +291,49 @@ def _member_slots(
         elif field is None:
             results[query] = MemberResult(reason=MemberIssue.MISSING_MEMBER)
         else:
-            slots[query] = _MemberSlot(attached, declaration.offset + field, layout.total)
-    return slots
+            index, field_type = field
+            expected = query.value_type.encode().lower()
+            valid_array = (
+                expected == b"int[]"
+                and type(query.array_index) is int
+                and 0 <= query.array_index < LIMIT // 5
+            )
+            valid_scalar = query.array_index is None and (
+                expected in (b"int", b"string") or len(scripts.get(expected, [])) == 1
+            )
+            if field_type != expected or not (valid_array or valid_scalar):
+                reason = (
+                    MemberIssue.NON_INTEGER if expected == b"int" else MemberIssue.TYPE_MISMATCH
+                )
+                results[query] = MemberResult(reason=reason)
+            else:
+                slots[query] = _MemberSlot(attached, declaration.offset + index, layout.total)
+    return slots, strings
 
 
-def _skip_instance_sections(reader: Reader) -> None:
-    """Advance past the tables between instance headers and serialized members."""
-    reader.take(reader.uint() * 12)  # references
-    for _ in range(reader.uint()):  # arrays
-        reader.take(8)
+def _skip_instance_sections(
+    reader: Reader, capture_arrays: bool = False
+) -> tuple[int, dict[int, tuple[int, int]]]:
+    """Advance to instance data; retain bounded array headers only when queried."""
+    reference_count = reader.uint()
+    reader.take(reference_count * 12)
+    array_count = reader.uint()
+    arrays = {}
+    if capture_arrays and array_count > _MAX_ARRAY_HEADERS:
+        raise ValueError("Papyrus array header budget exceeded")
+    for _ in range(array_count):
+        eid = int.from_bytes(reader.take(8), "little")
         kind = reader.byte()
         if kind in (1, 7):
             reader.take(4)
-        reader.take(4)
+        length = reader.uint()
+        if capture_arrays:
+            if not eid or eid in arrays or length > LIMIT // 5:
+                raise ValueError("invalid or duplicate Papyrus array header")
+            arrays[eid] = kind, length
     reader.take(4)  # runtime
     reader.take(reader.uint() * 5)  # active scripts
+    return reference_count, arrays
 
 
 def _instances(
@@ -287,7 +341,7 @@ def _instances(
     save: Save,
     slots: dict[MemberQuery, _MemberSlot],
     results: dict[MemberQuery, MemberResult],
-) -> tuple[dict[int, list[MemberQuery]], int]:
+) -> tuple[dict[int, list[MemberQuery]], int, memoryview, int, dict[int, tuple[int, int]]]:
     """Match exact form/script pairs and reject duplicate target instance IDs."""
     count = reader.uint()
     records = reader.take(count * 20)
@@ -322,15 +376,23 @@ def _instances(
             results[query] = MemberResult(reason=MemberIssue.MISSING_INSTANCE)
         else:
             instances[eid].append(query)
-    _skip_instance_sections(reader)
-    return instances, count
+    references, arrays = _skip_instance_sections(
+        reader, any(query.array_index is not None for query in slots)
+    )
+    return instances, count, records, references, arrays
 
 
-def _value(reader: Reader, selected: bool) -> int | None:
-    """Advance by the serialized type, yielding only selected integer values."""
+def _value(reader: Reader, selected: bool) -> tuple[int, int | tuple[int, int] | None]:
+    """Advance by serialized type and decode only explicitly requested members."""
     kind = reader.byte()
     if selected and kind == 3:
-        return int.from_bytes(reader.take(4), "little", signed=True)
+        return kind, int.from_bytes(reader.take(4), "little", signed=True)
+    if selected and kind == 2:
+        return kind, reader.uint()
+    if selected and kind == 1:
+        return kind, (reader.uint(), int.from_bytes(reader.take(8), "little"))
+    if selected and kind == 13:
+        return kind, int.from_bytes(reader.take(8), "little")
     if kind in (0, 2, 3, 4, 5):
         reader.take(4)
     elif kind in (1, 7, 11, 17):
@@ -339,7 +401,42 @@ def _value(reader: Reader, selected: bool) -> int | None:
         reader.take(8)
     else:
         raise ValueError(f"unsupported Papyrus variable type {kind}")
-    return None
+    return kind, None
+
+
+def _typed_value(
+    query: MemberQuery,
+    kind: int,
+    raw: int | tuple[int, int] | None,
+    strings: list[bytes],
+    originals: list[bytes] | None,
+    links: dict[MemberQuery, int],
+) -> MemberResult:
+    expected = query.value_type.encode().lower()
+    if expected == b"int":
+        return (
+            MemberResult(value=raw)
+            if kind == 3 and type(raw) is int
+            else MemberResult(reason=MemberIssue.NON_INTEGER)
+        )
+    if expected == b"string":
+        if kind == 2 and type(raw) is int and originals is not None and raw < len(originals):
+            try:
+                return MemberResult(value=originals[raw].decode("utf-8"))
+            except UnicodeDecodeError:
+                return MemberResult(reason=MemberIssue.INVALID_DATA)
+        return MemberResult(reason=MemberIssue.TYPE_MISMATCH)
+    if expected == b"int[]":
+        if kind == 13 and type(raw) is int and raw:
+            links[query] = raw
+            return MemberResult()
+        return MemberResult(reason=MemberIssue.UNRESOLVED_ARRAY)
+    if kind == 1 and isinstance(raw, tuple):
+        type_index, target = raw
+        if target and type_index < len(strings) and strings[type_index] == expected:
+            links[query] = target
+            return MemberResult()
+    return MemberResult(reason=MemberIssue.UNRESOLVED_REFERENCE)
 
 
 def _read_instance_data(
@@ -348,9 +445,12 @@ def _read_instance_data(
     count: int,
     slots: dict[MemberQuery, _MemberSlot],
     results: dict[MemberQuery, MemberResult],
-) -> None:
+    strings: list[bytes],
+    originals: list[bytes] | None,
+) -> dict[MemberQuery, int]:
     """Scan serialized instance data once, reading only verified member slots."""
     seen = set()
+    links = {}
     for _ in range(count):
         eid = int.from_bytes(reader.take(8), "little")
         flags = reader.byte()
@@ -362,49 +462,146 @@ def _read_instance_data(
             if eid in seen or size != slots[queries[0]].total:
                 for query in queries:
                     results[query] = MemberResult(reason=MemberIssue.INVALID_DATA)
+                    links.pop(query, None)
             else:
                 for query in queries:
                     targets[slots[query].index].append(query)
             seen.add(eid)
         for index in range(size):
             selected = targets.get(index, ())
-            value = _value(reader, bool(selected))
+            kind, raw = _value(reader, bool(selected))
             for query in selected:
-                results[query] = (
-                    MemberResult(value=value)
-                    if value is not None
-                    else MemberResult(reason=MemberIssue.NON_INTEGER)
-                )
+                results[query] = _typed_value(query, kind, raw, strings, originals, links)
     for eid, queries in instances.items():
         if eid not in seen:
             for query in queries:
                 results[query] = MemberResult(reason=MemberIssue.MISSING_DATA)
+    return links
 
 
-def read_int_members(save: Save, queries: Iterable[MemberQuery]) -> dict[MemberQuery, MemberResult]:
-    """Resolve a batch of exact integer members with one shared Papyrus scan.
+def _resolve_reference_targets(
+    save: Save,
+    records: memoryview,
+    strings: list[bytes],
+    links: dict[MemberQuery, int],
+    results: dict[MemberQuery, MemberResult],
+) -> None:
+    """Resolve exact serialized IDs, never choosing by class name alone."""
+    links = {query: eid for query, eid in links.items() if query.array_index is None}
+    if not links:
+        return
+    wanted = set(links.values())
+    matches = {}
+    for eid, script, ref in struct.iter_unpack("<QI4x3sx", records):
+        if eid in wanted:
+            if eid in matches or script >= len(strings):
+                matches[eid] = None
+            else:
+                matches[eid] = strings[script], save.resolve(int.from_bytes(ref, "big"))
+    for query, eid in links.items():
+        target = matches.get(eid)
+        if (
+            target is not None
+            and target[0] == query.value_type.encode().lower()
+            and target[1] is not None
+            and 0 < target[1] < 0xFF000000
+        ):
+            results[query] = MemberResult(
+                reference=ReferenceTarget(query.value_type, target[1], eid)
+            )
+        else:
+            results[query] = MemberResult(reason=MemberIssue.UNRESOLVED_REFERENCE)
+
+
+def _resolve_array_values(
+    reader: Reader,
+    reference_count: int,
+    arrays: dict[int, tuple[int, int]],
+    links: dict[MemberQuery, int],
+    results: dict[MemberQuery, MemberResult],
+) -> None:
+    """Resolve literal indices in serialized Int arrays by their exact IDs.
+
+    Layout cross-checked against FallrimTools' Papyrus.java and ArrayInfo.java:
+    reference data precedes array data; each array's header describes its data length.
+    """
+    selected = defaultdict(lambda: defaultdict(list))
+    for query, eid in links.items():
+        if query.array_index is None:
+            continue
+        header = arrays.get(eid)
+        if header is None or header[0] != 3 or query.array_index >= header[1]:
+            results[query] = MemberResult(reason=MemberIssue.UNRESOLVED_ARRAY)
+        else:
+            selected[eid][query.array_index].append(query)
+    if not selected:
+        return
+    for _ in range(reference_count):
+        reader.take(8)
+        flags = reader.byte()
+        reader.take(12 if flags & 4 else 8)
+        for _ in range(reader.uint()):
+            _value(reader, False)
+    seen = set()
+    for _ in arrays:
+        eid = int.from_bytes(reader.take(8), "little")
+        if eid in seen or eid not in arrays:
+            raise ValueError("invalid or duplicate Papyrus array data ID")
+        seen.add(eid)
+        targets = selected.get(eid, {})
+        for index in range(arrays[eid][1]):
+            queries = targets.get(index, ())
+            kind, raw = _value(reader, bool(queries))
+            for query in queries:
+                results[query] = (
+                    MemberResult(value=raw)
+                    if kind == 3 and type(raw) is int
+                    else MemberResult(reason=MemberIssue.TYPE_MISMATCH)
+                )
+
+
+def read_typed_members(
+    save: Save, queries: Iterable[MemberQuery]
+) -> dict[MemberQuery, MemberResult]:
+    """Resolve exact Int/String members, Int array elements and static references.
 
     Only static forms are supported. Unknown member values remain unresolved;
     malformed serialized data invalidates the batch, including earlier reads.
-    Raw integers are returned without inferring their keybind semantics.
+    Object references require the declared and serialized script type to match
+    the target header exactly. Raw values have no inferred keybind semantics.
     """
     unique = tuple(dict.fromkeys(queries))
     if not unique:
         return {}
     results = {}
     reader = Reader(save.papyrus)
+    originals = [] if any(query.value_type.casefold() == "string" for query in unique) else None
     try:
         if len(save.papyrus) > LIMIT:
             raise ValueError("Papyrus data exceeds the 128 MiB limit")
-        slots = _member_slots(reader, unique, results)
-        instances, count = _instances(reader, save, slots, results)
-        _read_instance_data(reader, instances, count, slots, results)
+        slots, strings = _member_slots(reader, unique, results, originals)
+        instances, count, records, reference_count, arrays = _instances(
+            reader, save, slots, results
+        )
+        links = _read_instance_data(reader, instances, count, slots, results, strings, originals)
+        _resolve_reference_targets(save, records, strings, links, results)
+        _resolve_array_values(reader, reference_count, arrays, links, results)
     except (ValueError, IndexError, struct.error) as exc:
         return {
             query: MemberResult(reason=MemberIssue.MALFORMED_SAVE, detail=str(exc))
             for query in unique
         }
     return results
+
+
+def read_int_members(save: Save, queries: Iterable[MemberQuery]) -> dict[MemberQuery, MemberResult]:
+    """Resolve only Int queries through the shared typed Papyrus reader."""
+    unique = tuple(dict.fromkeys(queries))
+    if any(
+        query.value_type.casefold() != "int" or query.array_index is not None for query in unique
+    ):
+        raise ValueError("read_int_members requires Int queries")
+    return read_typed_members(save, unique)
 
 
 def saved_code(save: Save, rule: Rule) -> int:

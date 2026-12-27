@@ -17,7 +17,7 @@ FORM = 0x01000D6A
 OTHER_FORM = 0xFE002800
 
 
-def papyrus_save(definitions, instances, data, *, forms=(FORM, OTHER_FORM)) -> Save:
+def papyrus_save(definitions, instances, data, *, forms=(FORM, OTHER_FORM), arrays=()) -> Save:
     """Build just the Papyrus block, FormID array and plugin context."""
     strings = [b""]
 
@@ -36,12 +36,37 @@ def papyrus_save(definitions, instances, data, *, forms=(FORM, OTHER_FORM)) -> S
     instances_blob = pack("<I", len(instances))
     for eid, script, ref in instances:
         instances_blob += pack("<QII", eid, index(script), 0) + ref.to_bytes(3, "big") + b"\0"
+    data_blob = b""
+    for eid, values in data:
+        data_blob += pack("<QBIIII", eid, 4, 0, 0, 0, len(values))
+        for kind, value in values:
+            if kind == 1:
+                type_, target = value
+                data_blob += pack("<BIQ", kind, index(type_), target)
+            elif kind == 2 and isinstance(value, str):
+                data_blob += pack("<BI", kind, index(value))
+            elif kind == 13:
+                data_blob += pack("<BQ", kind, value)
+            else:
+                data_blob += pack("<Bi", kind, value)
+    array_headers = pack("<I", len(arrays))
+    array_data = b""
+    for eid, kind, values in arrays:
+        array_headers += pack("<QBI", eid, kind, len(values))
+        array_data += pack("<Q", eid)
+        array_data += b"".join(pack("<Bi", variable_kind, value) for variable_kind, value in values)
     header = pack("<HI", 2, len(strings)) + b"".join(map(string, strings))
     # refs, arrays, runtime and active scripts precede the instance data.
-    papyrus = header + definitions_blob + instances_blob + pack("<4I", 0, 0, 0, 0)
-    for eid, values in data:
-        papyrus += pack("<QBIIII", eid, 4, 0, 0, 0, len(values))
-        papyrus += b"".join(pack("<Bi", kind, value) for kind, value in values)
+    papyrus = (
+        header
+        + definitions_blob
+        + instances_blob
+        + pack("<I", 0)
+        + array_headers
+        + pack("<2I", 0, 0)
+        + data_blob
+        + array_data
+    )
     return Save({}, memoryview(b"".join(pack("<I", f) for f in forms)), memoryview(papyrus))
 
 
@@ -68,6 +93,83 @@ def example_save():
 
 
 class TestPapyrusMembers(unittest.TestCase):
+    def test_int_array_element_requires_exact_serialized_array_and_index(self):
+        definitions = [("Menu", "", [("Keys", "Int[]")])]
+        data = [(10, [(13, 99)])]
+        saved = papyrus_save(
+            definitions,
+            [(10, "Menu", 1)],
+            data,
+            arrays=[(77, 3, [(3, 42)]), (99, 3, [(3, 30), (3, 38)])],
+        )
+        first = save_keys.MemberQuery(FORM, "Menu", "Menu", "Keys", "Int[]", 0)
+        second = save_keys.MemberQuery(FORM, "Menu", "Menu", "Keys", "Int[]", 1)
+        outside = save_keys.MemberQuery(FORM, "Menu", "Menu", "Keys", "Int[]", 2)
+        values = save_keys.read_typed_members(saved, [first, second, outside])
+        self.assertEqual(values[first].value, 30)
+        self.assertEqual(values[second].value, 38)
+        self.assertIsNone(values[outside].value)
+        self.assertIsNotNone(values[outside].reason)
+
+    def test_int_array_member_rejects_mismatched_element_and_header_type(self):
+        definitions = [("Menu", "", [("Keys", "Int[]")])]
+        data = [(10, [(13, 99)])]
+        query = save_keys.MemberQuery(FORM, "Menu", "Menu", "Keys", "Int[]", 0)
+        for arrays in ([(99, 3, [(4, 42)])], [(99, 4, [(4, 42)])], [(77, 3, [(3, 42)])]):
+            with self.subTest(arrays=arrays):
+                saved = papyrus_save(definitions, [(10, "Menu", 1)], data, arrays=arrays)
+                result = save_keys.read_typed_members(saved, [query])[query]
+                self.assertIsNone(result.value)
+                self.assertIsNotNone(result.reason)
+
+    def test_typed_object_reference_identifies_exact_target_instance(self):
+        definitions = [
+            ("Menu", "", [("Control", "Controller")]),
+            ("Controller", "", [("Key", "Int")]),
+        ]
+        instances = [(10, "Menu", 1), (20, "Controller", 2), (30, "Controller", 1)]
+        data = [(10, [(1, ("Controller", 20))]), (20, [(3, 38)]), (30, [(3, 42)])]
+        save = papyrus_save(definitions, instances, data)
+        reference = save_keys.MemberQuery(FORM, "Menu", "Menu", "Control", "Controller")
+        result = save_keys.read_typed_members(save, [reference])[reference]
+        self.assertEqual(result.reference.form, OTHER_FORM)
+        self.assertEqual(result.reference.script.casefold(), "controller")
+        self.assertEqual(result.reference.instance_id, 20)
+        self.assertIsNone(result.reason)
+
+    def test_reference_mismatch_missing_dynamic_and_duplicate_targets_do_not_resolve(self):
+        definitions = [
+            ("Menu", "", [("Control", "Controller")]),
+            ("Controller", "", []),
+            ("Other", "", []),
+        ]
+        reference = save_keys.MemberQuery(FORM, "Menu", "Menu", "Control", "Controller")
+        for targets, value in (
+            ([(20, "Other", 2)], ("Controller", 20)),
+            ([(20, "Controller", 2)], ("Other", 20)),
+            ([(20, "Controller", 2)], ("Controller", 99)),
+            ([(20, "Controller", 0x800001)], ("Controller", 20)),
+            ([(20, "Controller", 2), (20, "Other", 1)], ("Controller", 20)),
+        ):
+            with self.subTest(targets=targets, value=value):
+                instances = [(10, "Menu", 1), *targets]
+                data = [(10, [(1, value)]), *((eid, []) for eid, _, _ in targets)]
+                saved = papyrus_save(definitions, instances, data)
+                result = save_keys.read_typed_members(saved, [reference])[reference]
+                self.assertIsNone(result.reference)
+                self.assertIsNotNone(result.reason)
+
+    def test_saved_string_preserves_value_case_and_requires_exact_type(self):
+        definitions = [("Menu", "", [("FileName", "String"), ("NotString", "Int")])]
+        data = [(10, [(2, "../../../Quick Follower Commands.json"), (3, 12)])]
+        save = papyrus_save(definitions, [(10, "Menu", 1)], data)
+        name = save_keys.MemberQuery(FORM, "Menu", "Menu", "FileName", "String")
+        wrong_type = save_keys.MemberQuery(FORM, "Menu", "Menu", "NotString", "String")
+        results = save_keys.read_typed_members(save, [name, wrong_type])
+        self.assertEqual(results[name].value, "../../../Quick Follower Commands.json")
+        self.assertIsNone(results[wrong_type].value)
+        self.assertIsNotNone(results[wrong_type].reason)
+
     def test_static_script_forms_match_exact_names_and_retain_multiple_forms(self):
         result = save_keys.script_static_forms(
             example_save(), ["Leaf", "leaf", "Separate", "Base", "Missing"]

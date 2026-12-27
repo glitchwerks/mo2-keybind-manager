@@ -38,6 +38,67 @@ def site(
 
 
 class TestPexSavedValues(unittest.TestCase):
+    def test_cross_script_locator_follows_exact_saved_reference(self):
+        definitions = [
+            ("Menu", "", [("Control", "Controller")]),
+            ("Controller", "", [("Key", "Int")]),
+        ]
+        instances = [(10, "Menu", 1), (20, "Controller", 2), (30, "Controller", 1)]
+        data = [(10, [(1, ("Controller", 20))]), (20, [(3, 38)]), (30, [(3, 42)])]
+        candidate = site("Menu", "Key", declaring="Controller", expression="reference_member")
+        candidate["key_expression"].update(
+            receiver_script="Controller",
+            receiver_declaring_script="Menu",
+            receiver_member="Control",
+        )
+        report = {"schema": 1, "sites": [candidate]}
+        result = analyze_saved_values(report, papyrus_save(definitions, instances, data))
+        (row,) = result["observations"]
+        self.assertEqual(row["raw_value"], 38)
+        self.assertEqual(row["status"], "valid_key_value")
+        self.assertEqual(row["source_save_local_form"], "01000D6A")
+        self.assertEqual(row["save_local_form"], "FE002800")
+        self.assertEqual(row["reference_instance_id"], "0000000000000014")
+
+    def test_cross_script_missing_reference_does_not_guess_target_by_type(self):
+        definitions = [
+            ("Menu", "", [("Control", "Controller")]),
+            ("Controller", "", [("Key", "Int")]),
+        ]
+        instances = [(10, "Menu", 1), (20, "Controller", 2)]
+        data = [(10, [(1, ("Controller", 0))]), (20, [(3, 38)])]
+        candidate = site("Menu", "Key", declaring="Controller", expression="reference_member")
+        candidate["key_expression"].update(
+            receiver_script="Controller",
+            receiver_declaring_script="Menu",
+            receiver_member="Control",
+        )
+        result = analyze_saved_values(
+            {"schema": 1, "sites": [candidate]}, papyrus_save(definitions, instances, data)
+        )
+        (row,) = result["observations"]
+        self.assertEqual(row["status"], "unresolved_reference")
+        self.assertIsNone(row["raw_value"])
+
+    def test_array_member_literal_index_is_joined_as_typed_value(self):
+        saved = papyrus_save(
+            [("Menu", "", [("Keys", "Int[]")])],
+            [(10, "Menu", 1)],
+            [(10, [(13, 99)])],
+            arrays=[(99, 3, [(3, -1), (3, 38)])],
+        )
+        candidate = site("Menu", "Keys", expression="array_member")
+        candidate["key_expression"]["array_index"] = 1
+        invalid = site("Menu", "Keys", expression="array_member")
+        invalid["key_expression"]["array_index"] = True
+        rows = analyze_saved_values({"schema": 1, "sites": [candidate, invalid]}, saved)[
+            "observations"
+        ]
+        self.assertEqual(rows[0]["status"], "valid_key_value")
+        self.assertEqual(rows[0]["raw_value"], 38)
+        self.assertEqual(rows[0]["array_index"], 1)
+        self.assertEqual(rows[1]["status"], "invalid_locator")
+
     def test_ambiguous_missing_and_unknown_values_are_not_active_bindings(self):
         report = {
             "schema": 1,

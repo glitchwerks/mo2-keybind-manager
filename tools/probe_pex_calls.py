@@ -56,9 +56,32 @@ def _index_loose(modlist: Path, mods: Path, candidates: set[str]):
     return winners, candidate_files, missing_directories
 
 
+def _receiver_classes(script, winners) -> set[str]:
+    """Find declared types of non-self property receivers requiring metadata."""
+    result = set()
+    for obj in script.objects:
+        fields = {field.name.casefold(): field.type.casefold() for field in obj.fields}
+        for function in obj.functions:
+            locals_ = {
+                item.name.casefold(): item.type.casefold()
+                for item in (*function.parameters, *function.locals)
+            }
+            for instruction in function.instructions:
+                if instruction.opcode != "PROPGET":
+                    continue
+                receiver = instruction.operands[1]
+                if receiver.kind != "identifier" or not isinstance(receiver.value, str):
+                    continue
+                name = receiver.value.casefold()
+                type_ = locals_.get(name, fields.get(name, ""))
+                if name != "self" and type_ + ".pex" in winners:
+                    result.add(type_)
+    return result
+
+
 def _ancestors(script, winners, cache: dict[str, PexObject | None], errors: Counter):
-    """Resolve only identified loose ancestors, retaining no inferred archive winners."""
-    pending = [obj.parent for obj in script.objects]
+    """Resolve identified loose ancestors and property receiver class metadata."""
+    pending = sorted(_receiver_classes(script, winners)) + [obj.parent for obj in script.objects]
     seen = set()
     result = {}
     result_items = 0
@@ -174,6 +197,8 @@ def scan_loose_candidates(
     original_associations: dict[str, set[str]] = defaultdict(set)
     winning_candidates: dict[str, set[str]] = defaultdict(set)
     winning_members: set[str] = set()
+    winning_reference_members: set[str] = set()
+    winning_array_members: set[str] = set()
     for name, owners in sorted(candidate_files.items()):
         provider, path = winners[name]
         overridden += provider not in owners
@@ -200,8 +225,20 @@ def scan_loose_candidates(
             original_associations[item.kind].update(owners)
             if provider in candidates:
                 winning_candidates[item.kind].add(provider)
-                if item.kind == "keymap" and item.key_expression.kind == "member":
+                if item.kind == "keymap" and item.key_expression.kind in {
+                    "member",
+                    "reference_member",
+                    "array_member",
+                }:
                     winning_members.add(provider)
+                if item.kind == "keymap" and item.key_expression.kind == "reference_member":
+                    winning_reference_members.add(provider)
+                if item.kind == "keymap" and item.key_expression.kind == "array_member":
+                    winning_array_members.add(provider)
+            receiver_script = item.key_expression.receiver_script
+            receiver_provider = (
+                winners.get(receiver_script.casefold() + ".pex") if receiver_script else None
+            )
             sites.append(
                 {
                     "filename": name,
@@ -217,6 +254,9 @@ def scan_loose_candidates(
                     "label": item.label,
                     "state_token": item.state_token,
                     "key_expression": asdict(item.key_expression),
+                    "receiver_winning_provider": receiver_provider[0]
+                    if receiver_provider
+                    else None,
                 }
             )
     summary = {
@@ -237,6 +277,8 @@ def scan_loose_candidates(
             kind: len(mods) for kind, mods in winning_candidates.items()
         },
         "winning_candidate_mods_with_keymap_member_locator": len(winning_members),
+        "winning_candidate_mods_with_reference_member_locator": len(winning_reference_members),
+        "winning_candidate_mods_with_array_member_locator": len(winning_array_members),
         "errors": dict(errors),
         "ancestor_errors": dict(ancestor_errors),
     }

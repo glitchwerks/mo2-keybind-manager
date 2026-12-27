@@ -65,6 +65,10 @@ class KeyExpression:
     declaring_script: str | None = None
     member: str | None = None
     reason: str | None = None
+    receiver_script: str | None = None
+    receiver_declaring_script: str | None = None
+    receiver_member: str | None = None
+    array_index: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -324,6 +328,56 @@ class _Flow:
             return KeyExpression("member", kind, declaring_script=obj.name, member=member.name)
         return _unknown("missing or nonmatching typed member")
 
+    def _property_value(
+        self, instruction: Instruction, before: int, kind: str, allow_reference: bool
+    ) -> KeyExpression:
+        name = _identifier(instruction.operands[0])
+        receiver = instruction.operands[1]
+        if name is None:
+            return _unknown("missing property identity")
+        if (_identifier(receiver) or "").casefold() == "self":
+            return self._member(self.scripts.property_member(self.obj, name), kind)
+        if not allow_reference:
+            return _unknown("nested reference property is unsupported")
+        receiver_type = _receiver_type(self.scripts, self.obj, self.local_types, receiver)
+        target = self.scripts.objects.get(receiver_type.casefold()) if receiver_type else None
+        if target is None:
+            return _unknown("unverified property receiver class")
+        target_value = self._member(self.scripts.property_member(target, name), kind)
+        if target_value.kind != "member":
+            return target_value
+        source = self._resolve(receiver, before, target.name.casefold(), allow_reference=False)
+        if source.kind != "member":
+            return _unknown("property receiver has no unique typed member locator")
+        return KeyExpression(
+            "reference_member",
+            kind,
+            declaring_script=target_value.declaring_script,
+            member=target_value.member,
+            receiver_script=target.name,
+            receiver_declaring_script=source.declaring_script,
+            receiver_member=source.member,
+        )
+
+    def _array_value(self, instruction: Instruction, before: int, kind: str) -> KeyExpression:
+        source = self._resolve(instruction.operands[1], before, "int[]", allow_reference=False)
+        index = self._resolve(instruction.operands[2], before, "int", allow_reference=False)
+        if (
+            kind == "int"
+            and source.kind == "member"
+            and index.kind == "literal"
+            and type(index.value) is int
+            and index.value >= 0
+        ):
+            return KeyExpression(
+                "array_member",
+                kind,
+                declaring_script=source.declaring_script,
+                member=source.member,
+                array_index=index.value,
+            )
+        return _unknown("array has no unique typed member or literal element index")
+
     def resolve(self, operand: Operand | None, before: int, kind: str) -> KeyExpression:
         """Walk reaching local assignments with a strict aggregate and per-query budget."""
         key = (operand, before, kind)
@@ -334,7 +388,9 @@ class _Flow:
             self.resolved[key] = result
         return result
 
-    def _resolve(self, operand: Operand | None, before: int, kind: str) -> KeyExpression:
+    def _resolve(
+        self, operand: Operand | None, before: int, kind: str, *, allow_reference: bool = True
+    ) -> KeyExpression:
         if operand is None:
             return _unknown("no corresponding source operand")
         if self.graph is None:
@@ -383,16 +439,12 @@ class _Flow:
                     pending.append((predecessor, value))
                 elif instruction.opcode == "ASSIGN":
                     pending.append((predecessor, instruction.operands[1]))
-                elif (
-                    instruction.opcode == "PROPGET"
-                    and (_identifier(instruction.operands[1]) or "").casefold() == "self"
-                ):
-                    prop = _identifier(instruction.operands[0])
+                elif instruction.opcode == "PROPGET":
                     results.add(
-                        self._member(
-                            self.scripts.property_member(self.obj, prop) if prop else None, kind
-                        )
+                        self._property_value(instruction, predecessor, kind, allow_reference)
                     )
+                elif instruction.opcode == "ARRAY_GETELEMENT" and allow_reference:
+                    results.add(self._array_value(instruction, predecessor, kind))
                 else:
                     return _unknown("local value depends on an unsupported instruction")
         if len(results) == 1:
