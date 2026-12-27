@@ -337,6 +337,30 @@ Before each release, [review UI automation candidates](docs/CONTRIBUTING.md#revi
 Compare new interactions and manual test results with existing coverage,
 then record the outcome in the release tracker or PR.
 
+### Live MO2 release checks
+
+1. Close MO2. Copy [kbm_live_checks.py](tools/kbm_live_checks.py) into the
+   intended MO2 installation's `plugins` folder beside `keybind_manager`.
+   The helper is for local testing and stays outside the release ZIP.
+2. Start MO2, select the test profile and close any open Keybind Manager
+   dialog. Choose **Tools → Keybind Manager live checks**. Confirm the
+   instance base directory, profile, version and build. For an unstamped ZIP,
+   verify the installed release separately. Decline if anything differs.
+3. Optionally choose a save with a supported plugin default and an overlap.
+   Wait for the result. The tool scans the active profile with a private
+   copy of the dialog settings. It checks category counts, rescans with
+   filters active and exercises available conflict owners and saved keys.
+   It never edits mods, saves or the viewer shortcut.
+4. Review `logs/kbm-live-*.json` under the confirmed instance base directory.
+   The helper creates the `logs` folder if needed. Keep the report private.
+   It includes the profile name, counts, skips and blockers. The tool
+   compares MO2 settings and reopens the dialog with a fresh copy even
+   after a failed run when the target and settings are still unchanged.
+   Treat missing evidence, any blocker or `restored: false` as unresolved.
+5. Close MO2, remove the temporary helper and reopen MO2. Follow the
+   [release evidence checklist](docs/CONTRIBUTING.md#check-release-evidence)
+   for manual checks and sign-off.
+
 ### Fixtures and packaging
 
 The golden scan (`tests/test_golden.py`) reproduces the mockup's 19 binds and
