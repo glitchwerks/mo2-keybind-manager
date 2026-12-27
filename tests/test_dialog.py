@@ -67,9 +67,9 @@ class TestDialog(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
-    def open(self, store=None, **kwargs):
-        dialog = KeybindDialog(lambda: DirVfs(GOLDEN), "Test profile", store or MemoryStore(),
-                               **kwargs)
+    def open(self, store=None, root=GOLDEN, load_order=(), **kwargs):
+        dialog = KeybindDialog(lambda: DirVfs(root, load_order=load_order),
+                               "Test profile", store or MemoryStore(), **kwargs)
         self.addCleanup(dialog.deleteLater)
         self.addCleanup(dialog.reject)
         deadline = time.monotonic() + 10
@@ -242,9 +242,6 @@ class TestDialog(unittest.TestCase):
         self.assertFalse(button.isChecked())
 
     def test_checked_summary_keeps_label_space_and_highlight_under_host_theme(self):
-        from PyQt6.QtWidgets import QStyleOptionButton
-        from keybind_manager.ui import theme
-
         # The MO2 theme can inset checked buttons without changing their size hint.
         self.addCleanup(self.app.setStyleSheet, self.app.styleSheet())
         self.app.setStyleSheet("QPushButton:checked { margin: 4px; }")
@@ -252,18 +249,28 @@ class TestDialog(unittest.TestCase):
         for key in ("conflicts", "overlaps", "modifier", "unbound", "unpaired"):
             button = d.pills[key]
             click(button)
-            for focus in (button, d.filter_box):
-                focus.setFocus()
+            for width in (1280, 1800):
+                d.resize(width, 860)
                 self.app.processEvents()
-                option = QStyleOptionButton()
-                button.initStyleOption(option)
-                rect = button.style().subElementRect(
-                    QStyle.SubElement.SE_PushButtonContents, option, button)
-                text_width = button.fontMetrics().horizontalAdvance(button.text())
-                self.assertGreaterEqual(rect.width(), text_width, key)
-                image = button.grab().toImage()
-                self.assertEqual(image.pixelColor(round(4 * image.devicePixelRatio()), image.height() // 2),
-                                 theme.color("gold"), key)
+                self.assertTrue(d.rect().contains(button.mapTo(d, button.rect().bottomRight())))
+                self.check_summary_button(d, button, key)
+
+    def check_summary_button(self, d, button, key):
+        from PyQt6.QtWidgets import QStyleOptionButton
+        from keybind_manager.ui import theme
+
+        for focus in (button, d.filter_box):
+            focus.setFocus()
+            self.app.processEvents()
+            option = QStyleOptionButton()
+            button.initStyleOption(option)
+            rect = button.style().subElementRect(
+                QStyle.SubElement.SE_PushButtonContents, option, button)
+            text_width = button.fontMetrics().horizontalAdvance(button.text())
+            self.assertGreaterEqual(rect.width(), text_width, key)
+            image = button.grab().toImage()
+            self.assertEqual(image.pixelColor(round(4 * image.devicePixelRatio()), image.height() // 2),
+                             theme.color("gold"), key)
 
     def test_summary_filter_intersects_other_filters_and_survives_rescan(self):
         d = self.shown(self.open())
@@ -1041,6 +1048,8 @@ class TestDialog(unittest.TestCase):
         d.show()
         d.tree.setFocus()
         cell = d.tree.currentIndex().siblingAtColumn(7)
+        d.tree.scrollTo(cell)
+        self.assertTrue(d.tree.viewport().rect().contains(d.tree.visualRect(cell)))
         center = d.tree.visualRect(cell).center()
         QTest.mouseClick(d.tree.viewport(), Qt.MouseButton.LeftButton, pos=center)
         QTest.keyClick(d.tree, Qt.Key.Key_Return)
@@ -1052,6 +1061,8 @@ class TestDialog(unittest.TestCase):
         d._open = opened.append
         d.show()
         cell = d.tree.currentIndex().siblingAtColumn(7)
+        d.tree.scrollTo(cell)
+        self.assertTrue(d.tree.viewport().rect().contains(d.tree.visualRect(cell)))
         center = d.tree.visualRect(cell).center()
         QTest.mouseClick(d.tree.viewport(), Qt.MouseButton.LeftButton, pos=center)
         QTest.mouseDClick(d.tree.viewport(), Qt.MouseButton.LeftButton, pos=center)
@@ -1101,6 +1112,51 @@ class TestDialog(unittest.TestCase):
         d.resize(1600, 860)
         d._scanned(d._full)
         self.assertEqual(d.tree.columnWidth(COL_KEY), 160)
+
+    def test_default_width_keeps_long_keys_and_readable_text_columns(self):
+        from PyQt6.QtGui import QFontMetrics
+        from keybind_manager.ui import theme
+        from keybind_manager.ui.bind_model import COL_ACTION, COL_KEY, COL_MOD, COL_SOURCE
+        from keybind_manager.ui.paint import paint_chord
+        from .helpers import bind
+
+        d = self.shown(self.open())
+        d.resize(1280, 860)
+        binds = [bind(1, 87, (29, 42)), bind(2, 183, (29,)),
+                 bind(3, 29, mod="Bare Ctrl")]
+        d._scanned(dataclasses.replace(d._full, binds=binds))
+        self.app.processEvents()
+        width = d.tree.columnWidth
+        metrics = QFontMetrics(theme.font(theme.BODY, theme.FS_XS))
+        note = next(row.note for row in d.model.rows.values() if row.note)
+        self.assertGreaterEqual(width(COL_KEY), metrics.horizontalAdvance(note) + theme.SP_L)
+        self.assertGreaterEqual(min(width(COL_MOD), width(COL_ACTION)), 90)
+        for row in d.model.rows.values():
+            end = paint_chord(None, theme.SP_S, 0, row.modifiers, row.key, big=False,
+                              key_fg=theme.color("bone"), key_border=theme.color("line_hi"))
+            self.assertGreaterEqual(width(COL_KEY), end + 6 + metrics.horizontalAdvance(row.code))
+        narrow = width(COL_KEY)
+        d.tree.setColumnWidth(COL_SOURCE, 180)
+        self.app.processEvents()
+        self.assertTrue(d.tree.horizontalScrollBar().isVisible())
+        cell = d.tree.currentIndex().siblingAtColumn(7)
+        d.tree.scrollTo(cell)
+        self.assertTrue(d.tree.viewport().rect().contains(d.tree.visualRect(cell)))
+        d.resize(1800, 860)
+        self.app.processEvents()
+        self.assertFalse(d.tree.horizontalScrollBar().isVisible())
+        self.assertEqual(width(COL_KEY), narrow)
+        available = width(COL_MOD) + width(COL_ACTION)
+        self.assertGreater(available, 180)
+        d.tree.setColumnWidth(COL_SOURCE, width(COL_SOURCE) + 40)
+        self.app.processEvents()
+        self.assertEqual(width(COL_MOD) + width(COL_ACTION), available - 40)
+        d.tree.setColumnWidth(COL_KEY, 160)
+        d.resize(1280, 860)
+        self.app.processEvents()
+        d._scanned(d._full)
+        self.assertEqual(width(COL_KEY), 160)
+        self.assertGreaterEqual(min(width(COL_MOD), width(COL_ACTION)), 90)
 
     def test_long_save_name_leaves_details_and_action_visible(self):
         from .helpers import TempTree
@@ -1471,6 +1527,412 @@ class TestDialog(unittest.TestCase):
                 self.assertTrue(picker.combo.view().isVisible())
                 picker.combo.hidePopup()
                 picker.reject()
+
+
+    def test_release_categories(self):
+        d = self.shown(self.open())
+        counts = {key: pill.text() for key, pill in d.pills.items()}
+        categories = {"conflicts": 9, "overlaps": 1, "modifier": 1,
+                      "unbound": 1, "unpaired": 1}
+        button = d.pills["conflicts"]
+        button.setFocus()
+        for key, count in categories.items():
+            with self.subTest(category=key):
+                button = d.pills[key]
+                self.assertTrue(button.hasFocus(), key)
+                QTest.keyClick(button, Qt.Key.Key_Space)
+                self.assertEqual([k for k in categories if d.pills[k].isChecked()], [key])
+                self.assertEqual(len(self.binds(d)), count)
+                self.assertEqual(d.selection_text.text(),
+                                 "Showing 1 bind" if count == 1 else "Showing 9 binds")
+                self.assertEqual({k: p.text() for k, p in d.pills.items()}, counts)
+                if key == "modifier":
+                    self.assertEqual(self._current_key(d), "LAlt")
+                if key == "unbound":
+                    self.assertEqual(self.binds(d), ["SmoothCam"])
+                if key == "unpaired":
+                    self.assertEqual(self.binds(d), ["Dual Wield Parrying"])
+                QTest.keyClick(button, Qt.Key.Key_Space)
+                self.assertEqual(len(self.binds(d)), 19)
+                if key != "unpaired":
+                    QTest.keyClick(button, Qt.Key.Key_Tab)
+        QTest.keyClick(button, Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier)
+        self.assertTrue(d.pills["unbound"].hasFocus())
+        self.click_eye(d, self.GAMEPLAY)
+        click(d.pills["unbound"])
+        self.assertEqual(d.pills["unbound"].text(), "0 unbound")
+        self.assertIs(d.stack.currentWidget(), d.message)
+        self.assertEqual(d.message.text(), "No binds match this filter.")
+
+    def _current_key(self, dialog):
+        row, = dialog.model.rows.values()
+        return " + ".join([*row.modifiers, row.key])
+
+    def test_release_home_filters(self):
+        from .helpers import TempTree
+
+        files = {"mods/Map/Interface/Controls/PC/controlmap.txt":
+                     "Jump\t0x39\t0xff\t0xff\t1\t0\t0\t0x8\n",
+                 "gameroot/enblocal.ini": "[INPUT]\nKeyCombination=16\nKeyFPSLimit=36\n",
+                 "gameroot/ReShade.ini": "[INPUT]\nKeyOverlay=36,0,0,0\n"}
+        with TempTree(files) as root:
+            d = self.shown(self.open(root=root))
+            QTest.keyClicks(d.filter_box, "key:Home")
+            wait_for(lambda: len(self.binds(d)) == 2, "bare and modified Home")
+            self.assertCountEqual(self.binds(d), ["ENB", "ReShade"])
+            click(d.pills["overlaps"])
+            self.assertEqual(self.binds(d), ["ENB"])
+            self.assertEqual(self._current_key(d), "LShift + Home")
+            click(d.device.buttons["Keyboard"])
+            click(d.keys_button)
+            popup = d.keys_popup
+            QTest.keyClicks(popup.key_search, "Home")
+            tree = popup.key_tree
+            home, = tree.findItems("Home ", Qt.MatchFlag.MatchStartsWith |
+                                   Qt.MatchFlag.MatchRecursive)
+            tree.setCurrentItem(home)
+            QTest.keyClick(tree, Qt.Key.Key_Space)
+            click(popup.modifier_buttons["Shift"])
+            QTest.keyClick(popup, Qt.Key.Key_Escape)
+            d.filter_box.selectAll()
+            QTest.keyClicks(d.filter_box, "mod:ENB")
+            wait_for(lambda: not d._filter_timer.isActive(), "mod search")
+            click(d.device.buttons["Mouse"])
+            self.assertIs(d.stack.currentWidget(), d.message)
+            click(d.device.buttons["Keyboard"])
+            self.assertEqual(self.binds(d), ["ENB"])
+            previous = d.result
+            click(d.rescan_btn)
+            wait_for(lambda: d.result is not previous, "Home overlap rescan")
+            for active in (True, False):
+                self.assertEqual(d.pills["overlaps"].isChecked(), active)
+                self.assertEqual(d.filter_box.text(), "mod:ENB")
+                self.assertEqual(d.device.value(), "Keyboard")
+                self.assertEqual(d.key_filter, {"Home"})
+                self.assertEqual(d.modifiers, {"shift"})
+                self.assertEqual(self.binds(d), ["ENB"])
+                if active:
+                    click(d.pills["overlaps"])
+
+    def toggle_owner(self, d, mod, context="Gameplay", keyboard=False):
+        """Drive 1.5 conflict exclusions or the Mods tab introduced by #77."""
+        if hasattr(d, "sidebar_tabs"):
+            bar = d.sidebar_tabs.tabBar()
+            for tab in (1, 0):
+                QTest.mouseClick(bar, Qt.MouseButton.LeftButton,
+                                 pos=bar.tabRect(tab).center())
+                self.assertEqual(bar.currentIndex(), tab)
+                if tab == 1:
+                    item, = d.mods.findItems(mod, Qt.MatchFlag.MatchExactly)
+                    d.mods.scrollToItem(item)
+                    if keyboard:
+                        d.mods.setCurrentItem(item)
+                        QTest.keyClick(d.mods, Qt.Key.Key_Space)
+                    else:
+                        rect = d.mods.visualItemRect(item)
+                        QTest.mouseClick(d.mods.viewport(), Qt.MouseButton.LeftButton,
+                                         pos=QPoint(rect.left() + 12, rect.center().y()))
+        else:
+            key = (context, mod)
+            d.sidebar.scrollTo(self.index_of(d, key))
+            if keyboard:
+                self.focus_row(d, key)
+                QTest.keyClick(d.sidebar, Qt.Key.Key_X)
+            else:
+                self.click_eye(d, key)
+
+    def test_release_two_owners(self):
+        store = MemoryStore()
+        d = self.shown(self.open(store))
+        before = [p.text() for p in d.pills.values()]
+        owner = "Dynamic Animation Casting"
+        pair = [owner, "Better Control Map"]
+        QTest.keyClicks(d.filter_box, "key:f modifier:none")
+        wait_for(lambda: len(self.binds(d)) == 2, "bare F pair")
+        click(d.pills["conflicts"])
+        self.assertCountEqual(self.binds(d), pair)
+        self.toggle_owner(d, owner)
+        self.assertEqual(self.binds(d), [])
+        self.assertEqual(d.pills["conflicts"].text(), "3 conflicts · 7 binds")
+        self.assertEqual(d.sidebar.rows[0].conflicts, 7)
+        click(d.pills["conflicts"])
+        if hasattr(d, "sidebar_tabs"):
+            self.assertEqual(self.binds(d), ["Better Control Map"])
+            self.assertEqual(d.pills["binds"].text(), "18 binds")
+            self.assertNotIn(owner, [r.mod for r in d.sidebar.rows])
+        else:
+            self.assertCountEqual(self.binds(d), pair)
+            self.assertEqual(d.pills["binds"].text(), "19 binds")
+            self.assertIn("excluded", self.tip(d, ("Gameplay", owner)))
+        self.assertEqual(d.selection_text.toolTip(), owner)
+        click(d.conflicts_only)
+        self.assertEqual(self.binds(d), [])
+        click(d.conflicts_only)
+        click(d.pills["conflicts"])
+        previous = d.result
+        click(d.rescan_btn)
+        wait_for(lambda: d.result is not previous, "excluded owner rescan")
+        self.assertTrue(d.pills["conflicts"].isChecked())
+        self.assertEqual(self.binds(d), [])
+        self.assertEqual(d.selection_text.toolTip(), owner)
+        d.accept()
+        again = self.shown(self.open(store))
+        self.assertFalse(again.pills["conflicts"].isChecked())
+        self.assertEqual(again.selection_text.toolTip(), owner)
+        self.assertEqual(again.sidebar.rows[0].conflicts, 7)
+        self.toggle_owner(again, owner, keyboard=True)
+        self.assertEqual([p.text() for p in again.pills.values()], before)
+        self.assertEqual(again.selection_text.toolTip(), "")
+        self.assertEqual(store.data["excluded_mods"], "")
+
+    def test_release_three_owners(self):
+        d = self.shown(self.open())
+        QTest.keyClicks(d.filter_box, "key:\"Mouse 4\"")
+        wait_for(lambda: len(self.binds(d)) == 3, "three Mouse 4 owners")
+        click(d.pills["conflicts"])
+        first, second = "Wheeler", "SmoothCam"
+        owners = [first, second, "Better Third Person Selection"]
+        self.assertCountEqual(self.binds(d), owners)
+        for mod, expected in ((first, owners[1:]), (second, []),
+                              (second, owners[1:]), (first, owners)):
+            self.toggle_owner(d, mod)
+            self.assertCountEqual(self.binds(d), expected)
+
+
+    def test_release_global_pairs(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from PyQt6.QtWidgets import QDialogButtonBox
+        from keybind_manager.ui.viewer_key import ViewerKeyDialog
+        from .helpers import bind
+
+        with TemporaryDirectory() as root:
+            path = Path(root) / "Magelight.json"
+            original = b'{"hotkeys":{"KeybindManager/viewer":68}}'
+            path.write_bytes(original)
+            d = self.shown(self.open(viewer_settings=(path, None)))
+            binds = [bind(1, 87, mod="ENB", context="Global", action="Wireframe"),
+                     bind(2, 87, mod="Compare"),
+                     bind(3, 87, mod="Debug", context="Debug overlay"),
+                     bind(4, 87, mod="Pick", context="Lockpicking")]
+            d._scanned(dataclasses.replace(d._full, binds=binds))
+            hidden = ("Lockpicking", None)
+            self.click_eye(d, hidden)
+            click(d.device.buttons["Keyboard"])
+            QTest.keyClicks(d.filter_box, "key:F11 modifier:none")
+            wait_for(lambda: not d._filter_timer.isActive(), "F11 query")
+            click(d.pills["conflicts"])
+
+            def verify(count, owners):
+                self.assertCountEqual(self.binds(d), owners)
+                self.assertEqual(d.pills["conflicts"].text(),
+                                 f"{count} conflicts · {len(owners)} binds")
+                self.assertEqual(d.sidebar.rows[0].conflicts, len(owners))
+                self.assertEqual(d._hidden, {"Lockpicking"})
+
+            verify(2, ["ENB", "Compare", "Debug"])
+            self.toggle_owner(d, "Compare")
+            verify(1, ["ENB", "Debug"])
+            self.toggle_owner(d, "ENB", "Global")
+            verify(0, [])
+            click(d.viewer_button)
+            picker = d.findChild(ViewerKeyDialog)
+            QTest.keyClicks(picker.search, "F11")
+            picker.combo.setCurrentIndex(picker.combo.findData(87))
+            for label in ("ENB", "Wireframe", "Pick", "Compare", "Debug"):
+                self.assertIn(label, picker.details.toPlainText())
+            box = picker.findChild(QDialogButtonBox)
+            click(box.button(QDialogButtonBox.StandardButton.Cancel))
+            self.assertFalse(picker.isVisible())
+            self.assertEqual(path.read_bytes(), original)
+            self.toggle_owner(d, "ENB", "Global")
+            self.toggle_owner(d, "Compare")
+            verify(2, ["ENB", "Compare", "Debug"])
+            self.click_eye(d, hidden)
+            click(d.pills["conflicts"])
+            click(d.device.buttons["All"])
+            d.filter_box.clear()
+            wait_for(lambda: not d._filter_timer.isActive(), "clear F11 query")
+            self.assertEqual(d._hidden, set())
+            self.assertEqual(d.pills["conflicts"].text(), "3 conflicts · 4 binds")
+            self.assertCountEqual(self.binds(d), ["ENB", "Compare", "Debug", "Pick"])
+
+    def test_release_assumed_overlap(self):
+        from keybind_manager.model import SetIn, Severity
+        from .helpers import TempTree
+        from .test_plugin_defaults import BASE, plugin
+        from .test_save_keys import save_bytes
+
+        files = {BASE: plugin(), "sample.ess": save_bytes(24),
+                 "mods/Map/Interface/Controls/PC/controlmap.txt":
+                     "Jump\t0x39\t0xff\t0xff\t1\t0\t0\t0x8\n",
+                 "mods/OAR/SKSE/Plugins/OpenAnimationReplacer.ini":
+                     "[UI]\nbEnableUI = true\nuToggleUIKey = 24\nuToggleUIKeyShift = 1\n"
+                     "uToggleUIKeyCtrl = 0\nuToggleUIKeyAlt = 0\n"}
+        with TempTree(files) as root:
+            d = self.shown(self.open(root=root, load_order=("OBody.esp",),
+                                     saves=lambda: [os.path.join(root, "sample.ess")]))
+            owner = "OBody Next Generation"
+            before = [p.text() for p in d.pills.values()]
+            QTest.keyClicks(d.filter_box, "key:o")
+            wait_for(lambda: len(self.binds(d)) == 2, "O and Shift+O")
+            click(d.assume_defaults)
+            self.assertEqual([p.text() for p in d.pills.values()], before)
+            self.assertIn("(1)", d.assume_defaults.text())
+            click(d.pills["overlaps"])
+            self.assertEqual(self.binds(d), [])
+            click(d.pills["overlaps"])
+            click(d.conflicts_only)
+            self.assertCountEqual(self.binds(d), [owner, "OAR"])
+            self.toggle_owner(d, owner)
+            self.assertEqual(self.binds(d), [])
+            self.assertIn("(0)", d.assume_defaults.text())
+            self.toggle_owner(d, owner)
+            self.assertCountEqual(self.binds(d), [owner, "OAR"])
+            click(d.conflicts_only)
+            old = d.result
+            QTest.keyClick(d.save_box, Qt.Key.Key_Down)
+            wait_for(lambda: d.result is not old and d.save_box.isEnabled(), "saved O")
+            row, = [b for b in d.result.binds if b.mod == owner]
+            self.assertEqual(row.source.set_in, SetIn.SAVE)
+            self.assertEqual(row.source.vfs_path, "sample.ess")
+            self.assertEqual([f.severity for f in d.result.by_bind[row.id]],
+                             [Severity.OVERLAP])
+            self.assertIn("(0)", d.assume_defaults.text())
+            click(d.pills["overlaps"])
+            self.assertEqual(self.binds(d), ["OAR"])
+            self.assertEqual(self._current_key(d), "LShift + O")
+            click(d.pills["overlaps"])
+            old = d.result
+            QTest.keyClick(d.save_box, Qt.Key.Key_Up)
+            wait_for(lambda: d.result is not old, "return to plugin defaults")
+            self.assertFalse(d.save_box.currentData())
+            self.assertIn("(1)", d.assume_defaults.text())
+            self.assertEqual([p.text() for p in d.pills.values()], before)
+
+    def test_release_start_and_restore(self):
+        from tools.package_plugin import plugin_version
+
+        initial = {"excluded_mods": "Wheeler", "hidden_contexts": "Menu Mode",
+                   "group_by": "Mod", "device": "Keyboard", "key_filter": ["G"],
+                   "modifiers": "shift", "assume_defaults": "1"}
+        store = MemoryStore(initial)
+        d = self.shown(self.open(store, version=plugin_version()))
+        self.assertIn(plugin_version(), d.windowTitle())
+        self.assertIn("Test profile", d.profile_label.text())
+        self.assertTrue(d.rescan_btn.isEnabled())
+        self.assertFalse(d.result.warnings)
+        self.assertFalse(d.warnings_btn.isVisible())
+
+        def snapshot(dialog):
+            return (dialog.device.value(), dialog.grouping.value(), dialog.key_filter,
+                    dialog.key_groups, dialog.modifiers, dialog.assume_defaults.isChecked(),
+                    dialog.save_box.currentData(), dialog.selection_text.toolTip(),
+                    frozenset(dialog._hidden), dialog.filter_box.text(),
+                    dialog.conflicts_only.isChecked(), dialog.sidebar.selection)
+
+        start = snapshot(d)
+        self.assertEqual(start, ("Keyboard", "Mod", {"G"}, set(), {"shift"}, True,
+                                 "", "Wheeler", {"Menu Mode"}, "", False, view.EMPTY_SELECTION))
+        self.toggle_owner(d, "Wheeler")
+        self.click_eye(d, self.MENU)
+        click(d.assume_defaults)
+        click(d.device.buttons["All"])
+        click(d.grouping.buttons["Key"])
+        click(d.keys_button)
+        click(d.keys_popup.clear_button)
+        d.keys_popup.hide()
+        self.assertEqual(len(self.binds(d)), 19)
+        self.assertEqual(d.pills["conflicts"].text(), "4 conflicts · 9 binds")
+        click(d.conflicts_only)
+        QTest.keyClicks(d.filter_box, "mod:Wheeler")
+        wait_for(lambda: self.binds(d) == ["Wheeler"], "filtered Wheeler")
+        d.filter_box.clear()
+        click(d.conflicts_only)
+        self.toggle_owner(d, "Wheeler")
+        self.click_eye(d, self.MENU)
+        click(d.assume_defaults)
+        click(d.device.buttons["Keyboard"])
+        click(d.grouping.buttons["Mod"])
+        d.set_key_filter(["G"])
+        d.set_modifiers(["shift"])
+        self.assertEqual(snapshot(d), start)
+        d.accept()
+        self.assertEqual({key: store.data[key] for key in initial}, initial)
+        again = self.shown(self.open(store))
+        self.assertEqual(snapshot(again), start)
+
+
+    def test_release_rendered_key_cells(self):
+        """Check ink inside the real viewport at both supported test widths."""
+        from PyQt6.QtGui import QFontMetrics
+        from keybind_manager.ui import theme
+        from keybind_manager.ui.bind_model import COL_KEY
+        from keybind_manager.ui.paint import paint_chord
+        from .helpers import bind
+
+        self.addCleanup(self.app.setStyleSheet, self.app.styleSheet())
+        self.app.setStyleSheet("QPushButton:checked { margin: 4px; }")
+        d = self.shown(self.open())
+        binds = [bind(1, 87, (29, 42)), bind(2, 183, (29,)),
+                 bind(3, 29, mod="Bare Ctrl")]
+        d._scanned(dataclasses.replace(d._full, binds=binds))
+        metrics = QFontMetrics(theme.font(theme.BODY, theme.FS_XS))
+        for width, collapsed in ((1280, False), (1280, True), (1800, False)):
+            d.resize(width, 860)
+            d.set_sidebar_collapsed(collapsed)
+            self.app.processEvents()
+            for number, row in d.model.rows.items():
+                with self.subTest(width=width, collapsed=collapsed, key=row.key):
+                    index = d._find_row(number).siblingAtColumn(COL_KEY)
+                    rect = d.tree.visualRect(index)
+                    viewport = d.tree.viewport()
+                    self.assertTrue(viewport.rect().contains(rect))
+                    image = viewport.grab(rect).toImage()
+                    scale = image.devicePixelRatio()
+
+                    def has_text(left, top, right, bottom):
+                        return any(image.pixelColor(x, y).lightness() > 105
+                                   for x in range(round(left * scale), round(right * scale))
+                                   for y in range(round(top * scale), round(bottom * scale)))
+
+                    end = paint_chord(None, theme.SP_S, 0, row.modifiers, row.key,
+                                      big=False, key_fg=theme.color("bone"),
+                                      key_border=theme.color("line_hi"))
+                    needed = max(end + 6 + metrics.horizontalAdvance(row.code),
+                                 theme.SP_L + metrics.horizontalAdvance(row.note))
+                    self.assertGreaterEqual(rect.width(), needed, row.key)
+                    self.assertTrue(has_text(end - 20, 8, end, 28), "missing main key")
+                    self.assertTrue(has_text(end + 6, 8, rect.width(), 28), "code")
+                    if number == 3:
+                        self.assertTrue(row.note)
+                        self.assertTrue(has_text(theme.SP_S, 32, rect.width(), 48),
+                                        "modifier warning")
+
+
+    def test_release_owner_across_contexts(self):
+        """Legacy exclusions cover both contexts but never affect export."""
+        from keybind_manager import viewer
+
+        owner = "Better Control Map"
+        store = MemoryStore({"excluded_mods": owner})
+        d = self.shown(self.open(store))
+        if hasattr(d, "sidebar_tabs"):
+            self.assertNotIn(owner, self.binds(d))
+            self.assertNotIn(owner, [row.mod for row in d.sidebar.rows])
+        else:
+            self.assertEqual(self.binds(d).count(owner), 5)
+            for context in ("Gameplay", "Menu Mode"):
+                self.assertIn("excluded", self.tip(d, (context, owner)))
+        self.assertEqual(d.selection_text.toolTip(), owner)
+        exported = viewer.export_data(DirVfs(GOLDEN), "Test profile",
+                                      store.get("context_overrides"),
+                                      store.get("hidden_contexts"))
+        self.assertIn(owner, {row["mod"] for row in exported["binds"]})
+        self.toggle_owner(d, owner)
+        self.assertEqual(self.binds(d).count(owner), 5)
+        self.assertIn(self.MENU_MOD, [row.key for row in d.sidebar.rows])
+        self.assertEqual(store.data["excluded_mods"], "")
 
 
 @unittest.skipIf(QApplication is None, "PyQt6 not available")

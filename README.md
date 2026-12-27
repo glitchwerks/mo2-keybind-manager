@@ -322,6 +322,50 @@ asynchronous changes. Derive click positions from widget geometry and the
 active Qt style. Mock external effects such as clipboard writes and file
 manager launches at the OS boundary.
 
+### Release UI checks
+
+From the repository root with PyQt6 installed, run `python -m tools.release_checks`.
+The [runner](tools/release_checks.py) requires offscreen Qt and uses temporary
+synthetic profiles. It writes `dist/ui-release.md` and publishes the same
+Markdown in the first Python job's GitHub Actions summary. It does not
+launch MO2 or Skyrim, edit a real profile or post to GitHub.
+
+The report maps [#79](https://github.com/glitchwerks/mo2-keybind-manager/issues/79)
+to named tests. A scenario may cover multiple IDs. Each ID requires all
+its scenarios to pass. Missing, skipped and failed scripts make the command
+fail. A failed assertion counts as exercised. Missing and skipped checks
+do not. Checks 05 and 06 require complete key cells at 1280 px with the
+sidebar open and collapsed, and at 1800 px with the sidebar open (#81).
+Additional 1.4 checks cover the context tree and viewer shortcut picker.
+
+Before each release, [review UI automation candidates](docs/CONTRIBUTING.md#review-ui-automation-candidates).
+Compare new interactions and manual test results with existing coverage,
+then record the outcome in the release tracker or PR.
+
+### Live MO2 release checks
+
+1. Close MO2. Copy [kbm_live_checks.py](tools/kbm_live_checks.py) into the
+   intended MO2 installation's `plugins` folder beside `keybind_manager`.
+   The helper is for local testing and stays outside the release ZIP.
+2. Start MO2, select the test profile and close any open Keybind Manager
+   dialog. Choose **Tools → Keybind Manager live checks**. Confirm the
+   instance base directory, profile, version and build. For an unstamped ZIP,
+   verify the installed release separately. Decline if anything differs.
+3. Optionally choose a save with a supported plugin default and an overlap.
+   Wait for the result. The tool scans the active profile with a private
+   copy of the dialog settings. It checks category counts, rescans with
+   filters active and exercises available conflict owners and saved keys.
+   It never edits mods, saves or the viewer shortcut.
+4. Review `logs/kbm-live-*.json` under the confirmed instance base directory.
+   The helper creates the `logs` folder if needed. Keep the report private.
+   It includes the profile name, counts, skips and blockers. The tool
+   compares MO2 settings and reopens the dialog with a fresh copy even
+   after a failed run when the target and settings are still unchanged.
+   Treat missing evidence, any blocker or `restored: false` as unresolved.
+5. Close MO2, remove the temporary helper and reopen MO2. Follow the
+   [release evidence checklist](docs/CONTRIBUTING.md#check-release-evidence)
+   for manual checks and sign-off.
+
 ### Fixtures and packaging
 
 The golden scan (`tests/test_golden.py`) reproduces the mockup's 19 binds and
