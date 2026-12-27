@@ -289,8 +289,9 @@ and context rules to the resulting rows before user overrides and conflict
 checks. Add synthetic cases to `tests/test_hotkey_handlers.py`.
 
 For SKSE co-saves, use `iter_records` in `keybind_manager/parsers/skse_cosave.py`.
-Pass the plugin ID in on-disk byte order, its expected record count and a
-label for diagnostics. Consume the entire iterator before reporting bindings.
+Pass the plugin ID in on-disk byte order, a label for diagnostics and an exact
+record count when the source has a fixed count. Consume the entire iterator
+before reporting bindings.
 The reader checks container boundaries and skips other plugins. Keep record
 tags, supported versions and payload validation in the mod handler.
 
@@ -325,6 +326,15 @@ Install the pinned Ruff development tool with
 `python -m ruff check .` and `python -m ruff format --check .` before pushing.
 See the [Python standards](docs/CONTRIBUTING.md#python-standards) for conventions
 and the testing instructions for automatic fixes.
+
+### Experimental key discovery (#101)
+
+Run `python -m tools.probe_key_registrations --help` to inspect saved SKSE key
+and control subscriptions against a local MO2 profile. For a Skyrim SE 1.5.97
+runtime experiment, build the optional KeybindDiscovery SKSE DLL with CMake
+and CommonLibSSE. The [discovery guide](docs/design/generic-key-discovery.md)
+covers both commands, the private diagnostic reports and how to measure
+potential coverage of plain SkyUI menus.
 
 ### Testing dialog interactions
 

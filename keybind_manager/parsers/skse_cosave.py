@@ -8,11 +8,11 @@ from .ess import LIMIT, Reader
 
 
 def iter_records(
-    path: Path, uid: bytes, *, count: int, label: str
+    path: Path, uid: bytes, *, count: int | None = None, label: str
 ) -> Iterator[tuple[bytes, int, memoryview]]:
     """Yield (tag, version, payload) for one plugin, using on-disk FourCC bytes.
 
-    The caller specifies the expected record count and a diagnostic label.
+    The caller specifies a diagnostic label and optionally an exact record count.
     Consume the iterator fully before using the results, since duplicate blocks
     and malformed trailing data can occur after the selected records.
     """
@@ -34,7 +34,7 @@ def iter_records(
         payload = src.take(size)
         if plugin != uid:
             continue
-        if found or total != count:
+        if found or (count is not None and total != count) or total > size // 12:
             raise ValueError(f"ambiguous or incomplete {label} data")
         found = True
         block = Reader(payload)
