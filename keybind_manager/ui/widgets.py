@@ -223,6 +223,11 @@ class DetailPane(QFrame):
         # Sets this bind's context. The grid's Context row above says what it is now.
         self.context_box = QComboBox()
         self.context_box.setObjectName("contextBox")
+        # A populated combo first shown with the initial scan can otherwise size
+        # itself to the longest context and push the fixed-width pane offscreen.
+        self.context_box.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
         self.context_box.activated.connect(self._context_activated)
         lay.addWidget(self.context_box)
         self.detected_label = _label(name="muted", wrap=True)
