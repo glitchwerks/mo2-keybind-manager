@@ -34,6 +34,22 @@ class TestReport(unittest.TestCase):
                 self.assertIn("no display" if outcome else "not run", report)
                 self.assertIn("| 27 | " + ("skip" if outcome else "not run"), report)
 
+    def test_failure_cannot_mask_a_gap_in_full_coverage(self):
+        other = "test_key_column_fits_long_chords_and_codes_even_after_filtering"
+        for outcome in (None, ("skip", "no display")):
+            with self.subTest(outcome=outcome):
+                results = {name: ("pass", "") for name in checks.TESTS}
+                results["test_release_rendered_key_cells"] = ("fail", "clipped")
+                if outcome is None:
+                    del results[other]
+                else:
+                    results[other] = outcome
+                report, ok = checks.report("1", "abc", results)
+                self.assertFalse(ok)
+                self.assertIn("| 05 | fail |", report)
+                self.assertIn("| 06 | fail |", report)
+                self.assertIn("15/17 covered, 15/17 passed", report)
+
     def test_failure_counts_as_covered_and_blocks_signoff(self):
         results = {name: ("pass", "") for name in checks.TESTS}
         results["test_release_three_owners"] = ("fail", "expected 3 | got 2")

@@ -92,9 +92,12 @@ def report(version: str, commit: str, results: dict,
     labels = {name: f"T{i:02}" for i, name in enumerate(TESTS, 1)}
     rows = {}
     evidence = {}
+    covered = 0
     for check in (*range(1, 26), *EXTRA):
         names = [n for n, ids in TESTS.items() if check in ids]
         states = [results.get(n, ("not run", ""))[0] for n in names]
+        if check in FULL and states and all(s in ("pass", "fail") for s in states):
+            covered += 1
         rows[check] = _status(states)
         evidence[check] = ", ".join(f"[{labels[n]}](#{labels[n].lower()})" for n in names)
     for check, ids in GROUPS.items():
@@ -103,7 +106,6 @@ def report(version: str, commit: str, results: dict,
     rows[29] = rows[30] = "not run"
     evidence[29] = "Live restoration unverified. Any difference blocks release."
     evidence[30] = "Maintainer to record build, results and blockers in tracker."
-    covered = sum(rows[i] in ("pass", "fail") for i in FULL)
     passed = sum(rows[i] == "pass" for i in FULL)
     counts = ", ".join(
         f"{sum(rows[i] == s for i in range(1, 31))} {s}"
