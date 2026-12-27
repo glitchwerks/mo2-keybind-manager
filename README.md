@@ -365,11 +365,20 @@ after failed checks. Startup checks are enabled by a request unique to the
 launched process. An existing MO2 session blocks the command.
 
 The final JSON report is written to a new file under `dist/`, or the path
-supplied with `--report`. A nonzero exit means the run, requested save
-coverage, restart verification or cleanup is unresolved. `--timeout`
-sets the maximum seconds per launch (default 600). Review any conditional
-test skips and keep the report private. If cleanup is blocked, the report
-identifies the backup directory for recovery.
+supplied with `--report`. The runner uses these exit codes.
+
+| Code | Outcome |
+| --- | --- |
+| `0` | All required checks and cleanup passed |
+| `1` | Live check, requested save coverage, restart verification or cleanup failed |
+| `2` | Invalid arguments or configuration |
+| `3` | Missing, unreadable or mismatched live evidence |
+| `4` | MO2 launch timed out |
+
+`--timeout` sets the maximum seconds per launch (default 600). Review any
+conditional test skips and keep the report private. If cleanup is blocked,
+the report identifies the backup directory for recovery and retains the
+original failure alongside any cleanup errors.
 
 The [manual helper](tools/kbm_live_checks.py) can also be used for interactive
 troubleshooting:

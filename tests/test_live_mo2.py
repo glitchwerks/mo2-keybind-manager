@@ -1,8 +1,11 @@
 """Test unattended MO2 workflow orchestration using synthetic hosts."""
 from argparse import Namespace
+from contextlib import nullcontext
 import json
 from pathlib import Path
 import subprocess
+import sys
+from types import ModuleType
 import unittest
 from unittest.mock import Mock, patch
 
@@ -34,7 +37,7 @@ class TestHostRequest(unittest.TestCase):
             self.assertEqual(live._select_save(paths, paths[1]), paths[1])
             for invalid in ("Same.ess", "missing.ess", "a/Same.ess"):
                 with self.subTest(invalid=invalid):
-                    with self.assertRaises(live.CheckFailed):
+                    with self.assertRaisesRegex(live.CheckFailed, "missing or ambiguous"):
                         live._select_save(paths, invalid)
             Path(paths[0]).unlink()
             with self.assertRaisesRegex(live.CheckFailed, "inaccessible"):
@@ -95,7 +98,11 @@ class TestHostRequest(unittest.TestCase):
     def test_startup_waits_for_refresh_and_returns_to_event_loop(self):
         org = Mock()
         parent = Mock()
-        with patch("PyQt6.QtCore.QTimer.singleShot") as timer, \
+        qt = ModuleType("PyQt6")
+        qt.QtCore = ModuleType("PyQt6.QtCore")
+        qt.QtCore.QTimer = Mock()
+        timer = qt.QtCore.QTimer.singleShot
+        with patch.dict(sys.modules, {"PyQt6": qt, "PyQt6.QtCore": qt.QtCore}), \
                 patch.object(live, "_startup") as startup:
             live._queue_startup(org, parent, "request.json")
             startup.assert_not_called()
@@ -208,7 +215,7 @@ class TestWorkflow(unittest.TestCase):
     def test_missing_phase_report_is_a_failure(self):
         with patch.object(workflow.subprocess, "Popen") as popen:
             popen.return_value.wait.return_value = 0
-            with self.assertRaisesRegex(workflow.WorkflowError, "No report"):
+            with self.assertRaisesRegex(workflow.EvidenceError, "No report"):
                 workflow._launch(self.install / "ModOrganizer.exe", "", "Test",
                                  {"phase": "run", "run_id": "unique"},
                                  self.root, 1)
@@ -216,6 +223,19 @@ class TestWorkflow(unittest.TestCase):
                          ["--instance", "", "--profile", "Test"])
         request = json.loads((self.root / "run-request.json").read_text())
         self.assertEqual(request["run_id"], "unique")
+
+    def test_invalid_or_mismatched_phase_report_is_evidence_failure(self):
+        for evidence in ("invalid json", "[]",
+                         '{"run_id":"other","phase":"run"}',
+                         '{"run_id":"unique","phase":"run"}'):
+            with self.subTest(evidence=evidence):
+                (self.root / "run-result.json").write_text(evidence)
+                with patch.object(workflow.subprocess, "Popen") as popen:
+                    popen.return_value.wait.return_value = 0
+                    with self.assertRaises(workflow.EvidenceError):
+                        workflow._launch(self.install / "ModOrganizer.exe", "", "Test",
+                                         {"phase": "run", "run_id": "unique"},
+                                         self.root, 1)
 
     def test_timeout_terminates_only_launched_process(self):
         with patch.object(workflow.subprocess, "Popen") as popen, \
@@ -226,7 +246,7 @@ class TestWorkflow(unittest.TestCase):
                 subprocess.TimeoutExpired("MO2", 20), 0
             ]
             process.pid = 123
-            with self.assertRaisesRegex(workflow.WorkflowError, "did not exit"):
+            with self.assertRaisesRegex(workflow.LaunchTimeout, "did not exit"):
                 workflow._launch(self.install / "ModOrganizer.exe", "", "Test",
                                  {"phase": "run", "run_id": "unique"},
                                  self.root, 1)
@@ -234,6 +254,79 @@ class TestWorkflow(unittest.TestCase):
             taskkill.assert_called_once_with(
                 ["taskkill.exe", "/PID", "123"], capture_output=True, timeout=15
             )
+
+    def test_timeout_diagnostic_survives_failed_process_cleanup(self):
+        with patch.object(workflow.subprocess, "Popen") as popen, \
+                patch.object(workflow.subprocess, "run"):
+            process = popen.return_value
+            process.wait.side_effect = subprocess.TimeoutExpired("MO2", 1)
+            process.terminate.side_effect = OSError("access denied")
+            with self.assertRaisesRegex(workflow.LaunchTimeout, "did not exit.*access denied"):
+                workflow._launch(self.install / "ModOrganizer.exe", "", "Test",
+                                 {"phase": "run", "run_id": "unique"},
+                                 self.root, 1)
+
+    def _main(self, report_path, profile="Test"):
+        with patch.object(workflow, "_session_lock", return_value=nullcontext()), \
+                patch.object(workflow.sys, "platform", "win32"), \
+                patch.object(workflow.deploy, "get_build_id", return_value="abc"):
+            code = workflow.main([
+                "--mo2-dir", str(self.install), "--instance-dir", str(self.root / "instance"),
+                "--profile", profile, "--save", "Test.ess", "--report", str(report_path)
+            ])
+        return code, json.loads(report_path.read_text(encoding="utf-8"))
+
+    def test_run_and_both_cleanup_errors_are_reported_independently(self):
+        def launch(*args):
+            # Another MO2 session appeared and now prevents all cleanup.
+            self.idle.side_effect = workflow.WorkflowError("MO2 is already running")
+            raise workflow.LaunchTimeout("Primary launch timeout")
+
+        with patch.object(workflow, "_launch", side_effect=launch):
+            code, report = self._main(self.root / "report.json")
+        backup = self.install / (".kbm-live-backup-" + report["run_id"])
+        self.assertEqual(code, 4)
+        self.assertEqual(report["exit_code"], code)
+        self.assertFalse(report["passed"])
+        self.assertFalse(report["installation_restored"])
+        self.assertFalse(report["profile_restored"])
+        self.assertFalse(report["cleanup"])
+        self.assertIn("Primary launch timeout", report["blockers"])
+        self.assertTrue(any("Installation cleanup incomplete" in item
+                            and str(backup) in item for item in report["blockers"]))
+        self.assertTrue(any("Profile cleanup incomplete" in item
+                            and "MO2 is already running" in item
+                            for item in report["blockers"]))
+        self.assertEqual((backup / "keybind_manager/original.txt").read_text(),
+                         "previous plugin")
+        self.assertEqual((backup / "kbm_live_checks.py").read_text(), "previous helper")
+
+    def test_main_exit_codes_cover_distinct_outcomes(self):
+        initial = {"settings": "before", "viewer": None}
+        good = {"initial": initial, "restored": True, "blockers": [], "save": "pass",
+                "categories": CATEGORIES, "filtered_rescan": "pass"}
+        verify = {"restored_after_restart": True, "blockers": []}
+        for name, expected, outcomes in (
+            ("success", 0, [good, verify]),
+            ("live", 1, [{**good, "blockers": ["Conflict owner failed"]}, verify]),
+            ("evidence", 3, [workflow.EvidenceError("Unexpected report identity")]),
+            ("incomplete", 3, [{**good, "categories": {}}, verify]),
+            ("timeout", 4, [workflow.LaunchTimeout("MO2 did not exit")]),
+        ):
+            with self.subTest(name=name), patch.object(workflow, "_launch", side_effect=outcomes):
+                code, report = self._main(self.root / (name + ".json"))
+                self.assertEqual(code, expected)
+                self.assertEqual(report["exit_code"], expected)
+                self.assertEqual(report["passed"], expected == 0)
+                self.assertTrue(report["cleanup"])
+                self.assert_original_install()
+        with patch.object(workflow, "_launch") as launch:
+            code, report = self._main(self.root / "config.json", profile="missing")
+            self.assertEqual(code, 2)
+            self.assertEqual(report["exit_code"], 2)
+            self.assertIn("Configured profile was not found", report["blockers"])
+            launch.assert_not_called()
+            self.assert_original_install()
 
     def test_required_save_and_restoration_must_be_proven(self):
         report = {"blockers": [], "cleanup": True,
