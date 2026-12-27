@@ -57,6 +57,7 @@ PALETTE = {
     "danger": "#e5534b",
     "ember": "#ffb454",
     "ember_bg": "#3d2a0e",
+    "ember_head": "#59380f",
     "ember_row": "#2b2416",
     "ember_text": "#ffcf8f",
     "ember_border": "#a8732a",

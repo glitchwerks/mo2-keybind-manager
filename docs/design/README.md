@@ -118,6 +118,12 @@ GlobalValue or PropertyValue have a separate limitation
 | Mod contexts and Viewer key | Both use the full dialog scan, including hidden contexts and mods. Shortcut checks consider eligible keys and modifiers, including supported saved keys. |
 | In-game viewer | Uses eligible chords from the launch scan after applying overrides and excluding hidden contexts. It cannot see the dialog's save or table filters. |
 
+Table groups use their key code or mod name as an identity within the
+selected grouping mode. The dialog records collapsed identities for the
+session and restores them after rebuilding the filtered group model.
+Grouping and collapsing leave the scan and its totals intact. A detail-pane
+jump expands the target group before selecting the binding (#94).
+
 See `keybind_manager/ui/dialog.py:L526-L535`, `L612-L616`, `L641-L676`,
 `L700-L710` and `L729-L766`, `keybind_manager/viewer_key.py:L31-L36` and
 `keybind_manager/viewer.py:L18-L52`.

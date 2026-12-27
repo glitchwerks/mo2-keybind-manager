@@ -80,7 +80,8 @@ class BindModel(QStandardItemModel):
                 head = QStandardItem(g.title)
                 head.setData("group", KIND_ROLE)
                 head.setEditable(False)
-                head.setToolTip(g.sub)
+                head.setData(g.accessible_text, Qt.ItemDataRole.AccessibleTextRole)
+                head.setToolTip(g.tooltip)
                 self.groups[root.rowCount()] = g
                 root.appendRow([head] + [self._blank() for _ in view.COLUMNS[1:]])
                 parent = head
@@ -172,7 +173,7 @@ class BindDelegate(QStyledItemDelegate):
         model = index.model()
         if index.data(KIND_ROLE) == "group":
             if index.column() == 0 and not index.parent().isValid():
-                self._paint_group(p, option, model.groups.get(index.row()))
+                self._paint_group(p, option, model.groups.get(index.row()), index)
             return
         rv = model.rows.get(index.data(ID_ROLE))
         if rv is None:
@@ -290,39 +291,62 @@ class BindDelegate(QStyledItemDelegate):
         if col == COL_SEVERITY:
             p.fillRect(QRectF(r.left(), r.top(), theme.SP_XS, r.height()), edge)
 
-    def _paint_group(self, p, option, g: view.Group | None):
+    def _paint_group(self, p, option, g: view.Group | None, index: QModelIndex):
         if g is None:
             return
         _, bg, fg, _ = theme.SEVERITY.get(g.severity, (None, "head", "soft", None))
         r = QRectF(option.rect)
+        conflict = g.severity is Severity.CONFLICT
+        if conflict:
+            bg = "ember_head"
         p.save()
         p.fillRect(r, theme.color(bg))
-        p.setPen(theme.color("line"))
+        p.setPen(theme.color("ember_border" if conflict else "line"))
         p.drawLine(r.bottomLeft(), r.bottomRight())
-        x = r.left() + theme.GUTTER
-        if g.severity is Severity.CONFLICT:
+        if conflict:
+            p.fillRect(QRectF(r.left(), r.top(), theme.SP_XS, r.height()), theme.color("ember"))
+        x = r.left() + theme.SP_S
+        icon_y = r.top() + (r.height() - 16) / 2
+        expanded = self.parent().isExpanded(index)
+        paint_icon(
+            p,
+            QRectF(x, icon_y, 16, 16),
+            "chevron_down" if expanded else "chevron_right",
+            theme.color(fg),
+        )
+        x += 16 + theme.SP_S
+        if conflict:
             paint_icon(
                 p,
-                QRectF(x, r.top() + (r.height() - 16) / 2, 16, 16),
+                QRectF(x, icon_y, 16, 16),
                 "conflict",
                 theme.color("ember"),
             )
             x += 16 + theme.SP_S
+        if g.device:
+            paint_icon(p, QRectF(x, icon_y, 16, 16), g.device.lower(), theme.color(fg))
+            x += 16 + theme.SP_S
+
         title_font = theme.font(theme.HEADING, theme.FS_MD, QFont.Weight.Bold, spacing=6)
+        sub_font = theme.font(theme.BODY, theme.FS_SM)
+        sub_width = QFontMetrics(sub_font).horizontalAdvance(g.sub) + 2
+        right = min(r.right(), self.parent().viewport().rect().right()) - theme.SP_S
+        title_metrics = QFontMetrics(title_font)
+        title = title_metrics.elidedText(
+            g.title, Qt.TextElideMode.ElideRight, int(max(0, right - x - sub_width - theme.SP_M))
+        )
+        tw = title_metrics.horizontalAdvance(title) + 2
         p.setFont(title_font)
         p.setPen(theme.color(fg))
-        tw = QFontMetrics(title_font).horizontalAdvance(g.title)
-        p.drawText(QRectF(x, r.top(), tw + 2, r.height()), Qt.AlignmentFlag.AlignVCenter, g.title)
+        p.drawText(QRectF(x, r.top(), tw, r.height()), Qt.AlignmentFlag.AlignVCenter, title)
         x += tw + theme.SP_M
-        sub_font = theme.font(theme.BODY, theme.FS_SM)
         p.setFont(sub_font)
         sub_color = theme.color(fg)
         sub_color.setAlphaF(theme.SUB_ALPHA)
         p.setPen(sub_color)
-        sub = QFontMetrics(sub_font).elidedText(
-            g.sub, Qt.TextElideMode.ElideRight, int(max(0.0, r.right() - x - theme.SP_M))
-        )
-        p.drawText(
-            QRectF(x, r.top(), r.right() - x, r.height()), Qt.AlignmentFlag.AlignVCenter, sub
-        )
+        p.drawText(QRectF(x, r.top(), sub_width, r.height()), Qt.AlignmentFlag.AlignVCenter, g.sub)
+        if option.state & QStyle.StateFlag.State_Selected:
+            p.setPen(theme.color("gold_hi"))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRect(r.adjusted(0.5, 0.5, -0.5, -0.5))
         p.restore()

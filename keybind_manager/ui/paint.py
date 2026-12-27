@@ -75,6 +75,29 @@ def paint_icon(p: QPainter, rect: QRectF, name: str, color: QColor) -> None:
     elif name == "search":
         p.drawEllipse(QPointF(11, 11), 7, 7)
         line((20, 20), (16.5, 16.5))
+    elif name == "keyboard":
+        p.drawRoundedRect(QRectF(2, 5, 20, 14), 2, 2)
+        for y in (9, 13):
+            for x in (6, 10, 14, 18):
+                dot(x, y)
+        line((8, 16), (16, 16))
+    elif name == "mouse":
+        p.drawRoundedRect(QRectF(5, 2, 14, 20), 7, 7)
+        line((5, 10), (19, 10))
+        line((12, 2), (12, 10))
+    elif name == "gamepad":
+        outline = QPainterPath(QPointF(8, 5))
+        outline.lineTo(QPointF(16, 5))
+        outline.cubicTo(QPointF(21, 5), QPointF(23, 18), QPointF(20, 19))
+        outline.cubicTo(QPointF(18, 20), QPointF(15, 15), QPointF(14, 15))
+        outline.lineTo(QPointF(10, 15))
+        outline.cubicTo(QPointF(8, 15), QPointF(6, 20), QPointF(4, 19))
+        outline.cubicTo(QPointF(1, 18), QPointF(3, 5), QPointF(8, 5))
+        p.drawPath(outline)
+        line((5, 10), (11, 10))
+        line((8, 7), (8, 13))
+        dot(16, 9)
+        dot(19, 12)
     elif name in ("eye", "eye_off"):
         outline = QPainterPath(QPointF(21, 12))
         outline.cubicTo(QPointF(18.6, 16), QPointF(15.6, 18), QPointF(12, 18))

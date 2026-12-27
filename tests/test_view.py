@@ -96,25 +96,45 @@ class TestGroups(unittest.TestCase):
     def test_by_key_conflicts_first_then_code_then_unpaired_and_unbound(self):
         groups = view.group(RESULT.binds, RESULT, "Key")
         titles = [g.title for g in groups]
+        self.assertEqual(titles[:4], ["F", "G", "M", "Mouse 4"])
         self.assertEqual(
-            titles[:4], ["F (Keyboard)", "G (Keyboard)", "M (Keyboard)", "Mouse 4 (Mouse)"]
+            [g.device for g in groups[:4]], ["Keyboard", "Keyboard", "Keyboard", "Mouse"]
         )
         self.assertEqual(titles[-2:], [view.UNPAIRED_GROUP, view.UNBOUND_GROUP])
         self.assertEqual(sum(len(g.binds) for g in groups), 19)
         g = groups[1]
-        self.assertEqual(
-            g.sub,
+        self.assertEqual(g.sub, "3 binds")
+        self.assertIn(
             "3 binds · G ×2 in Gameplay: Immersive HUD, True Directional "
             "Movement · LShift + G overlaps bare G in Gameplay",
+            g.tooltip,
         )
-        e = next(g for g in groups if g.title == "E (Keyboard)")
-        self.assertEqual(e.sub, "2 binds · different contexts, no conflict")
+        e = next(g for g in groups if g.title == "E")
+        self.assertEqual(e.sub, "2 binds")
+        self.assertIn("different contexts, no conflict", e.tooltip)
         self.assertIsNone(e.severity)
+        self.assertEqual(groups[-2].sub, "1 bind")
+        self.assertEqual(groups[-1].sub, "1 bind")
+
+    def test_key_identity_distinguishes_equal_labels_on_different_devices(self):
+        from keybind_manager.keycodes import name_to_code
+
+        binds = [bind(1, name_to_code("A")), bind(2, name_to_code("A", "gamepad"))]
+        result = ScanResult(binds, [], {})
+        first, second = view.group(binds, result, "Key")
+        self.assertEqual((first.title, second.title), ("A", "A"))
+        self.assertEqual((first.device, second.device), ("Keyboard", "Gamepad"))
+        self.assertNotEqual(first.identity, second.identity)
+        self.assertIn("Gamepad", second.tooltip)
 
     def test_by_mod_and_none(self):
         groups = view.group(RESULT.binds, RESULT, "Mod")
         self.assertEqual(len(groups), 12)
         self.assertIs(groups[0].severity, Severity.CONFLICT)
+        self.assertTrue(all(g.title == g.binds[0].mod and not g.device for g in groups))
+        self.assertTrue(
+            all(g.sub == f"{len(g.binds)} bind{'s' if len(g.binds) != 1 else ''}" for g in groups)
+        )
         flat = view.group(RESULT.binds, RESULT, "None")
         self.assertEqual(len(flat), 1)
         self.assertEqual(flat[0].title, "")

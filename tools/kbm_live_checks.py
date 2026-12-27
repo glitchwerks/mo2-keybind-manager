@@ -149,6 +149,92 @@ def _press(widget, key):
         QCoreApplication.sendEvent(widget, event)
 
 
+def _table_groups(d, report):
+    """Exercise folded headers and their rendered conflict bands in the actual host."""
+    from PyQt6.QtCore import QEventLoop, QItemSelectionModel, Qt
+    from PyQt6.QtWidgets import QApplication
+
+    from keybind_manager.model import Severity
+    from keybind_manager.ui import theme
+    from keybind_manager.ui.bind_model import COL_ACTION, ID_ROLE
+
+    grouping, geometry = d.grouping.value(), d.saveGeometry()
+    baseline = _totals(d)
+    widths = []
+    try:
+        d.grouping.set_value("Key")
+        groups = d.model.groups
+        require(bool(groups), "Key grouping has no sections")
+        d.collapse_groups.trigger()
+        require(
+            all(not d.tree.isExpanded(d.model.index(row, 0)) for row in groups),
+            "Collapse All left an expanded section",
+        )
+        require(
+            _totals(d) == baseline and len(d.model.rows) == baseline["binds"],
+            "Collapsing changed the scan totals",
+        )
+
+        conflicts = [row for row, group in groups.items() if group.severity is Severity.CONFLICT]
+        report["conflict_key_groups"] = len(conflicts)
+        if len(conflicts) >= 2:
+            adjacent = conflicts[:3]
+            require(adjacent == list(range(len(adjacent))), "Conflict groups are not adjacent")
+            d.showNormal()
+            for width in (1280, 1800):
+                d.resize(width, 860)
+                d.tree.scrollToTop()
+                d.tree.horizontalScrollBar().setValue(0)
+                QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+                viewport = d.tree.viewport()
+                for row in adjacent:
+                    header = d.tree.visualRect(d.model.index(row, 0)).intersected(viewport.rect())
+                    require(not header.isEmpty(), "A conflict section header is not visible")
+                    image = viewport.grab(header).toImage()
+                    x = image.width() - round(12 * image.devicePixelRatio())
+                    require(
+                        x >= 0
+                        and image.pixelColor(x, image.height() // 2) == theme.color("ember_head"),
+                        "Conflict section header has the wrong background",
+                    )
+                widths.append(d.width())
+            report["dense_conflict_headers"] = "pass"
+        else:
+            report["dense_conflict_headers"] = "skip — fewer than two confirmed-conflict groups"
+        report["group_header_widths"] = widths
+
+        first = d.model.index(next(iter(groups)), 0)
+        d.tree.setCurrentIndex(first)
+        _press(d.tree, Qt.Key.Key_Space)
+        require(d.tree.isExpanded(first), "Space did not expand the section")
+        _press(d.tree, Qt.Key.Key_Left)
+        require(not d.tree.isExpanded(first), "Left did not collapse the section")
+        d.tree.selectionModel().setCurrentIndex(
+            first.siblingAtColumn(COL_ACTION), QItemSelectionModel.SelectionFlag.Current
+        )
+        _press(d.tree, Qt.Key.Key_Space)
+        require(d.tree.isExpanded(first), "Space did not expand a non-zero-column header")
+        _press(d.tree, Qt.Key.Key_Return)
+        require(not d.tree.isExpanded(first), "Return did not collapse a non-zero-column header")
+        binding = d.model.index(0, 0, first).data(ID_ROLE)
+        d.jump_to(binding)
+        require(
+            d.tree.isExpanded(first) and d.tree.currentIndex().data(ID_ROLE) == binding,
+            "Jump did not reveal a collapsed section",
+        )
+        d.expand_groups.trigger()
+        require(
+            all(d.tree.isExpanded(d.model.index(row, 0)) for row in groups),
+            "Expand All left a folded section",
+        )
+        require(_totals(d) == baseline, "Group interactions changed scan totals")
+        report["table_group_folds"] = "pass"
+    finally:
+        d.expand_groups.trigger()
+        d.grouping.set_value(grouping)
+        d.restoreGeometry(geometry)
+
+
 def _categories(d, report):
     """Check visible rows against the displayed counts on this profile."""
     from PyQt6.QtCore import Qt
@@ -396,6 +482,8 @@ def run(target: Target, identify, read, make, save=None) -> dict:
                 and len(d.model.rows) == baseline["binds"],
                 "Expected an unfiltered no-save baseline",
             )
+            step = "Table groups"
+            _table_groups(d, report)
             step = "Categories"
             _categories(d, report)
             step = "Conflict and rescan"

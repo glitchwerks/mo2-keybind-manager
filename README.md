@@ -89,6 +89,18 @@ Switching tabs keeps your filters and selection. If you hide the last
 selected mod, the tree returns to **All**. The viewer shortcut check still
 uses the full scan, and mod visibility leaves the in-game export unchanged.
 
+In the binding table, **Group by Key** shows compact headers with the key,
+device icon and binding count. Confirmed conflict groups have an emphasized
+header. Hover over a header for its full device name and conflict details.
+**Group by Mod** shows the mod name and count.
+
+Click a group header to collapse or expand its rows, or focus it and use
+**Space**, **Enter** or the left and right arrow keys. Right-click the table
+for **Expand All** and **Collapse All**. The dialog remembers which groups
+are collapsed across filters, sorting and rescans until you close it.
+Collapsing a group leaves its bindings in the totals and conflict checks.
+Jumping to a binding from the details pane opens its group automatically.
+
 ## Opening files
 
 **Open source file** opens a text source in VS Code at the recorded line
