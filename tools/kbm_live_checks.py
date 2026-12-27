@@ -151,12 +151,12 @@ def _press(widget, key):
 
 def _table_groups(d, report):
     """Exercise folded headers and their rendered conflict bands in the actual host."""
-    from PyQt6.QtCore import QEventLoop, Qt
+    from PyQt6.QtCore import QEventLoop, QItemSelectionModel, Qt
     from PyQt6.QtWidgets import QApplication
 
     from keybind_manager.model import Severity
     from keybind_manager.ui import theme
-    from keybind_manager.ui.bind_model import ID_ROLE
+    from keybind_manager.ui.bind_model import COL_ACTION, ID_ROLE
 
     grouping, geometry = d.grouping.value(), d.saveGeometry()
     baseline = _totals(d)
@@ -209,6 +209,13 @@ def _table_groups(d, report):
         require(d.tree.isExpanded(first), "Space did not expand the section")
         _press(d.tree, Qt.Key.Key_Left)
         require(not d.tree.isExpanded(first), "Left did not collapse the section")
+        d.tree.selectionModel().setCurrentIndex(
+            first.siblingAtColumn(COL_ACTION), QItemSelectionModel.SelectionFlag.Current
+        )
+        _press(d.tree, Qt.Key.Key_Space)
+        require(d.tree.isExpanded(first), "Space did not expand a non-zero-column header")
+        _press(d.tree, Qt.Key.Key_Return)
+        require(not d.tree.isExpanded(first), "Return did not collapse a non-zero-column header")
         binding = d.model.index(0, 0, first).data(ID_ROLE)
         d.jump_to(binding)
         require(

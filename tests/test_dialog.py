@@ -403,6 +403,28 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(d.pills["binds"].text(), "19 binds")
         self.assertEqual(len(self.binds(d)), 19)
 
+    def test_group_header_keyboard_toggle_from_action_column(self):
+        from PyQt6.QtCore import QItemSelectionModel
+
+        from keybind_manager.ui.bind_model import COL_ACTION
+
+        d = self.shown(self.open())
+        header = self.bind_group(d, "F", "Keyboard")
+        child = d.model.index(0, COL_ACTION, header)
+        d.tree.setCurrentIndex(child)
+        QTest.keyClick(d.tree, Qt.Key.Key_Up)
+        self.assertEqual(d.tree.currentIndex().siblingAtColumn(0), header)
+        # Qt 6.7 retains the Action column on the spanning header. Explicitly
+        # select that index if the installed Qt normalizes navigation itself.
+        d.tree.selectionModel().setCurrentIndex(
+            header.siblingAtColumn(COL_ACTION), QItemSelectionModel.SelectionFlag.Current
+        )
+        self.assertEqual(d.tree.currentIndex().column(), COL_ACTION)
+        QTest.keyClick(d.tree, Qt.Key.Key_Space)
+        self.assertFalse(d.tree.isExpanded(header))
+        QTest.keyClick(d.tree, Qt.Key.Key_Return)
+        self.assertTrue(d.tree.isExpanded(header))
+
     def test_group_folds_survive_filter_sort_rescan_and_grouping_change(self):
         d = self.shown(self.open())
         menu = {action.text(): action for action in d.tree.actions()}

@@ -1118,7 +1118,7 @@ class KeybindDialog(QDialog):
         if event.type() == QEvent.Type.KeyPress:
             if obj is self.tree and self._group_at(self.tree.currentIndex()) is not None:
                 if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
-                    index = self.tree.currentIndex()
+                    index = self.tree.currentIndex().siblingAtColumn(0)
                     self.tree.setExpanded(index, not self.tree.isExpanded(index))
                     return True
             self._key_activation = event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
