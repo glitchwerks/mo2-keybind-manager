@@ -1402,6 +1402,9 @@ class TestDialog(unittest.TestCase):
             self.app.processEvents()
             d._worker.wait()
             self.app.processEvents()
+            self.assertLess(d.detail.context_box.minimumSizeHint().width(), d.detail.width())
+            initial_edge = d.detail.copy_btn.mapTo(d.detail, d.detail.copy_btn.rect().topRight())
+            self.assertLess(initial_edge.x(), d.detail.width())
             d.save_box.setCurrentIndex(1)
             d._worker.wait()
             self.app.processEvents()
@@ -1759,6 +1762,147 @@ class TestDialog(unittest.TestCase):
         self.assertIsNone(d._worker)
         self.assertTrue(d.save_box.isEnabled())
         self.assertTrue(d.rescan_btn.isEnabled())
+
+    def assert_initial_scan_page(self, d):
+        self.assertTrue(d.initial_status.isVisible())
+        for widget in (
+            d.pills["binds"],
+            d.filter_box,
+            d.sidebar_toggle,
+            d.sidebar_tabs,
+            d.tree,
+            d.detail,
+            d.footer_text,
+            d.contexts_button,
+            d.save_box,
+            d.rescan_btn,
+        ):
+            self.assertFalse(widget.isVisible(), widget)
+        self.assertTrue(all(not s.isEnabled() for s in d.findChildren(QShortcut)))
+
+    def test_initial_scan_reveals_main_interface_after_result(self):
+        from threading import Event
+
+        from keybind_manager.ui import dialog as dialog_module
+
+        entered, release = Event(), Event()
+
+        def slow_scan(snap, **kwargs):
+            entered.set()
+            release.wait(5)
+            result = scan(snap, **kwargs)
+            result.warnings.append("Test scan warning")
+            return result
+
+        store = MemoryStore({"group_by": "Mod", "excluded_mods": "Wheeler"})
+        d = KeybindDialog(lambda: DirVfs(GOLDEN), "Test profile", store)
+        self.addCleanup(d.deleteLater)
+        self.addCleanup(d.reject)
+        d.show()
+        self.assert_initial_scan_page(d)
+        self.assertIsNone(d._worker)
+        self.assertIn("Scanning", d.initial_status.text())
+        self.assertIn("Test profile", d.initial_profile.text())
+        self.assertTrue(d.initial_profile.isVisible())
+        self.assertTrue(d.initial_progress.isVisible())
+        self.assertFalse(d.retry_btn.isVisible())
+
+        with unittest.mock.patch.object(dialog_module, "scan", slow_scan):
+            try:
+                wait_for(entered.is_set, "initial scan worker")
+                self.assert_initial_scan_page(d)
+                QTest.keyClick(d, Qt.Key.Key_B, Qt.KeyboardModifier.ControlModifier)
+                QTest.keyClick(d, Qt.Key.Key_M, Qt.KeyboardModifier.ControlModifier)
+                QTest.keyClick(d, Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
+                self.assertFalse(d.sidebar_collapsed)
+                self.assertFalse(d.contexts_window.isVisible())
+                self.assertFalse(d.filter_box.hasFocus())
+            finally:
+                release.set()
+            wait_for(lambda: d.tree.isVisible(), "populated initial interface")
+        self.assertFalse(d.initial_status.isVisible())
+        self.assertTrue(d.filter_box.isVisible())
+        self.assertTrue(d.sidebar_tabs.isVisible())
+        self.assertTrue(d.detail.isVisible())
+        self.assertTrue(d.footer_text.isVisible())
+        self.assertTrue(d.warnings_btn.isVisible())
+        self.assertEqual(d.grouping.value(), "Mod")
+        self.assertNotIn("Wheeler", self.binds(d))
+        self.assertEqual(d.pills["binds"].text(), f"{len(d.result.binds)} binds")
+        self.assertTrue(all(s.isEnabled() for s in d.findChildren(QShortcut)))
+
+        wait_for(d.rescan_btn.isEnabled, "initial worker exit")
+        d.filter_box.setText("key:g")
+        d.set_sidebar_collapsed(True)
+        entered.clear()
+        release.clear()
+        with unittest.mock.patch.object(dialog_module, "scan", slow_scan):
+            try:
+                click(d.rescan_btn)
+                wait_for(entered.is_set, "subsequent scan worker")
+                self.assertFalse(d.initial_status.isVisible())
+                self.assertTrue(d.filter_box.isVisible())
+                self.assertTrue(d.message.isVisible())
+                self.assertEqual(d.message.text(), "Scanning…")
+            finally:
+                release.set()
+            wait_for(d.rescan_btn.isEnabled, "subsequent worker exit")
+        self.assertEqual(d.filter_box.text(), "key:g")
+        self.assertTrue(d.sidebar_collapsed)
+        self.assertNotIn("Wheeler", self.binds(d))
+
+    def test_initial_dialog_can_close_before_capture_starts(self):
+        source = unittest.mock.Mock(return_value=DirVfs(GOLDEN))
+        d = KeybindDialog(source, "Test profile")
+        self.addCleanup(d.deleteLater)
+        d.show()
+        QTest.keyClick(d, Qt.Key.Key_Escape)
+        self.assertFalse(d.isVisible())
+        self.app.processEvents()
+        source.assert_not_called()
+
+    def test_initial_empty_scan_reveals_normal_empty_state(self):
+        from keybind_manager.model import ScanResult
+        from keybind_manager.ui import dialog as dialog_module
+
+        d = KeybindDialog(lambda: DirVfs(GOLDEN), "Test profile")
+        self.addCleanup(d.deleteLater)
+        self.addCleanup(d.reject)
+        d.show()
+        with unittest.mock.patch.object(dialog_module, "scan", return_value=ScanResult([], [], {})):
+            wait_for(lambda: d.filter_box.isVisible(), "empty initial interface")
+        self.assertFalse(d.initial_status.isVisible())
+        self.assertTrue(d.message.isVisible())
+        self.assertEqual(d.message.text(), "No keybinds found in this profile.")
+        self.assertEqual(d.pills["binds"].text(), "0 binds")
+
+    def test_initial_failure_can_retry_capture_or_worker(self):
+        from keybind_manager.ui import dialog as dialog_module
+
+        for capture_fails in (True, False):
+            with self.subTest(capture_fails=capture_fails):
+                source = unittest.mock.Mock(return_value=DirVfs(GOLDEN))
+                if capture_fails:
+                    source.side_effect = [RuntimeError("capture error"), DirVfs(GOLDEN)]
+                d = KeybindDialog(source, "Test profile")
+                self.addCleanup(d.deleteLater)
+                self.addCleanup(d.reject)
+                d.show()
+                failure = "capture error" if capture_fails else "worker error"
+                with unittest.mock.patch.object(
+                    dialog_module,
+                    "scan",
+                    side_effect=RuntimeError(failure) if not capture_fails else scan,
+                ):
+                    wait_for(lambda: d.retry_btn.isVisible() and d.retry_btn.isEnabled(), "retry")
+                    self.assert_initial_scan_page(d)
+                    self.assertIn(failure, d.initial_status.text())
+                    self.assertFalse(d.initial_progress.isVisible())
+                click(d.retry_btn)
+                wait_for(lambda: d.tree.isVisible(), "successful retry")
+                self.assertFalse(d.initial_status.isVisible())
+                self.assertTrue(d.filter_box.isVisible())
+                d.reject()
 
     def test_viewer_search_enter_opens_choices_without_saving(self):
         from pathlib import Path

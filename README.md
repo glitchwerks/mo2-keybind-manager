@@ -470,7 +470,9 @@ only the version.
 Use the installed release or the deployed working copy. Restart MO2 and
 confirm the version and any build stamp before testing.
 
-1. Tools > Keybind Manager opens the dialog and the scan completes. Review any warnings.
+1. Tools > Keybind Manager opens a scanning page with the current profile.
+   Confirm that the populated interface appears together after the first scan,
+   then review any warnings. A failed initial scan offers a retry.
 2. Select a Skyrim save and check OBody NG's Presets list key against the MCM
    for that save. Clear the selection to check the plugin default again.
 3. For patched MCM and SKSE settings, the original mod stays listed and the

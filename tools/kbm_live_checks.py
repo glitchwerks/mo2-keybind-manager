@@ -69,7 +69,24 @@ def _opened(make, settings, guard):
     try:
         d.setModal(True)
         d.show()
+        require(
+            d.initial_status.isVisible()
+            and d.initial_progress.isVisible()
+            and d.initial_profile.isVisible()
+            and not d.filter_box.isVisible()
+            and not d.sidebar_tabs.isVisible()
+            and not d.detail.isVisible()
+            and not d.footer_text.isVisible(),
+            "Initial scan page exposes the main interface",
+        )
         _wait(d)
+        require(
+            not d.initial_status.isVisible()
+            and d.filter_box.isVisible()
+            and d.detail.isVisible()
+            and d.footer_text.isVisible(),
+            "Main interface did not appear after initial scan",
+        )
         guard()
         yield d
     finally:
@@ -431,6 +448,7 @@ def run(target: Target, identify, read, make, save=None) -> dict:
         guard()
         original = deepcopy(read())
         with _opened(make, original, guard) as d:
+            report["initial_scan"] = "pass"
             require(
                 d.windowTitle() == window_title(target.version, target.build),
                 "Unexpected dialog build",

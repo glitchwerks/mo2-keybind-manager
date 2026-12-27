@@ -10,6 +10,8 @@ All notable changes to this project are documented here. This project adheres to
 - Main table groups show a compact key or mod heading and binding count,
   with device icons and stronger confirmed-conflict headers. Collapse or
   expand individual groups or use the table's bulk actions (#94).
+- Show a dedicated scanning screen when Keybind Manager opens. Display the
+  populated dialog after the first scan, or offer a retry if it fails (#93).
 - Use the new **Mods** sidebar tab to hide a mod's bindings across all
   contexts. Mods excluded from conflict checks in 1.5.0 start hidden.
   Check them again to restore them. The in-game viewer is unchanged (#77).
