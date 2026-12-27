@@ -5,6 +5,8 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-27
+
 ### Changed
 
 - Main table groups show a compact key or mod heading and binding count,

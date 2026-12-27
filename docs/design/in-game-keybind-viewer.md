@@ -4,11 +4,11 @@ Press **F11** by default to look up an action or key combination in Skyrim. The 
 
 ## Released plugin and optional viewer
 
-The 1.5.0 MO2 plugin includes the exporter. The viewer mod remains at 0.2.0.
+The 1.6.0 MO2 plugin includes the exporter. The viewer mod remains at 0.2.0.
 See [installation](../../README.md#install) and #53.
 
 1. Install **Magelight UI 1.12.0 or newer** with its runtime requirements for your game. For Skyrim SE 1.5.97, use SKSE64 and the SE Address Library. See [host requirements](https://github.com/Severause/MagelightUI#requirements) and [file reads](https://github.com/Severause/MagelightUI/blob/main/docs/MANIFEST.md#reading-files) (fetched 2026-12-20).
-2. Close MO2 and extract **keybind-manager-1.5.0.zip** into its plugins directory. Restart MO2 and confirm the plugin version in the dialog. The plugin serves the profiles in that instance (#69, `keybind_manager/plugin_tools.py:L81-L96`).
+2. Close MO2 and extract **keybind-manager-1.6.0.zip** into its plugins directory. Restart MO2 and confirm the plugin version in the dialog. The plugin serves the profiles in that instance (#69, `keybind_manager/plugin_tools.py:L81-L96`).
 3. Install **keybind-viewer-magelight-0.2.0.zip** as a mod. Keep the top-level Magelight folder directly under virtual Data, even if MO2 warns about the folder. Enable the companion in the desired profile. It has no ESP (`tools/package_viewer.py:L22-L31`, [manifest layout](https://github.com/Severause/MagelightUI/blob/main/docs/MANIFEST.md), fetched 2026-12-20).
 4. Open **Tools → Keybind Manager → Viewer key…** to check F11 or choose another key. The picker checks the full dialog scan, including hidden contexts, hidden mods, modifiers and supported saved assignments. **Save anyway** accepts a potential overlap. The launcher key and other explicit Magelight assignments are reserved. Choose **Launcher only** to disable the direct shortcut. If the launcher key is disabled, this requires enabled gamepad input and a valid launcher chord (#77, `keybind_manager/ui/dialog.py:L526-L535`, `keybind_manager/viewer_key.py:L31-L71`).
 5. Launch SKSE or Nolvus Launcher from MO2. The launch scan has no selected character. It omits save-only keys, quest defaults and conditional Favorites slots (`keybind_manager/viewer.py:L18-L34` and `L48-L52`, `tests/test_hotkey_handlers.py:L69-L93`). Check the profile name in the viewer and hover over it for the UTC export time. Refresh rereads the export. Relaunch to rescan (`keybind_manager/plugin_tools.py:L24-L48`, `Magelight/KeybindManager/viewer.js:L191-L213` and `L252-L290`).
