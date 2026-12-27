@@ -1,0 +1,78 @@
+"""Release evidence must distinguish execution, coverage and live sign-off."""
+from contextlib import redirect_stderr
+from io import StringIO
+import unittest
+
+from tools import release_checks as checks
+
+
+class TestReport(unittest.TestCase):
+    def test_all_ids_have_evidence_without_claiming_live_signoff(self):
+        results = {name: ("pass", "") for name in checks.TESTS}
+        report, ok = checks.report("1.5.0", "abc123", results)
+        self.assertTrue(ok)
+        self.assertIn("1.5.0", report)
+        self.assertIn("abc123", report)
+        for number in range(1, 31):
+            self.assertEqual(report.count(f"| {number:02} |"), 1)
+        self.assertIn("17/17 covered, 17/17 passed", report)
+        self.assertIn("| 29 | not run |", report)
+        self.assertIn("| 30 | not run |", report)
+        self.assertIn("Live restoration unverified", report)
+
+    def test_missing_and_skipped_full_checks_block_the_run(self):
+        for outcome in (None, ("skip", "no display")):
+            with self.subTest(outcome=outcome):
+                results = {name: ("pass", "") for name in checks.TESTS}
+                name = "test_release_three_owners"
+                del results[name]
+                if outcome:
+                    results[name] = outcome
+                report, ok = checks.report("1", "abc", results)
+                self.assertFalse(ok)
+                self.assertIn("16/17 covered, 16/17 passed", report)
+                self.assertIn("no display" if outcome else "not run", report)
+                self.assertIn("| 27 | " + ("skip" if outcome else "not run"), report)
+
+    def test_failure_counts_as_covered_and_blocks_signoff(self):
+        results = {name: ("pass", "") for name in checks.TESTS}
+        results["test_release_three_owners"] = ("fail", "expected 3 | got 2")
+        report, ok = checks.report("1", "abc", results)
+        self.assertFalse(ok)
+        self.assertIn("17/17 covered, 16/17 passed", report)
+        self.assertIn("| 20 | fail |", report)
+        self.assertIn("| 27 | fail |", report)
+        self.assertIn(r"expected 3 \| got 2", report)
+
+    def test_layout_clipping_is_separate_from_checklist_passes(self):
+        class Example(unittest.TestCase):
+            def test_release_rendered_key_cells(self):
+                self.layout_failures = ["F11 clipped"]
+
+        with redirect_stderr(StringIO()):
+            results, _ = checks.run(Example, ["test_release_rendered_key_cells"])
+        report, _ = checks.report("1", "abc", results)
+        self.assertIn("Layout blocker", report)
+        self.assertIn("F11 clipped", report)
+
+    def test_assertion_failure_is_not_a_pass(self):
+        class Example(unittest.TestCase):
+            def test_example(self):
+                self.fail("wrong row")
+
+        with redirect_stderr(StringIO()):
+            results, ok = checks.run(Example, ["test_example"])
+        self.assertFalse(ok)
+        self.assertEqual(results["test_example"], ("fail", "AssertionError: wrong row"))
+
+    def test_skipped_subtest_is_not_a_pass(self):
+        class Example(unittest.TestCase):
+            def test_example(self):
+                with self.subTest(width=800):
+                    self.skipTest("host theme missing")
+
+        with redirect_stderr(StringIO()):
+            results, ok = checks.run(Example, ["test_example", "test_missing"])
+        self.assertFalse(ok)
+        self.assertEqual(results["test_example"], ("skip", "host theme missing"))
+        self.assertNotIn("test_missing", results)

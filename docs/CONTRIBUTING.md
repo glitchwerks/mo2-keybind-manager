@@ -130,13 +130,39 @@ If signals disagree, any "apply" row wins. When CodeRabbit requests changes, fix
 Versions follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
 1. Open a `chore/release-X.Y.Z` PR. Set `VERSION` in [plugin_tools.py](../keybind_manager/plugin_tools.py), update versioned examples in the README and move the `[Unreleased]` entries under `## [X.Y.Z] - YYYY-MM-DD`.
-2. Before merging, [review UI automation candidates](#review-ui-automation-candidates) and record the outcome in the release tracker or PR.
+2. Before merging, [review UI automation candidates](#review-ui-automation-candidates), [check release evidence](#check-release-evidence) and record the outcome in the release tracker or PR.
 3. After it merges, check out the merge commit on `main`. Run `git tag vX.Y.Z` then `git push origin vX.Y.Z`.
 4. From the tagged commit, run `python tools/package_plugin.py` to build `dist/keybind-manager-X.Y.Z.zip`. This plugin already includes the exporter.
 5. When shipping the optional viewer, run `python tools/package_viewer.py` to build `dist/keybind-viewer-magelight-<version>.zip`. The viewer has its own version in the [manifest](../Magelight/KeybindManager/manifest.json). The script also creates a stamped exporter ZIP and a browser preview for [local testing](design/in-game-keybind-viewer.md).
 6. Create a GitHub Release for the tag. Use that version's changelog section as the notes. Attach the plugin ZIP and, if applicable, the Magelight viewer ZIP. See [v1.3.0](https://github.com/glitchwerks/mo2-keybind-manager/releases/tag/v1.3.0) for an example.
 
 Use the same process for patch releases from `main`.
+
+### Check release evidence
+
+Run the [release UI checks](../README.md#release-ui-checks) against the
+candidate commit. Link the workflow run or paste its summary into the
+release tracker. Compare the IDs with [#79](https://github.com/glitchwerks/mo2-keybind-manager/issues/79).
+Investigate missing coverage, failures, skips and layout blockers before
+sign-off. Count a shared scenario against each dependent ID only when it
+completed successfully.
+
+The offscreen run cannot verify the deployed plugin or a real profile.
+Use MO2 directly or Computer Use for the remaining checks.
+
+- **01–03** — Confirm the intended instance, profile and build. Record
+  warnings, filters, hidden contexts, mod choices, grouping, assumed setting,
+  selected save and viewer shortcut before changing anything. Establish
+  totals with filters cleared and no save selected.
+- **21–23** — Verify the actual profile's plugin defaults and saved source
+  with a suitable local save. Record unavailable cases and their reasons.
+- **24–25 and 29** — Even after failure, restore the starting choices and
+  compare them on reopen. Reset transient filters and selections. Record
+  differences as blockers. Cancel shortcut previews without saving.
+- **26–28 and 30** — Review the scripted summaries alongside live findings.
+  For viewer releases, verify launch, export profile and time, shortcut and
+  return to gameplay in Skyrim. Record the build, results, exceptions,
+  restoration and maintainer decision. Keep private paths and saves local.
 
 ### Review UI automation candidates
 
