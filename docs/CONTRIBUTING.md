@@ -88,7 +88,9 @@ node --test tests/viewer.test.cjs
 ```
 
 The [Tests workflow](../.github/workflows/test.yml) runs Python 3.11 through
-3.13 with offscreen Qt on pushes and pull requests. It runs the viewer suite
+3.13 with offscreen Qt on pushes and pull requests. The 3.11 job pins both
+PyQt6 and Qt to 6.7.1 for [#85](https://github.com/glitchwerks/mo2-keybind-manager/issues/85).
+The other jobs use current PyQt6 releases. CI runs the viewer suite
 once on Node.js 22. Setting `REQUIRE_QT=1` makes a missing PyQt6 installation
 fail the run instead of skipping dialog tests.
 

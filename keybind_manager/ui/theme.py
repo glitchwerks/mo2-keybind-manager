@@ -215,10 +215,11 @@ QTabWidget#sidebarTabs QTabBar::tab:selected {{ background: {panel}; color: {gol
   border-bottom-color: {gold}; }}
 QListWidget#modVisibility {{ background: {panel}; color: {soft}; border: 0;
   border-right: {border}px solid {line}; outline: 0; }}
-QListWidget#modVisibility::item {{ padding: {sp_xs}px {sp_s}px; }}
+/* Qt 6.7 needs a styled item background to honor padding when painting the label. */
+QListWidget#modVisibility::item {{ background: {panel}; padding: {sp_xs}px {sp_s}px; }}
 QListWidget#modVisibility::item:hover {{ background: {hover}; }}
 QListWidget#modVisibility::item:selected {{ background: {select}; color: {bone}; }}
-QListWidget#modVisibility::indicator {{ width: {indicator}px; height: {indicator}px;
+QListWidget#modVisibility::indicator {{ left: 0; width: {indicator}px; height: {indicator}px;
   border: {border}px solid {line_hi}; border-radius: {radius}px; background: {well}; }}
 QListWidget#modVisibility::indicator:checked {{ background: {gold}; border-color: {gold}; }}
 QListWidget#modVisibility::indicator:hover {{ border-color: {gold_hi}; }}

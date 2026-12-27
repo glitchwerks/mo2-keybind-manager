@@ -1641,6 +1641,49 @@ class TestDialog(unittest.TestCase):
             else:
                 self.click_eye(d, key)
 
+    def test_release_mod_labels_clear_checkboxes(self):
+        """Check the painted gap, since Qt 6.7 can report a correct text rect but overlap it."""
+        from keybind_manager.ui import theme
+
+        self.addCleanup(self.app.setStyleSheet, self.app.styleSheet())
+        long_name = "A Long Mod Name With Multiple Words " * 3
+        for host in ("", "QListView::indicator { left: 10px; }"):
+            # A host offset reproduces the overlap even on newer Qt versions.
+            self.app.setStyleSheet(host)
+            d = self.shown(self.open())
+            self.switch_sidebar(d, 1)
+            mods = d.mods
+            mods.set_mods({"ENB", long_name}, {long_name})
+            for width in (view.SIDEBAR_MIN, 290):
+                d._set_sidebar_width(width)
+                self.app.processEvents()
+                self.assertEqual(d.sidebar_tabs.width(), width)
+                for row in range(mods.count()):
+                    item = mods.item(row)
+                    with self.subTest(host=host, width=width, name=item.text()):
+                        option = QStyleOptionViewItem()
+                        option.initFrom(mods)
+                        option.features |= QStyleOptionViewItem.ViewItemFeature.HasCheckIndicator
+                        option.checkState = item.checkState()
+                        option.rect = mods.visualItemRect(item)
+                        check = mods.style().subElementRect(
+                            QStyle.SubElement.SE_ItemViewItemCheckIndicator, option, mods)
+                        self.assertTrue(check.isValid() and option.rect.contains(check))
+                        image = mods.viewport().grab(option.rect).toImage()
+                        scale = image.devicePixelRatio()
+                        start = round((check.right() + 1 - option.rect.left()) * scale)
+                        ink = [x for x in range(start, image.width())
+                               if any(image.pixelColor(x, y).lightness() > 110
+                                      for y in range(image.height() // 4, 3 * image.height() // 4))]
+                        self.assertTrue(ink, "Missing mod label")
+                        self.assertGreaterEqual(ink[0] - start, round(theme.SP_XS * scale),
+                                                "Mod label touches the checkbox")
+                        if item.text() == long_name:
+                            self.assertEqual(mods.textElideMode(), Qt.TextElideMode.ElideRight)
+                            self.assertLess(ink[-1], image.width() - theme.SP_XS * scale)
+                            self.assertIn(long_name, item.toolTip())
+            d.reject()
+
     def test_release_two_owners(self):
         store = MemoryStore()
         d = self.shown(self.open(store))

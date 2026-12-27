@@ -10,6 +10,10 @@ jobs:
     strategy:
       matrix:
         python-version: ["3.11", "3.12", "3.13"]
+        include:
+          # Match the MO2 runtime that exposed the Mods tab overlap (#85).
+          - python-version: "3.11"
+            qt-packages: "PyQt6==6.7.1 PyQt6-Qt6==6.7.1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,7 +23,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libegl1 libxkbcommon0 libfontconfig1
-          pip install PyQt6
+          pip install ${{ matrix.qt-packages || 'PyQt6' }}
       - name: Run tests
         env:
           QT_QPA_PLATFORM: offscreen

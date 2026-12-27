@@ -336,6 +336,10 @@ its scenarios to pass. Missing, skipped and failed scripts make the command
 fail. A failed assertion counts as exercised. Missing and skipped checks
 do not. Checks 05 and 06 require complete key cells at 1280 px with the
 sidebar open and collapsed, and at 1800 px with the sidebar open (#81).
+Check 12 also verifies the rendered gap between mod names and checkboxes
+at 140 px and 290 px sidebar widths (#85). The Python 3.11 CI job uses
+PyQt6 and Qt 6.7.1 to reproduce the MO2 layout. The other jobs use current
+PyQt6 releases.
 Additional 1.4 checks cover the context tree and viewer shortcut picker.
 
 Before each release, [review UI automation candidates](docs/CONTRIBUTING.md#review-ui-automation-candidates).
