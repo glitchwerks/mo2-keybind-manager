@@ -207,6 +207,21 @@ QTreeView {{ background: {ground}; border: 0; border-top: {border}px solid {line
 QTreeView::item {{ background: transparent; border: 0; }}
 QTreeView#contextSidebar {{ background: {panel}; border-top: {border}px solid {line};
   border-right: {border}px solid {line}; }}
+QTabWidget#sidebarTabs::pane {{ border: 0; }}
+QTabWidget#sidebarTabs QTabBar::tab {{ background: {head}; color: {dim}; margin: 0;
+  padding: {sp_s}px {sp_xs}px; border: 0; border-bottom: {focus_w}px solid {line}; }}
+QTabWidget#sidebarTabs QTabBar::tab:hover {{ background: {hover}; color: {bone}; }}
+QTabWidget#sidebarTabs QTabBar::tab:selected {{ background: {panel}; color: {gold_hi};
+  border-bottom-color: {gold}; }}
+QListWidget#modVisibility {{ background: {panel}; color: {soft}; border: 0;
+  border-right: {border}px solid {line}; outline: 0; }}
+QListWidget#modVisibility::item {{ padding: {sp_xs}px {sp_s}px; }}
+QListWidget#modVisibility::item:hover {{ background: {hover}; }}
+QListWidget#modVisibility::item:selected {{ background: {select}; color: {bone}; }}
+QListWidget#modVisibility::indicator {{ width: {indicator}px; height: {indicator}px;
+  border: {border}px solid {line_hi}; border-radius: {radius}px; background: {well}; }}
+QListWidget#modVisibility::indicator:checked {{ background: {gold}; border-color: {gold}; }}
+QListWidget#modVisibility::indicator:hover {{ border-color: {gold_hi}; }}
 QHeaderView::section {{ background: {head}; color: {dim}; border: 0;
   border-bottom: {border}px solid {line}; padding: {sp_s}px {sp_s}px; font-size: {fs_xs}px;
   font-weight: 600; }}

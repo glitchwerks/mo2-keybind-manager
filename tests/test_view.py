@@ -144,35 +144,42 @@ class TestContexts(unittest.TestCase):
         findings = conflicts.find(binds)
         return ScanResult(binds, findings, conflicts.by_bind(findings))
 
-    def test_excluded_mod_leaves_no_confirmed_or_assumed_pair(self):
+    def test_hidden_mod_leaves_no_rows_or_confirmed_or_assumed_pair(self):
         binds = [bind(1, 24, mod="A"), bind(2, 24, mod="B"),
                  bind(3, 24, mod="A", status=BindStatus.PLUGIN_DEFAULT),
                  bind(4, 24, mod="A", context=GLOBAL), bind(5, 24, mod="C", context="Menu")]
         result = self.result(binds)
         shown = view.visible(result, set(), {"A"}, assume_defaults=True)
-        self.assertEqual(shown.binds, binds)
+        self.assertEqual([b.id for b in shown.binds], [2, 5])
+        self.assertEqual([b.id for b in result.binds], [1, 2, 3, 4, 5])
+        tree = view.build_tree(result, {"Menu"}, {"A"})
+        self.assertEqual([(r.context, r.mod, r.binds) for r in tree],
+                         [("All", None, 1), ("Gameplay", None, 1), ("Gameplay", "B", 1),
+                          ("Menu", None, 1), ("Menu", "C", 1)])
         self.assertFalse(shown.findings)
         self.assertFalse(shown.by_bind)
         self.assertTrue(result.findings)
         shown = view.visible(result, {"Menu"}, {"B"}, assume_defaults=True)
-        self.assertEqual([b.id for b in shown.binds], [1, 2, 3, 4])
+        self.assertEqual([b.id for b in shown.binds], [1, 3, 4])
         self.assertEqual([(f.severity, f.bind_ids) for f in shown.findings],
                          [(Severity.SAME_MOD, (1, 4))])
 
-    def test_excluded_unpaired_modifier_stays_browsable_without_a_warning(self):
+    def test_hidden_unpaired_modifier_leaves_no_row_or_warning(self):
         result = self.result([bind(1, mod="A", unpaired=29), bind(2, mod="B", unpaired=42)])
         shown = view.visible(result, set(), {"A"})
         self.assertEqual(scanner.summary(shown).unpaired, 1)
-        self.assertEqual(shown.binds, result.binds)
+        self.assertEqual([b.id for b in shown.binds], [2])
         self.assertEqual(set(shown.by_bind), {2})
 
-    def test_excluded_mod_leaves_a_three_way_conflict_between_the_other_two(self):
+    def test_hidden_mod_leaves_a_three_way_conflict_between_the_other_two(self):
         result = self.result([bind(1, 24, mod="A"), bind(2, 24, mod="B"),
                               bind(3, 24, mod="C")])
         shown = view.visible(result, set(), {"A"})
         self.assertEqual([f.bind_ids for f in shown.findings], [(2, 3)])
         self.assertEqual(scanner.summary(shown).conflict_binds, 2)
-        self.assertEqual(scanner.summary(shown).binds, 3)
+        self.assertEqual(scanner.summary(shown).binds, 2)
+        self.assertEqual(scanner.summary(shown).sources, 2)
+        self.assertFalse(view.visible(result, set(), {"A", "B"}).findings)
 
     def test_hidden_context_leaves_the_binds_and_the_findings(self):
         enb = bind(1, 88, mod="ENB", context=GLOBAL)

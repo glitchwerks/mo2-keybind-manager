@@ -108,8 +108,9 @@ class TestDialog(unittest.TestCase):
     def test_launch_uses_latest_overrides_while_dialog_is_open(self):
         from keybind_manager import viewer
 
-        store = MemoryStore()
+        store = MemoryStore({"excluded_mods": "Wheeler"})
         d = self.open(store)
+        self.assertNotIn("Wheeler", self.binds(d))
         d.set_hidden({"Global"})
 
         def exported_mods():
@@ -128,7 +129,9 @@ class TestDialog(unittest.TestCase):
         from keybind_manager.ui.viewer_key import ViewerKeyDialog
         with TemporaryDirectory() as root:
             path = Path(root) / "Magelight.json"
-            d = self.open(viewer_settings=(path, None))
+            d = self.open(MemoryStore({"excluded_mods": "Immersive HUD"}),
+                          viewer_settings=(path, None))
+            self.assertNotIn("Immersive HUD", self.binds(d))
             d.set_hidden({"Gameplay"})
             self.assertTrue(d.viewer_button.isEnabled())
             d.viewer_button.click()
@@ -442,58 +445,136 @@ class TestDialog(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(d.minimumSizeHint().width(), before)
 
-    def test_summary_filter_rebuilds_while_mods_are_excluded_and_restored(self):
+    def switch_sidebar(self, dialog, tab):
+        bar = dialog.sidebar_tabs.tabBar()
+        QTest.mouseClick(bar, Qt.MouseButton.LeftButton, pos=bar.tabRect(tab).center())
+        self.assertEqual(bar.currentIndex(), tab)
+
+    def click_mod(self, dialog, name):
+        mods = dialog.mods
+        self.assertTrue(mods.isVisible())
+        item, = mods.findItems(name, Qt.MatchFlag.MatchExactly)
+        mods.scrollToItem(item)
+        rect = mods.visualItemRect(item)
+        QTest.mouseClick(mods.viewport(), Qt.MouseButton.LeftButton,
+                         pos=QPoint(rect.left() + 12, rect.center().y()))
+
+    def test_saved_exclusions_hide_all_contexts_and_can_be_restored_once(self):
+        store = MemoryStore({"excluded_mods": "Better Control Map\nAbsent Mod"})
+        d = self.shown(self.open(store))
+        self.assertNotIn("Better Control Map", self.binds(d))
+        self.assertNotIn("Better Control Map", [r.mod for r in d.sidebar.rows])
+        self.assertEqual(d.pills["binds"].text(), "14 binds")
+        self.assertIn("1 mod hidden", d.selection_text.text())
+        d.filter_box.setText('mod:"Better Control Map"')
+        wait_for(lambda: not self.binds(d), "hidden mod absent from search")
+        self.switch_sidebar(d, 1)
+        self.click_mod(d, "Better Control Map")
+        self.assertEqual(self.binds(d), ["Better Control Map"] * 5)
+        self.assertEqual(store.data["excluded_mods"], "Absent Mod")
+        self.switch_sidebar(d, 0)
+        self.assertEqual(d.filter_box.text(), 'mod:"Better Control Map"')
+        self.assertIn(self.MENU_MOD, [r.key for r in d.sidebar.rows])
+
+    def test_context_selection_survives_tabs_and_drops_only_hidden_mods(self):
+        d = self.shown(self.open())
+        key = ("Gameplay", "Wheeler")
+        self.click_row(d, key)
+        QTest.keyClick(d.sidebar, Qt.Key.Key_X)
+        self.assertEqual(self.binds(d), ["Wheeler"] * 2)
+        self.click_row(d, self.MENU_MOD, Qt.KeyboardModifier.ControlModifier)
+        self.switch_sidebar(d, 1)
+        self.assertEqual(len(self.binds(d)), 3)
+        self.click_mod(d, "Wheeler")
+        self.assertEqual(self.binds(d), ["Better Control Map"])
+        self.click_mod(d, "Better Control Map")
+        self.assertEqual(d.sidebar.selection, view.EMPTY_SELECTION)
+        self.assertEqual(len(self.binds(d)), 12)
+        QTest.keyClick(d.mods, Qt.Key.Key_Space)
+        self.assertEqual(len(self.binds(d)), 17)
+        self.switch_sidebar(d, 0)
+        self.assertEqual(d.sidebar.current_key(), view.ALL_KEY)
+
+    def test_summary_filter_rebuilds_while_mods_are_hidden_and_restored(self):
         d = self.shown(self.open())
         d.set_key_filter(["Mouse 4"])
         click(d.pills["conflicts"])
-        first, second = ("Gameplay", "Wheeler"), ("Gameplay", "SmoothCam")
+        self.switch_sidebar(d, 1)
+        first, second = "Wheeler", "SmoothCam"
         self.assertEqual(len(self.binds(d)), 3)
-        self.click_eye(d, first)
+        self.click_mod(d, first)
         self.assertCountEqual(self.binds(d), ["Better Third Person Selection", "SmoothCam"])
-        self.click_eye(d, second)
+        self.click_mod(d, second)
         self.assertEqual(self.binds(d), [])
-        self.click_eye(d, first)
-        self.click_eye(d, second)
+        self.click_mod(d, first)
+        self.click_mod(d, second)
         self.assertEqual(len(self.binds(d)), 3)
         d.set_key_filter([])
         click(d.pills["unpaired"])
         self.assertEqual(self.binds(d), ["Dual Wield Parrying"])
-        self.click_eye(d, ("Gameplay", "Dual Wield Parrying"))
+        self.click_mod(d, "Dual Wield Parrying")
         self.assertEqual(self.binds(d), [])
         self.assertEqual(d.pills["unpaired"].text(), "0 unpaired")
 
-    def test_mod_conflict_toggle_keeps_rows_and_recomputes_badges(self):
+    def test_mod_visibility_recomputes_badges_and_persists_across_scans(self):
         store = MemoryStore()
         d = self.shown(self.open(store))
         self.click_eye(d, self.MENU)
-        key = ("Gameplay", "Wheeler")
-        self.click_eye(d, key)
-        self.assertEqual(self.binds(d).count("Wheeler"), 2)
+        self.switch_sidebar(d, 1)
+        self.click_mod(d, "Wheeler")
+        self.assertNotIn("Wheeler", self.binds(d))
         self.assertEqual(d.pills["conflicts"].text(), "4 conflicts · 8 binds")
         self.assertEqual(d.sidebar.rows[0].conflicts, 8)
-        self.assertIn("1 mod excluded", d.selection_text.text())
+        self.assertIn("1 mod hidden", d.selection_text.text())
         self.assertIn("Wheeler", d.selection_text.toolTip())
-        self.assertIn("excluded", self.tip(d, key))
         d.conflicts_only.setChecked(True)
         self.assertNotIn("Wheeler", self.binds(d))
         self.assertIn("SmoothCam", self.binds(d))
-        second = ("Gameplay", "SmoothCam")
-        self.click_eye(d, second)
+        self.click_mod(d, "SmoothCam")
         self.assertEqual(d.pills["conflicts"].text(), "3 conflicts · 6 binds")
         self.assertNotIn("Better Third Person Selection", self.binds(d))
-        QTest.keyClick(d.sidebar, Qt.Key.Key_X)
+        self.assertEqual(d.mods.currentItem().text(), "SmoothCam")
+        QTest.keyClick(d.mods, Qt.Key.Key_X)
         self.assertEqual(d.pills["conflicts"].text(), "4 conflicts · 8 binds")
         previous = d.result
         click(d.rescan_btn)
-        wait_for(lambda: d.result is not previous, "rescan with an excluded mod")
+        wait_for(lambda: d.result is not previous, "rescan with a hidden mod")
+        self.assertTrue(d.mods.isVisible())
+        self.assertEqual(d.mods.findItems("Wheeler", Qt.MatchFlag.MatchExactly)[0].checkState(),
+                         Qt.CheckState.Unchecked)
         self.assertNotIn("Wheeler", self.binds(d))
         d.accept()
         again = self.shown(self.open(store))
         self.assertEqual(again.sidebar.rows[0].conflicts, 8)
-        self.click_eye(again, key)
+        self.switch_sidebar(again, 1)
+        self.click_mod(again, "Wheeler")
         self.assertEqual(again.sidebar.rows[0].conflicts, 9)
         self.assertEqual(again._hidden, {"Menu Mode"})
         self.assertEqual(again.selection_text.toolTip(), "")
+
+    def test_mod_list_can_restore_the_last_mod_even_with_a_hidden_context(self):
+        d = self.shown(self.open())
+        self.click_eye(d, self.MENU)
+        self.set_sidebar_px(d, view.SIDEBAR_MIN)
+        self.switch_sidebar(d, 1)
+        d.set_sidebar_collapsed(True)
+        d.set_sidebar_collapsed(False)
+        self.app.processEvents()
+        self.assertTrue(d.mods.isVisible())
+        self.assertEqual(d.sidebar_tabs.width(), view.SIDEBAR_MIN)
+        owners = [d.mods.item(i).text() for i in range(d.mods.count())]
+        self.assertEqual(owners, sorted({b.mod for b in d.result.binds}, key=str.casefold))
+        for name in owners:
+            self.click_mod(d, name)
+        self.assertFalse(self.binds(d))
+        self.assertEqual(d.pills["sources"].text(), "0 sources")
+        self.assertIs(d.stack.currentWidget(), d.message)
+        self.assertIn("Mods", d.message.text())
+        self.click_mod(d, "Better Control Map")
+        self.assertEqual(self.binds(d), ["Better Control Map"] * 4)
+        self.switch_sidebar(d, 0)
+        self.click_eye(d, self.MENU)
+        self.assertEqual(self.binds(d), ["Better Control Map"] * 5)
 
     def test_hiding_through_the_eye_drops_rows_pills_and_conflicts(self):
         store = MemoryStore()
@@ -631,7 +712,10 @@ class TestDialog(unittest.TestCase):
     def test_the_sidebar_sits_in_a_splitter_with_the_table_area(self):
         d = self.wide(self.open())
         self.assertIsInstance(d.splitter, QSplitter)
-        self.assertIs(d.splitter.widget(0), d.sidebar)
+        self.assertIs(d.splitter.widget(0), d.sidebar_tabs)
+        self.assertIs(d.sidebar_tabs.currentWidget(), d.sidebar)
+        self.assertEqual([d.sidebar_tabs.tabText(i) for i in range(d.sidebar_tabs.count())],
+                         ["Contexts", "Mods"])
         self.assertTrue(d.splitter.isAncestorOf(d.stack))
 
     def test_the_sidebar_starts_at_the_default_width_and_is_not_fixed(self):
@@ -743,11 +827,11 @@ class TestDialog(unittest.TestCase):
         d.sidebar_toggle.click()
         self.app.processEvents()
         self.assertEqual(d.sidebar_toggle.property("arrow"), "right")
-        self.assertEqual(d.sidebar_toggle.toolTip(), "Show contexts")
+        self.assertEqual(d.sidebar_toggle.toolTip(), "Show sidebar")
         d.sidebar_toggle.click()
         self.app.processEvents()
         self.assertEqual(d.sidebar_toggle.property("arrow"), "left")
-        self.assertEqual(d.sidebar_toggle.toolTip(), "Hide contexts")
+        self.assertEqual(d.sidebar_toggle.toolTip(), "Hide sidebar")
 
     def test_ctrl_b_toggles_the_sidebar(self):
         d = self.wide(self.open())
@@ -2472,6 +2556,14 @@ class TestKeyFilterDialog(unittest.TestCase):
         self.filtered(d, "key:g")
         shown = {k: n for k, n in self.counts(d, "key_tree").items() if n}
         self.assertEqual(shown, {"G": 3})
+
+    def test_hidden_mod_leaves_no_keys_in_the_popup(self):
+        d = self.open(MemoryStore({"excluded_mods": "Wheeler"}))
+        counts = self.counts(d, "key_tree")
+        self.assertNotIn("LB", counts)
+        self.assertEqual(counts["Mouse 4"], 2)
+        self.assertEqual(self.filtered(d, "mod:Wheeler"), [])
+        self.assertFalse(any(self.counts(d, "key_tree").values()))
 
     def test_key_counts_follow_the_sidebar_selection(self):
         d = self.open()

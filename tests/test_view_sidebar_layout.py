@@ -29,8 +29,8 @@ class TestSidebarToggleHandle(unittest.TestCase):
         self.assertEqual(view.sidebar_toggle_arrow(True), "right")
 
     def test_the_tip_names_what_a_click_does(self):
-        self.assertEqual(view.sidebar_toggle_tip(False), "Hide contexts")
-        self.assertEqual(view.sidebar_toggle_tip(True), "Show contexts")
+        self.assertEqual(view.sidebar_toggle_tip(False), "Hide sidebar")
+        self.assertEqual(view.sidebar_toggle_tip(True), "Show sidebar")
 
 
 if __name__ == "__main__":
