@@ -87,6 +87,15 @@ def _choices(d):
     )
 
 
+def _choice_changes(before, after):
+    """Describe differing persisted or transient controls without values."""
+    names = ("device", "grouping", "search", "keys", "key groups",
+             "modifiers", "conflicts only", "assumed defaults", "save",
+             "hidden contexts", "mod choices", "sidebar", "category")
+    return ", ".join(name for name, old, new in zip(names, before, after)
+                     if old != new)
+
+
 def _totals(d):
     from keybind_manager.scanner import summary
     return asdict(summary(d.result))
@@ -327,8 +336,9 @@ def run(target: Target, identify, read, make, save=None) -> dict:
                 fresh = read()
                 require(fresh == original, "Persistent choices changed")
                 with _opened(make, fresh, guard) as d:
-                    require(start is not None and _choices(d) == start,
-                            "Reopened choices differ or lack a baseline")
+                    require(start is not None, "Reopened choices lack a baseline")
+                    changes = _choice_changes(start, _choices(d))
+                    require(not changes, "Reopened choices differ: " + changes)
                     require(_totals(d) == report["starting"],
                             "Reopened totals differ")
                 guard()
@@ -451,8 +461,10 @@ def _automated(org, parent, request: dict) -> dict:
     except Exception as exc:
         report = {"blockers": [_reason(exc)], "restored": False}
     report["initial"] = initial
-    if _fingerprint(org) != initial:
-        report["blockers"].append("Persistent choices or viewer settings changed")
+    after = _fingerprint(org)
+    changes = [name for name in initial if after[name] != initial[name]]
+    if changes:
+        report["blockers"].append("Fingerprint changed: " + ", ".join(changes))
         report["restored"] = False
     return report
 
@@ -477,6 +489,19 @@ def _startup(org, parent, request_path: str) -> None:
         temporary.replace(path)
     finally:
         QTimer.singleShot(0, parent.close)
+
+
+def _queue_startup(org, parent, request_path: str) -> None:
+    """Wait until MO2 has finished the startup refresh before reading VFS."""
+    from PyQt6.QtCore import QTimer
+
+    def refresh_complete():
+        QTimer.singleShot(0, lambda: _startup(org, parent, request_path))
+
+    def ui_ready():
+        org.onNextRefresh(refresh_complete, True)
+
+    QTimer.singleShot(0, ui_ready)
 
 
 def display(org, parent) -> None:
@@ -551,11 +576,8 @@ def createPlugin():
             self.parent_widget = None
             request = os.environ.get(REQUEST_ENV)
             if request:
-                from PyQt6.QtCore import QTimer
-
                 def ready(parent):
-                    QTimer.singleShot(0, lambda: _startup(organizer, parent,
-                                                         request))
+                    _queue_startup(organizer, parent, request)
 
                 return organizer.onUserInterfaceInitialized(ready)
             return True

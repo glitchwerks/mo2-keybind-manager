@@ -92,6 +92,24 @@ class TestHostRequest(unittest.TestCase):
             with self.assertRaisesRegex(live.CheckFailed, "after restart"):
                 live._automated(Mock(), None, request)
 
+    def test_startup_waits_for_refresh_and_returns_to_event_loop(self):
+        org = Mock()
+        parent = Mock()
+        with patch("PyQt6.QtCore.QTimer.singleShot") as timer, \
+                patch.object(live, "_startup") as startup:
+            live._queue_startup(org, parent, "request.json")
+            startup.assert_not_called()
+            org.onNextRefresh.assert_not_called()
+            timer.call_args.args[1]()
+            org.onNextRefresh.assert_called_once()
+            callback, immediate = org.onNextRefresh.call_args.args
+            self.assertTrue(immediate)
+            startup.assert_not_called()
+            callback()
+            startup.assert_not_called()
+            timer.call_args.args[1]()
+            startup.assert_called_once_with(org, parent, "request.json")
+
 
 class TestWorkflow(unittest.TestCase):
     def setUp(self):
