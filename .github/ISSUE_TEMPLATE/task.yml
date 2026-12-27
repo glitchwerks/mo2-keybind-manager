@@ -1,6 +1,6 @@
 name: Task
 description: Maintainer chore such as CI, release, refactor or docs.
-labels: ["chore"]
+type: Task
 body:
   - type: textarea
     id: what
@@ -12,3 +12,11 @@ body:
     id: done
     attributes:
       label: Done when
+      description: List observable results and how to verify them.
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies and rollout
+      description: Include any required access, release coordination and rollback steps.

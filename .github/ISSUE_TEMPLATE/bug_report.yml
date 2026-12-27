@@ -1,6 +1,6 @@
 name: Bug report
 description: The plugin crashes, misreads a file, or shows a wrong bind or conflict.
-labels: ["bug"]
+type: Bug
 body:
   - type: input
     id: plugin_version

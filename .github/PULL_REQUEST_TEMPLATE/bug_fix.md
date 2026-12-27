@@ -1,8 +1,9 @@
-## Bug
+## What changes for the user?
 
-Fixes #
-
-<!-- One line: what was wrong, as the user saw it. -->
+<!-- What was wrong as the user saw it?
+Use Fixes #N only when merging will satisfy all acceptance criteria,
+including required live verification. Use Refs #N for partial work,
+parent issues or outstanding live verification. -->
 
 ## Root cause
 
@@ -12,8 +13,9 @@ Fixes #
 
 -
 
-## Testing
+## How was it verified?
 
+- [ ] Ran Ruff lint and formatting checks and reported the results.
 - [ ] Regression test added that fails without this fix
 - [ ] Ran the Python suite with offscreen Qt required and the Node viewer suite per `docs/CONTRIBUTING.md`. Report results and any skipped checks.
 - [ ] Golden scan regenerated (`UPDATE_GOLDEN=1`) if scan output changed
@@ -23,3 +25,7 @@ Fixes #
 
 - [ ] `CHANGELOG.md` `[Unreleased]` has a **Fixed** entry
 - [ ] No real mod files or Bethesda files committed
+
+## Rollout
+
+<!-- Describe any remaining live verification, rollout or rollback steps. Write "None" if unnecessary. -->

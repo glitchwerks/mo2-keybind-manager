@@ -302,6 +302,8 @@ See the [architecture overview](docs/design/README.md) for the scan pipeline,
 source ownership, dialog and viewer. Start with the
 [contribution guide](docs/CONTRIBUTING.md) for issue templates,
 coding conventions, test commands, branches, commits, pull requests and releases.
+Use its [issue planning and triage](docs/CONTRIBUTING.md#planning-work) and
+[draft PR workflow](docs/CONTRIBUTING.md#draft-pr-workflow) for contributions.
 
 The core uses the Python standard library. The dialog uses PyQt6 (MO2 2.5+).
 Follow the [testing instructions](docs/CONTRIBUTING.md#testing) to run the

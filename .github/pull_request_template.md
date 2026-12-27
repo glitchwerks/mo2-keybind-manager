@@ -6,18 +6,20 @@ GitHub has no picker for them. Use one with:
 or add ?template=bug_fix.md to the compare URL.
 -->
 
-## Summary
+## What changes for the user?
 
-<!-- What does this change and why? -->
-
-Closes #
+<!-- Describe the problem, affected component and user impact.
+Link delivery issues with Closes #N only when merging will satisfy all
+acceptance criteria, including required live verification.
+Use Refs #N for partial work, parent issues or outstanding live verification. -->
 
 ## Changes
 
 -
 
-## Testing
+## How was it verified?
 
+- [ ] Ran Ruff lint and formatting checks and reported the results.
 - [ ] Ran the Python suite with offscreen Qt required and the Node viewer suite per `docs/CONTRIBUTING.md`. Report results and any skipped checks.
 - [ ] Golden scan regenerated (`UPDATE_GOLDEN=1`) if parser or scanner output changed
 - [ ] Checked in MO2 (if the dialog or a parser changed)
@@ -29,3 +31,7 @@ Closes #
 - [ ] Updated the architecture overview or relevant design notes in `docs/design/` if behavior changed
 - [ ] New SKSE rule or `contexts.json` entry has a test case
 - [ ] No real mod files or Bethesda files committed
+
+## Rollout
+
+<!-- Describe migration, packaging/deployment order, rollback and remaining live verification. Write "None" if unnecessary. -->

@@ -1,15 +1,17 @@
-## Feature
+## What changes for the user?
 
-Closes #
-
-<!-- What the user can now do that they could not before. -->
+<!-- Describe the user outcome.
+Use Closes #N only when merging will satisfy all acceptance criteria,
+including required live verification. Use Refs #N for partial work,
+parent issues or outstanding live verification. -->
 
 ## Changes
 
 -
 
-## Testing
+## How was it verified?
 
+- [ ] Ran Ruff lint and formatting checks and reported the results.
 - [ ] Tests cover the new behavior
 - [ ] Ran the Python suite with offscreen Qt required and the Node viewer suite per `docs/CONTRIBUTING.md`. Report results and any skipped checks.
 - [ ] Checked in MO2 (dialog changes: screenshot below)
@@ -19,3 +21,8 @@ Closes #
 - [ ] `CHANGELOG.md` `[Unreleased]` has an **Added** or **Changed** entry
 - [ ] Updated the architecture overview or relevant design notes in `docs/design/` to match
 - [ ] `README.md` updated if usage changed
+- [ ] No real mod files or Bethesda files committed
+
+## Rollout
+
+<!-- Describe compatibility, deployment, rollback and any remaining live verification. Write "None" if unnecessary. -->

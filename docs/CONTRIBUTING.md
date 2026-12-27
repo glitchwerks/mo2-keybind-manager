@@ -4,36 +4,104 @@ This guide defines the working agreements for contributors and coding agents.
 Update it here when a convention changes. For local deployment and manual
 checks in MO2, see [Development](../README.md#development).
 
-## Issues
+## Planning work
 
-Search open issues first. Track one problem per issue and use the matching
-[issue template](../.github/ISSUE_TEMPLATE). Blank issues are disabled.
+Search open issues first. Create one issue with a verifiable outcome and get
+agreement before implementing it. Choose the matching [issue form](../.github/ISSUE_TEMPLATE).
+Blank issues are disabled. Each form sets GitHub's native Type.
 
-| Template | Use when |
-| --- | --- |
-| Bug report | The plugin crashes, misreads a file, or shows a wrong bind or conflict. |
-| Feature request | You want new behavior in the dialog or scan. |
-| Parser / rule request | A mod or SKSE plugin keybind source is missing or read wrong. Give the mod, a link, the config file path and example bind lines. Do not attach Bethesda or other copyrighted files. |
-| Task | Maintenance such as CI, releases, refactoring or documentation. |
-
-## Labels
-
-Use one type label per issue. Order work by milestone or by judgment.
-The Task template defaults to `chore`. Switch to `docs` for documentation alone.
-
-| Label | Color | Meaning |
+| Form | Type | Use when |
 | --- | --- | --- |
-| `bug` | `d73a4a` | Something is broken or wrong. |
-| `enhancement` | `a2eeef` | New feature or improvement. |
-| `docs` | `0075ca` | Documentation only. |
-| `chore` | `cfd3d7` | CI, release, refactor, tooling. |
-| `parser` | `5319e7` | A parser, `rules/*.json` entry, or SKSE keybind source. Combines with a type label. |
-| `needs-info` | `fbca04` | Waiting on the reporter. |
-| `needs-review` | `0e8a16` | PR only. See [CodeRabbit review](#coderabbit-review-needs-review). |
-| `blocked` | `b60205` | Waiting on something outside this repo. |
-| `good first issue` | `7057ff` | Small and well scoped. |
-| `duplicate` | `cccccc` | Link to the existing issue and close the duplicate. |
-| `wontfix` | `ffffff` | Explain why the request is out of scope and close it. |
+| Bug report | Bug | The plugin crashes, misreads a file, or shows a wrong bind or conflict. |
+| Feature request | Feature | You want new behavior in the dialog, scan or viewer. |
+| Parser / rule request | Feature | A mod or SKSE plugin source needs support. Give the mod, a link, configuration path and example bind lines. Use Bug if existing support regresses. |
+| Task | Task | Maintenance such as CI, releases, refactoring or documentation. |
+
+Use a parent Feature issue for a larger outcome spanning independent deliveries.
+Use Feature sub-issues for independently verifiable stories and Task or Bug
+sub-issues for separately tracked work. Keep implementation steps in the
+delivery issue's checklist if they can be completed and verified together.
+Prefer one level of children unless independent ownership or scheduling needs
+another level.
+
+Use GitHub's [sub-issue relationships](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues)
+to link children, and [Blocked by dependencies](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/creating-issue-dependencies)
+to sequence work. Record what must happen before work can resume for external
+dependencies. The parent closes after its overall acceptance criteria and
+remaining child scope have been verified or explicitly moved.
+
+### Milestones
+
+Create a [milestone](https://docs.github.com/en/issues/using-labels-and-milestones-to-track-work/about-milestones)
+for an agreed release or coordinated initiative with a deliverable scope
+and readiness criteria. Assign it to each independently tracked issue that
+must ship. Leave grouping parents and linked PRs out of the milestone count
+when their children own delivery. Leave unscheduled work in Backlog and set
+a due date only for a real deadline. Before closing a milestone, verify
+remaining scope and move deferred work explicitly.
+
+## Triage and labels
+
+Apply an `area:` label for each affected component using the
+[label catalog](../.github/labels.json). Use native Type for classification and
+native dependencies for blocking. Assign `area: parsers` to parser and rule
+work, and add the other relevant areas when a change crosses components.
+
+Use `needs-info` when waiting on the reporter and `needs verification` when
+an issue still needs live MO2 or Skyrim validation. Record the missing
+profile, source, game phase or verification steps. Use `security` for
+hardening or sensitive data concerns and `good first issue` for focused
+beginner work. PRs can use `needs-review` to opt into CodeRabbit.
+Historical type labels remain available for earlier PRs. Use native Duplicate
+and Not planned statuses for issue resolutions.
+
+Set the native single-select [Priority field](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/managing-issue-fields)
+in the issue sidebar after triage. Leave untriaged priorities unset and
+preserve existing choices unless reprioritization is requested.
+
+| Priority | When to use it |
+| --- | --- |
+| Urgent | Exposure, data loss or a blocking failure that needs immediate action. |
+| High | Important for the next release or blocks a critical deliverable. |
+| Medium | Standard planned work. |
+| Low | Work that can wait for capacity. |
+
+### Draft PR workflow
+
+Use the Issues board grouped by [Status](https://docs.github.com/en/issues/tracking-your-work-with-issues/learning-about-issues/about-issue-statuses)
+and filter by milestone for a release. Prefer reviewing existing PRs before
+starting more work. Limit active implementation to two issues per developer.
+
+| Status | How to use it |
+| --- | --- |
+| Backlog | Unscheduled work or work awaiting prerequisites. New issues start here. |
+| Todo | Committed, actionable work after checking dependencies. |
+| In progress | Implementation has started. Linking a draft PR can advance a Backlog or Todo issue here. |
+| In review | A linked PR is ready for review and can advance the issue here. |
+| Done | All acceptance criteria are met. Closing as completed sets this status. |
+| Not planned | Intentionally dropped scope with a recorded reason. |
+| Duplicate | Link to the canonical issue and resolve the duplicate. |
+
+If active work stalls, preserve its current stage and record the dependency
+using Blocked by. Reassess downstream issues when their blockers close.
+Automatic status transitions require the person linking or changing the PR
+to have permission to choose the issue's status. Contributors without that
+permission should ask a maintainer to update the status if it does not change.
+
+1. On the first push, open a draft PR against the intended base branch.
+   Use `Closes #N` for an issue the merge will complete. Verify the link in
+   the Development sidebar and check that the issue is In progress.
+2. Use `Refs #N` for a parent, partial deliverable or outstanding live
+   verification. Update status manually when a reference does not link
+   the PR to the delivery issue.
+3. Run the [checks](#testing), complete the PR template and mark it ready
+   for review. Verify the delivery issue is In review and update the status
+   manually or ask a maintainer if GitHub leaves it unchanged. Convert back to
+   draft when more implementation is needed.
+4. After merge, verify completed delivery issues closed on the default
+   branch. For outstanding live checks, retain In progress and
+   `needs verification`, and record the required access and acceptance
+   checks. Remove the label and close the issue after successful verification.
 
 ## Branches and commits
 
@@ -130,17 +198,38 @@ fail the run instead of skipping dialog tests.
 
 ## Pull requests
 
-- Open one PR per issue. Use the [PR checklist](../.github/pull_request_template.md)
-  and put `Closes #N` in the body. Repeat the keyword for each issue it closes.
+- Open one delivery PR per issue using the [draft PR workflow](#draft-pr-workflow).
+  Use the [PR checklist](../.github/pull_request_template.md) or one of the
+  [specialized templates](../.github/PULL_REQUEST_TEMPLATE). Use `Closes #N`
+  only when merging completes that issue and repeat the keyword for each
+  completed issue. Use `Refs #N` for partial work and parents.
+- Describe user impact, verification results, any remaining live checks
+  and rollout or rollback steps. Record "None" when rollout is unnecessary.
 - Report which [checks](#testing) you ran, their results and any checks you
   could not run.
 - Update the relevant design notes when behavior changes and the README when
   setup, usage, builds or development steps change.
 - Add user-visible changes under `[Unreleased]` in the [changelog](../CHANGELOG.md).
   Skip this for documentation-only and internal changes.
-- Check review feedback and wait for the Tests workflow to pass on the latest
-  commit. Keep `main` releasable by merging through a PR with a merge commit.
-  Do not squash or rebase.
+- Check review feedback, resolve review conversations and wait for all
+  required checks on the latest commit. Keep `main` releasable by merging
+  through a PR with a merge commit.
+
+### Repository settings
+
+The [main ruleset](../.github/rulesets/main.json) requires a PR, an
+up-to-date branch, passing Python quality and all three versioned unittest
+jobs, and resolved review conversations. The single-maintainer configuration
+requires zero approvals. Revisit the approval count when a second reviewer
+is active. GitHub deletes eligible source branches after merge.
+
+Keep the [label catalog](../.github/labels.json) and ruleset version-controlled.
+A file change alone does not update GitHub. A repository administrator must
+apply the corresponding live label and ruleset changes and verify the
+result. Keep required check names synchronized with the Tests workflow.
+Native issue Type and Priority fields are managed in organization settings,
+and Status is managed by GitHub's issue lifecycle. Use the existing native
+fields and verify their availability when updating the workflow.
 
 ### CodeRabbit review (`needs-review`)
 

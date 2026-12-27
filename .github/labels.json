@@ -1,0 +1,92 @@
+[
+  {
+    "name": "area: core",
+    "color": "0E7490",
+    "description": "Scanner, binding model, conflict engine and VFS"
+  },
+  {
+    "name": "area: parsers",
+    "color": "0E7490",
+    "description": "Mod sources, parsers, key rules and save readers"
+  },
+  {
+    "name": "area: dialog",
+    "color": "0E7490",
+    "description": "MO2 dialog, filtering, contexts and presentation"
+  },
+  {
+    "name": "area: viewer",
+    "color": "0E7490",
+    "description": "Magelight viewer, shortcut and launch export"
+  },
+  {
+    "name": "area: packaging",
+    "color": "0E7490",
+    "description": "Plugin and viewer releases, packaging and deployment"
+  },
+  {
+    "name": "area: infrastructure",
+    "color": "0E7490",
+    "description": "GitHub Actions, repository management and tooling"
+  },
+  {
+    "name": "area: docs",
+    "color": "0E7490",
+    "description": "Contributor guides, architecture and user documentation"
+  },
+  {
+    "name": "area: tests",
+    "color": "0E7490",
+    "description": "Test harnesses, synthetic fixtures and release verification"
+  },
+  {
+    "name": "security",
+    "color": "991B1B",
+    "description": "Hardening, access controls and handling sensitive data"
+  },
+  {
+    "name": "needs verification",
+    "color": "FACC15",
+    "description": "Requires confirmation in a live MO2 profile or Skyrim"
+  },
+  {
+    "name": "needs-info",
+    "color": "FBCA04",
+    "description": "Waiting on the reporter"
+  },
+  {
+    "name": "needs-review",
+    "color": "0E8A16",
+    "description": "Request a CodeRabbit review (PRs only)"
+  },
+  {
+    "name": "good first issue",
+    "color": "7057FF",
+    "description": "Good for newcomers"
+  },
+  {
+    "name": "bug",
+    "color": "D73A4A",
+    "description": "Historical PR classification for fixes"
+  },
+  {
+    "name": "chore",
+    "color": "CFD3D7",
+    "description": "Historical PR classification for maintenance"
+  },
+  {
+    "name": "enhancement",
+    "color": "A2EEEF",
+    "description": "Historical PR classification for features"
+  },
+  {
+    "name": "duplicate",
+    "color": "CFD3D7",
+    "description": "Historical issue resolution; use the native Duplicate status"
+  },
+  {
+    "name": "wontfix",
+    "color": "FFFFFF",
+    "description": "Historical issue resolution; use the native Not planned status"
+  }
+]

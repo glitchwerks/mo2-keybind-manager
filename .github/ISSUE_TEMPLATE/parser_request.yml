@@ -1,6 +1,7 @@
 name: Parser / rule request
 description: A mod or SKSE plugin keybind source is missing or read wrong.
-labels: ["enhancement", "parser"]
+type: Feature
+labels: ["area: parsers"]
 body:
   - type: markdown
     attributes:
