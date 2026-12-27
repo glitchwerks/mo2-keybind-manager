@@ -92,8 +92,9 @@ using Blocked by. Reassess downstream issues when their blockers close.
    verification. Update status manually when a reference does not link
    the PR to the delivery issue.
 3. Run the [checks](#testing), complete the PR template and mark it ready
-   for review. Verify the delivery issue is In review. Convert back to draft
-   when more implementation is needed.
+   for review. Verify the delivery issue is In review and update the status
+   manually if GitHub leaves it unchanged. Convert back to draft when more
+   implementation is needed.
 4. After merge, verify completed delivery issues closed on the default
    branch. For outstanding live checks, retain In progress and
    `needs verification`, and record the required access and acceptance
