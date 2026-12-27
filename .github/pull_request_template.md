@@ -21,6 +21,7 @@ Closes #
 - [ ] Ran the Python suite with offscreen Qt required and the Node viewer suite per `docs/CONTRIBUTING.md`. Report results and any skipped checks.
 - [ ] Golden scan regenerated (`UPDATE_GOLDEN=1`) if parser or scanner output changed
 - [ ] Checked in MO2 (if the dialog or a parser changed)
+- [ ] For a release or patch, reviewed UI automation candidates per `docs/CONTRIBUTING.md` and recorded test links, follow-up issues, live-only reasons or no new candidates in the release tracker or PR.
 
 ## Checklist
 
