@@ -1662,8 +1662,9 @@ class TestDialog(unittest.TestCase):
                     item = mods.item(row)
                     with self.subTest(host=host, width=width, name=item.text()):
                         option = QStyleOptionViewItem()
-                        mods.initViewItemOption(option)
-                        mods.itemDelegate().initStyleOption(option, mods.indexFromItem(item))
+                        option.initFrom(mods)
+                        option.features |= QStyleOptionViewItem.ViewItemFeature.HasCheckIndicator
+                        option.checkState = item.checkState()
                         option.rect = mods.visualItemRect(item)
                         check = mods.style().subElementRect(
                             QStyle.SubElement.SE_ItemViewItemCheckIndicator, option, mods)
