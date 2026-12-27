@@ -1,4 +1,5 @@
 """The dialog offscreen over the golden fixture; skipped without PyQt6."""
+
 import dataclasses
 import json
 import os
@@ -12,15 +13,25 @@ try:
     from PyQt6.QtCore import QModelIndex, QPoint, QRect, Qt
     from PyQt6.QtGui import QKeySequence, QShortcut
     from PyQt6.QtTest import QTest
-    from PyQt6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QLabel, QLayout,
-                                 QMessageBox, QPlainTextEdit, QPushButton, QSplitter, QStyle,
-                                 QStyleOptionViewItem, QTabBar)
+    from PyQt6.QtWidgets import (
+        QAbstractButton,
+        QApplication,
+        QLabel,
+        QLayout,
+        QMessageBox,
+        QPlainTextEdit,
+        QPushButton,
+        QSplitter,
+        QStyle,
+        QStyleOptionViewItem,
+        QTabBar,
+    )
 
     from keybind_manager.ui.bind_model import ID_ROLE, KIND_ROLE
     from keybind_manager.ui.dialog import KeybindDialog, show_once
     from keybind_manager.ui.sidebar import ROW_ROLE, eye_rect
     from keybind_manager.ui.widgets import JumpRow
-except ImportError:          # no PyQt6, or no Qt platform libraries
+except ImportError:  # no PyQt6, or no Qt platform libraries
     if os.environ.get("REQUIRE_QT"):
         raise
     QApplication = None
@@ -68,13 +79,17 @@ class TestDialog(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def open(self, store=None, root=GOLDEN, load_order=(), **kwargs):
-        dialog = KeybindDialog(lambda: DirVfs(root, load_order=load_order),
-                               "Test profile", store or MemoryStore(), **kwargs)
+        dialog = KeybindDialog(
+            lambda: DirVfs(root, load_order=load_order),
+            "Test profile",
+            store or MemoryStore(),
+            **kwargs,
+        )
         self.addCleanup(dialog.deleteLater)
         self.addCleanup(dialog.reject)
         deadline = time.monotonic() + 10
         while dialog.result is None and time.monotonic() < deadline:
-            self.app.processEvents()             # the first scan starts from the event loop
+            self.app.processEvents()  # the first scan starts from the event loop
             if dialog._worker is not None:
                 dialog._worker.wait(50)
         self.assertIsNotNone(dialog.result)
@@ -114,8 +129,12 @@ class TestDialog(unittest.TestCase):
         d.set_hidden({"Global"})
 
         def exported_mods():
-            data = viewer.export_data(DirVfs(GOLDEN), "Test profile", store.get("context_overrides"),
-                                      store.get("hidden_contexts"))
+            data = viewer.export_data(
+                DirVfs(GOLDEN),
+                "Test profile",
+                store.get("context_overrides"),
+                store.get("hidden_contexts"),
+            )
             return {row["mod"] for row in data["binds"]}
 
         d.set_mod_override("Wheeler", "Global")
@@ -124,13 +143,16 @@ class TestDialog(unittest.TestCase):
         self.assertIn("Wheeler", exported_mods())
 
     def test_viewer_key_picker_checks_hidden_rows_and_requires_explicit_save(self):
-        from tempfile import TemporaryDirectory
         from pathlib import Path
+        from tempfile import TemporaryDirectory
+
         from keybind_manager.ui.viewer_key import ViewerKeyDialog
+
         with TemporaryDirectory() as root:
             path = Path(root) / "Magelight.json"
-            d = self.open(MemoryStore({"excluded_mods": "Immersive HUD"}),
-                          viewer_settings=(path, None))
+            d = self.open(
+                MemoryStore({"excluded_mods": "Immersive HUD"}), viewer_settings=(path, None)
+            )
             self.assertNotIn("Immersive HUD", self.binds(d))
             d.set_hidden({"Gameplay"})
             self.assertTrue(d.viewer_button.isEnabled())
@@ -148,8 +170,9 @@ class TestDialog(unittest.TestCase):
             self.assertEqual(json.loads(path.read_bytes())["hotkeys"]["KeybindManager/viewer"], 68)
 
     def test_viewer_search_previews_uses_and_reservations_before_selection(self):
-        from tempfile import TemporaryDirectory
         from pathlib import Path
+        from tempfile import TemporaryDirectory
+
         from keybind_manager.ui.viewer_key import ViewerKeyDialog
 
         with TemporaryDirectory() as root:
@@ -176,10 +199,12 @@ class TestDialog(unittest.TestCase):
             self.assertFalse(path.exists())
 
     def test_viewer_capture_rejects_combinations_and_never_saves_implicitly(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
         from PyQt6.QtCore import QEvent
         from PyQt6.QtGui import QKeyEvent
-        from tempfile import TemporaryDirectory
-        from pathlib import Path
+
         from keybind_manager.ui.viewer_key import ViewerKeyDialog
 
         with TemporaryDirectory() as root:
@@ -197,20 +222,27 @@ class TestDialog(unittest.TestCase):
             QTest.keyClick(capture, Qt.Key.Key_Escape)
             self.assertTrue(p.isVisible())
             self.assertEqual(p.combo.currentData(), 0x57)
-            for key, code in ((Qt.Key.Key_G, 34), (Qt.Key.Key_PageUp, 201),
-                              (Qt.Key.Key_Return, 28), (Qt.Key.Key_F10, 68)):
+            for key, code in (
+                (Qt.Key.Key_G, 34),
+                (Qt.Key.Key_PageUp, 201),
+                (Qt.Key.Key_Return, 28),
+                (Qt.Key.Key_F10, 68),
+            ):
                 capture.click()
                 QTest.keyClick(capture, key)
                 self.assertEqual(p.combo.currentData(), code)
                 self.assertEqual(p.save_button.isEnabled(), code != 201)
                 self.assertFalse(path.exists())
             with unittest.mock.patch("keybind_manager.ui.viewer_key.sys.platform", "win32"):
-                for key, scan_code, expected in ((Qt.Key.Key_PageUp, 0x149, 201),
-                                                 (Qt.Key.Key_Enter, 0x11C, 156),
-                                                 (Qt.Key.Key_F10, 0x44, 68)):
+                for key, scan_code, expected in (
+                    (Qt.Key.Key_PageUp, 0x149, 201),
+                    (Qt.Key.Key_Enter, 0x11C, 156),
+                    (Qt.Key.Key_F10, 0x44, 68),
+                ):
                     capture.click()
-                    event = QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier,
-                                      scan_code, 0, 0)
+                    event = QKeyEvent(
+                        QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier, scan_code, 0, 0
+                    )
                     self.app.sendEvent(capture, event)
                     self.assertEqual(p.combo.currentData(), expected)
             p.save_button.click()
@@ -219,18 +251,35 @@ class TestDialog(unittest.TestCase):
     def test_pills_match_the_mockup(self):
         d = self.open()
         texts = [p.text() for p in d.pills.values()]
-        self.assertEqual(texts, ["19 binds", "4 conflicts · 9 binds", "1 overlap warnings",
-                                 "12 sources", "1 modifier warnings", "1 unbound", "1 unpaired"])
+        self.assertEqual(
+            texts,
+            [
+                "19 binds",
+                "4 conflicts · 9 binds",
+                "1 overlap warnings",
+                "12 sources",
+                "1 modifier warnings",
+                "1 unbound",
+                "1 unpaired",
+            ],
+        )
 
     def test_summary_buttons_switch_clear_and_preserve_totals(self):
         d = self.shown(self.open())
         totals = [p.text() for p in d.pills.values()]
-        for key, count in (("conflicts", 9), ("overlaps", 1), ("modifier", 1),
-                           ("unbound", 1), ("unpaired", 1)):
+        for key, count in (
+            ("conflicts", 9),
+            ("overlaps", 1),
+            ("modifier", 1),
+            ("unbound", 1),
+            ("unpaired", 1),
+        ):
             click(d.pills[key])
             self.assertEqual(len(self.binds(d)), count, key)
-            self.assertEqual([k for k, p in d.pills.items()
-                              if isinstance(p, QPushButton) and p.isChecked()], [key])
+            self.assertEqual(
+                [k for k, p in d.pills.items() if isinstance(p, QPushButton) and p.isChecked()],
+                [key],
+            )
             self.assertEqual([p.text() for p in d.pills.values()], totals)
         button = d.pills["unpaired"]
         button.setFocus()
@@ -257,6 +306,7 @@ class TestDialog(unittest.TestCase):
 
     def check_summary_button(self, d, button, key):
         from PyQt6.QtWidgets import QStyleOptionButton
+
         from keybind_manager.ui import theme
 
         for focus in (button, d.filter_box):
@@ -265,12 +315,16 @@ class TestDialog(unittest.TestCase):
             option = QStyleOptionButton()
             button.initStyleOption(option)
             rect = button.style().subElementRect(
-                QStyle.SubElement.SE_PushButtonContents, option, button)
+                QStyle.SubElement.SE_PushButtonContents, option, button
+            )
             text_width = button.fontMetrics().horizontalAdvance(button.text())
             self.assertGreaterEqual(rect.width(), text_width, key)
             image = button.grab().toImage()
-            self.assertEqual(image.pixelColor(round(4 * image.devicePixelRatio()), image.height() // 2),
-                             theme.color("gold"), key)
+            self.assertEqual(
+                image.pixelColor(round(4 * image.devicePixelRatio()), image.height() // 2),
+                theme.color("gold"),
+                key,
+            )
 
     def test_summary_filter_intersects_other_filters_and_survives_rescan(self):
         d = self.shown(self.open())
@@ -305,14 +359,15 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(headers[0], "F (Keyboard)")
         self.assertEqual(sum(k == "bind" for k, _ in rows), 19)
         self.assertTrue(d.tree.isFirstColumnSpanned(0, d.tree.rootIndex()))
-        self.assertEqual(d.tree.currentIndex().data(KIND_ROLE), "bind")   # first bind selected
+        self.assertEqual(d.tree.currentIndex().data(KIND_ROLE), "bind")  # first bind selected
 
     def test_filter_keeps_only_headers_with_matches(self):
         d = self.open()
         d.filter_box.setText("shift g")
         d._refresh()
-        self.assertEqual(self.rows(d), [("group", "G (Keyboard)"),
-                                        ("bind", "Open Animation Replacer")])
+        self.assertEqual(
+            self.rows(d), [("group", "G (Keyboard)"), ("bind", "Open Animation Replacer")]
+        )
         d.filter_box.setText("no such key")
         d._refresh()
         self.assertIs(d.stack.currentWidget(), d.message)
@@ -325,7 +380,7 @@ class TestDialog(unittest.TestCase):
         rows = self.rows(d)
         self.assertTrue(all(k == "bind" for k, _ in rows))
         self.assertEqual(len(rows), 12)
-        self.assertEqual(d.pills["binds"].text(), "19 binds")    # pills count the whole scan
+        self.assertEqual(d.pills["binds"].text(), "19 binds")  # pills count the whole scan
 
     # ---- the context sidebar ---------------------------------------------------
 
@@ -344,13 +399,14 @@ class TestDialog(unittest.TestCase):
     def click_row(self, dialog, key, modifier=None):
         modifier = Qt.KeyboardModifier.NoModifier if modifier is None else modifier
         rect = dialog.sidebar.visualRect(self.index_of(dialog, key))
-        pos = rect.center() - QPoint(rect.width() // 4, 0)       # clear of the eye
+        pos = rect.center() - QPoint(rect.width() // 4, 0)  # clear of the eye
         QTest.mouseClick(dialog.sidebar.viewport(), Qt.MouseButton.LeftButton, modifier, pos)
 
     def click_eye(self, dialog, key):
         rect = dialog.sidebar.visualRect(self.index_of(dialog, key))
-        QTest.mouseClick(dialog.sidebar.viewport(), Qt.MouseButton.LeftButton,
-                         pos=eye_rect(rect).center())
+        QTest.mouseClick(
+            dialog.sidebar.viewport(), Qt.MouseButton.LeftButton, pos=eye_rect(rect).center()
+        )
 
     def binds(self, dialog):
         return [t for k, t in self.rows(dialog) if k == "bind"]
@@ -359,8 +415,14 @@ class TestDialog(unittest.TestCase):
         d = self.shown(self.open())
         self.assertIsNone(d.findChild(QTabBar, "contextTabs"))
         self.assertIsNone(d.findChild(QPushButton, "contexts"))
-        for gone in ("context_btn", "context_menu", "context_boxes", "tabs", "select_tab",
-                     "current_tab"):
+        for gone in (
+            "context_btn",
+            "context_menu",
+            "context_boxes",
+            "tabs",
+            "select_tab",
+            "current_tab",
+        ):
             self.assertFalse(hasattr(d, gone), gone)
         self.assertEqual(d.sidebar.width(), 190)
         self.assertIs(d.stack.currentWidget(), d.tree)
@@ -368,8 +430,10 @@ class TestDialog(unittest.TestCase):
     def test_the_sidebar_lists_contexts_and_mods_with_counts(self):
         d = self.open()
         tree = d.sidebar.rows
-        self.assertEqual([(r.kind, r.context) for r in tree if r.kind != "mod"],
-                         [("all", "All"), ("context", "Gameplay"), ("context", "Menu Mode")])
+        self.assertEqual(
+            [(r.kind, r.context) for r in tree if r.kind != "mod"],
+            [("all", "All"), ("context", "Gameplay"), ("context", "Menu Mode")],
+        )
         self.assertEqual((tree[0].binds, tree[0].conflicts > 0), (19, True))
         gameplay = next(r for r in tree if r.key == self.GAMEPLAY)
         self.assertEqual(gameplay.binds, 18)
@@ -415,13 +479,13 @@ class TestDialog(unittest.TestCase):
         d = self.shown(self.open())
         self.click_row(d, self.MENU)
         self.assertEqual(self.binds(d), ["Better Control Map"])
-        self.assertEqual(d.pills["binds"].text(), "19 binds")     # pills count every context
+        self.assertEqual(d.pills["binds"].text(), "19 binds")  # pills count every context
         self.assertEqual(d.selection_text.text(), "Showing 1 · Menu Mode (all mods)")
         self.click_row(d, self.MENU_MOD)
-        self.assertEqual(d.sidebar.selection,
-                         view.Selection(frozenset(), frozenset({self.MENU_MOD})))
-        self.assertEqual(d.selection_text.text(),
-                         "Showing 1 · Menu Mode: Better Control Map")
+        self.assertEqual(
+            d.sidebar.selection, view.Selection(frozenset(), frozenset({self.MENU_MOD}))
+        )
+        self.assertEqual(d.selection_text.text(), "Showing 1 · Menu Mode: Better Control Map")
         self.click_row(d, view.ALL_KEY)
         self.assertEqual(len(self.binds(d)), 19)
         self.assertEqual(d.sidebar.selection, view.EMPTY_SELECTION)
@@ -441,7 +505,9 @@ class TestDialog(unittest.TestCase):
     def test_a_long_selection_summary_cannot_widen_the_dialog(self):
         d = self.shown(self.open())
         before = d.minimumSizeHint().width()
-        d.selection_text.setText("Showing 99 · Gameplay: " + ", ".join(f"Mod {i:03d}" for i in range(300)))
+        d.selection_text.setText(
+            "Showing 99 · Gameplay: " + ", ".join(f"Mod {i:03d}" for i in range(300))
+        )
         self.app.processEvents()
         self.assertEqual(d.minimumSizeHint().width(), before)
 
@@ -453,11 +519,14 @@ class TestDialog(unittest.TestCase):
     def click_mod(self, dialog, name):
         mods = dialog.mods
         self.assertTrue(mods.isVisible())
-        item, = mods.findItems(name, Qt.MatchFlag.MatchExactly)
+        (item,) = mods.findItems(name, Qt.MatchFlag.MatchExactly)
         mods.scrollToItem(item)
         rect = mods.visualItemRect(item)
-        QTest.mouseClick(mods.viewport(), Qt.MouseButton.LeftButton,
-                         pos=QPoint(rect.left() + 12, rect.center().y()))
+        QTest.mouseClick(
+            mods.viewport(),
+            Qt.MouseButton.LeftButton,
+            pos=QPoint(rect.left() + 12, rect.center().y()),
+        )
 
     def test_saved_exclusions_hide_all_contexts_and_can_be_restored_once(self):
         store = MemoryStore({"excluded_mods": "Better Control Map\nAbsent Mod"})
@@ -540,8 +609,10 @@ class TestDialog(unittest.TestCase):
         click(d.rescan_btn)
         wait_for(lambda: d.result is not previous, "rescan with a hidden mod")
         self.assertTrue(d.mods.isVisible())
-        self.assertEqual(d.mods.findItems("Wheeler", Qt.MatchFlag.MatchExactly)[0].checkState(),
-                         Qt.CheckState.Unchecked)
+        self.assertEqual(
+            d.mods.findItems("Wheeler", Qt.MatchFlag.MatchExactly)[0].checkState(),
+            Qt.CheckState.Unchecked,
+        )
         self.assertNotIn("Wheeler", self.binds(d))
         d.accept()
         again = self.shown(self.open(store))
@@ -591,7 +662,7 @@ class TestDialog(unittest.TestCase):
         again = self.shown(self.open(store))
         self.assertTrue(next(r for r in again.sidebar.rows if r.key == self.GAMEPLAY).hidden)
         self.assertEqual(again.pills["binds"].text(), "1 binds")
-        self.click_eye(again, self.GAMEPLAY)                 # the eye shows it again
+        self.click_eye(again, self.GAMEPLAY)  # the eye shows it again
         self.assertEqual(again.pills["binds"].text(), "19 binds")
         self.assertEqual(again.selection_text.text(), "Showing 19 binds")
 
@@ -600,9 +671,9 @@ class TestDialog(unittest.TestCase):
         self.click_row(d, self.GAMEPLAY)
         self.assertEqual(d.sidebar.selection.wholes, {"Gameplay"})
         self.click_eye(d, self.GAMEPLAY)
-        self.assertEqual(d.sidebar.selection, view.EMPTY_SELECTION)       # back to All
+        self.assertEqual(d.sidebar.selection, view.EMPTY_SELECTION)  # back to All
         self.click_row(d, self.GAMEPLAY)
-        self.assertEqual(d.sidebar.selection, view.EMPTY_SELECTION)       # rejects the click
+        self.assertEqual(d.sidebar.selection, view.EMPTY_SELECTION)  # rejects the click
         self.assertEqual(self.binds(d), ["Better Control Map"])
 
     def test_the_eye_works_from_the_keyboard_on_a_shown_and_a_hidden_context(self):
@@ -624,10 +695,10 @@ class TestDialog(unittest.TestCase):
         d.sidebar.setCurrentIndex(self.index_of(d, view.ALL_KEY))
         QTest.keyClick(d.sidebar, Qt.Key.Key_Down)
         self.assertEqual(d.sidebar.current_key(), self.GAMEPLAY)
-        self.assertEqual(d.sidebar.selection, view.EMPTY_SELECTION)       # moving alone selects nothing
+        self.assertEqual(d.sidebar.selection, view.EMPTY_SELECTION)  # moving alone selects nothing
         QTest.keyClick(d.sidebar, Qt.Key.Key_Return)
         self.assertEqual(d.sidebar.selection.wholes, {"Gameplay"})
-        QTest.keyClick(d.sidebar, Qt.Key.Key_Left)                       # collapse
+        QTest.keyClick(d.sidebar, Qt.Key.Key_Left)  # collapse
         self.assertEqual(d.sidebar.folded, {"Gameplay"})
 
     def gameplay_mods(self, dialog):
@@ -670,12 +741,16 @@ class TestDialog(unittest.TestCase):
         """Rescan result with one Global bind added, as ENB or ReShade would give."""
         full = dialog._full
         src = next(b for b in full.binds if b.context == "Gameplay")
-        extra = dataclasses.replace(src, id=max(b.id for b in full.binds) + 1,
-                                    context="Global", mod="ENB")
+        extra = dataclasses.replace(
+            src, id=max(b.id for b in full.binds) + 1, context="Global", mod="ENB"
+        )
         binds = [*full.binds, extra]
         findings = conflicts.find(binds)
-        dialog._scanned(dataclasses.replace(full, binds=binds, findings=findings,
-                                            by_bind=conflicts.by_bind(findings)))
+        dialog._scanned(
+            dataclasses.replace(
+                full, binds=binds, findings=findings, by_bind=conflicts.by_bind(findings)
+            )
+        )
 
     def test_footer_labels_the_global_binds_added_to_a_context(self):
         d = self.shown(self.open())
@@ -714,8 +789,9 @@ class TestDialog(unittest.TestCase):
         self.assertIsInstance(d.splitter, QSplitter)
         self.assertIs(d.splitter.widget(0), d.sidebar_tabs)
         self.assertIs(d.sidebar_tabs.currentWidget(), d.sidebar)
-        self.assertEqual([d.sidebar_tabs.tabText(i) for i in range(d.sidebar_tabs.count())],
-                         ["Contexts", "Mods"])
+        self.assertEqual(
+            [d.sidebar_tabs.tabText(i) for i in range(d.sidebar_tabs.count())], ["Contexts", "Mods"]
+        )
         self.assertTrue(d.splitter.isAncestorOf(d.stack))
 
     def test_the_sidebar_starts_at_the_default_width_and_is_not_fixed(self):
@@ -819,8 +895,9 @@ class TestDialog(unittest.TestCase):
             tip = view.sidebar_toggle_tip(collapsed)
             self.assertEqual(d.sidebar_toggle.toolTip(), tip)
             self.assertEqual(d.sidebar_toggle.accessibleName(), tip)
-            self.assertEqual(d.sidebar_toggle.property("arrow"),
-                             view.sidebar_toggle_arrow(collapsed))
+            self.assertEqual(
+                d.sidebar_toggle.property("arrow"), view.sidebar_toggle_arrow(collapsed)
+            )
 
     def test_clicking_the_handle_updates_its_arrow_and_tooltip(self):
         d = self.wide(self.open())
@@ -850,12 +927,14 @@ class TestDialog(unittest.TestCase):
         self.assertTrue(before[3])
         d.set_sidebar_collapsed(True)
         self.app.processEvents()
-        self.assertEqual((d.sidebar.selection, set(d._hidden), self.rows(d),
-                          d.selection_text.text()), before)
+        self.assertEqual(
+            (d.sidebar.selection, set(d._hidden), self.rows(d), d.selection_text.text()), before
+        )
         d.set_sidebar_collapsed(False)
         self.app.processEvents()
-        self.assertEqual((d.sidebar.selection, set(d._hidden), self.rows(d),
-                          d.selection_text.text()), before)
+        self.assertEqual(
+            (d.sidebar.selection, set(d._hidden), self.rows(d), d.selection_text.text()), before
+        )
 
     def test_showing_again_restores_the_width_the_user_last_set(self):
         d = self.wide(self.open())
@@ -893,7 +972,7 @@ class TestDialog(unittest.TestCase):
 
     def test_every_row_has_a_tooltip_even_when_the_name_is_short(self):
         d = self.wide(self.open())
-        self.set_sidebar_px(d, view.SIDEBAR_MAX)          # nothing truncates here
+        self.set_sidebar_px(d, view.SIDEBAR_MAX)  # nothing truncates here
         for i in d.sidebar._indexes():
             r = i.data(ROW_ROLE)
             want = r.mod if r.kind == "mod" else r.context
@@ -951,12 +1030,12 @@ class TestDialog(unittest.TestCase):
         first = show_once("P", make)
         self.assertTrue(first.isVisible())
         self.assertFalse(first.isModal())
-        self.assertIs(show_once("P", make), first)            # reopened: same window
-        other = show_once("Q", make)                           # another profile: a new one
+        self.assertIs(show_once("P", make), first)  # reopened: same window
+        other = show_once("Q", make)  # another profile: a new one
         self.assertIsNot(other, first)
         self.assertFalse(first.isVisible())
         other.reject()
-        self.assertIsNot(show_once("Q", make), other)          # closed: made again
+        self.assertIsNot(show_once("Q", make), other)  # closed: made again
         self.assertEqual(len(made), 3)
         made[-1].reject()
 
@@ -996,7 +1075,9 @@ class TestDialog(unittest.TestCase):
 
     def test_copy_path_button_copies_the_selected_source(self):
         d, path = self.selected_source()
-        with unittest.mock.patch("keybind_manager.ui.dialog.QGuiApplication.clipboard") as clipboard:
+        with unittest.mock.patch(
+            "keybind_manager.ui.dialog.QGuiApplication.clipboard"
+        ) as clipboard:
             click(d.detail.copy_btn)
             clipboard.return_value.setText.assert_called_once_with(path)
         self.assertTrue(d.detail.notice.isVisible())
@@ -1006,9 +1087,11 @@ class TestDialog(unittest.TestCase):
         d, source = self.selected_source()
         path = os.path.normpath(source)
         # Exercise Explorer on the Linux CI runners too.
-        with (unittest.mock.patch("keybind_manager.ui.dialog.sys") as system,
-              unittest.mock.patch("keybind_manager.ui.dialog.subprocess.Popen") as launch,
-              unittest.mock.patch("keybind_manager.ui.dialog.QDesktopServices.openUrl") as open_url):
+        with (
+            unittest.mock.patch("keybind_manager.ui.dialog.sys") as system,
+            unittest.mock.patch("keybind_manager.ui.dialog.subprocess.Popen") as launch,
+            unittest.mock.patch("keybind_manager.ui.dialog.QDesktopServices.openUrl") as open_url,
+        ):
             system.platform = "win32"
             click(d.detail.folder_btn)
             launch.assert_called_once_with(["explorer", "/select,", path])
@@ -1026,9 +1109,9 @@ class TestDialog(unittest.TestCase):
         d._open = opened.append
         idx = d.tree.currentIndex()
         open_cell = idx.siblingAtColumn(7)
-        d.tree.clicked.emit(open_cell)           # a double-click on the open icon:
-        d.tree.activated.emit(open_cell)         # click, then activated
-        d.tree.activated.emit(idx.siblingAtColumn(2))   # double-click or Enter elsewhere
+        d.tree.clicked.emit(open_cell)  # a double-click on the open icon:
+        d.tree.activated.emit(open_cell)  # click, then activated
+        d.tree.activated.emit(idx.siblingAtColumn(2))  # double-click or Enter elsewhere
         self.assertEqual(len(opened), 2)
 
     def test_enter_on_the_open_cell_opens(self):
@@ -1081,6 +1164,7 @@ class TestDialog(unittest.TestCase):
 
     def test_key_column_fits_long_chords_and_codes_even_after_filtering(self):
         from PyQt6.QtGui import QFontMetrics
+
         from keybind_manager.model import KeyChord
         from keybind_manager.ui import theme
         from keybind_manager.ui.bind_model import COL_KEY
@@ -1092,10 +1176,13 @@ class TestDialog(unittest.TestCase):
         self.app.processEvents()
         metrics = QFontMetrics(theme.font(theme.BODY, theme.FS_XS))
         note = next(row.note for row in d.model.rows.values() if row.note)
-        self.assertGreaterEqual(d.tree.columnWidth(COL_KEY),
-                                metrics.horizontalAdvance(note) + theme.SP_L)
-        binds = [dataclasses.replace(source, chord=KeyChord(code, frozenset(mods)))
-                 for code, mods in ((87, [29, 42]), (183, [29]))]
+        self.assertGreaterEqual(
+            d.tree.columnWidth(COL_KEY), metrics.horizontalAdvance(note) + theme.SP_L
+        )
+        binds = [
+            dataclasses.replace(source, chord=KeyChord(code, frozenset(mods)))
+            for code, mods in ((87, [29, 42]), (183, [29]))
+        ]
         d.filter_box.setText("key:Z")
         d._scanned(dataclasses.replace(d._full, binds=binds))
         width = d.tree.columnWidth(COL_KEY)
@@ -1104,8 +1191,16 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(len(d.model.rows), 2)
         self.assertEqual(d.tree.columnWidth(COL_KEY), width)
         for row in d.model.rows.values():
-            end = paint_chord(None, theme.SP_S, 0, row.modifiers, row.key, big=False,
-                              key_fg=theme.color("bone"), key_border=theme.color("line_hi"))
+            end = paint_chord(
+                None,
+                theme.SP_S,
+                0,
+                row.modifiers,
+                row.key,
+                big=False,
+                key_fg=theme.color("bone"),
+                key_border=theme.color("line_hi"),
+            )
             self.assertGreaterEqual(width, end + 6 + metrics.horizontalAdvance(row.code), row.key)
 
         d.tree.setColumnWidth(COL_KEY, 160)
@@ -1115,15 +1210,16 @@ class TestDialog(unittest.TestCase):
 
     def test_default_width_keeps_long_keys_and_readable_text_columns(self):
         from PyQt6.QtGui import QFontMetrics
+
         from keybind_manager.ui import theme
         from keybind_manager.ui.bind_model import COL_ACTION, COL_KEY, COL_MOD, COL_SOURCE
         from keybind_manager.ui.paint import paint_chord
+
         from .helpers import bind
 
         d = self.shown(self.open())
         d.resize(1280, 860)
-        binds = [bind(1, 87, (29, 42)), bind(2, 183, (29,)),
-                 bind(3, 29, mod="Bare Ctrl")]
+        binds = [bind(1, 87, (29, 42)), bind(2, 183, (29,)), bind(3, 29, mod="Bare Ctrl")]
         d._scanned(dataclasses.replace(d._full, binds=binds))
         self.app.processEvents()
         width = d.tree.columnWidth
@@ -1132,8 +1228,16 @@ class TestDialog(unittest.TestCase):
         self.assertGreaterEqual(width(COL_KEY), metrics.horizontalAdvance(note) + theme.SP_L)
         self.assertGreaterEqual(min(width(COL_MOD), width(COL_ACTION)), 90)
         for row in d.model.rows.values():
-            end = paint_chord(None, theme.SP_S, 0, row.modifiers, row.key, big=False,
-                              key_fg=theme.color("bone"), key_border=theme.color("line_hi"))
+            end = paint_chord(
+                None,
+                theme.SP_S,
+                0,
+                row.modifiers,
+                row.key,
+                big=False,
+                key_fg=theme.color("bone"),
+                key_border=theme.color("line_hi"),
+            )
             self.assertGreaterEqual(width(COL_KEY), end + 6 + metrics.horizontalAdvance(row.code))
         narrow = width(COL_KEY)
         d.tree.setColumnWidth(COL_SOURCE, 180)
@@ -1167,8 +1271,8 @@ class TestDialog(unittest.TestCase):
         with TempTree({BASE: plugin(), f"saves/{name}": save_bytes()}) as root:
             path = os.path.join(root, "saves", name)
             d = KeybindDialog(
-                lambda: DirVfs(root, load_order=("OBody.esp",)),
-                "NAC", saves=lambda: [path])
+                lambda: DirVfs(root, load_order=("OBody.esp",)), "NAC", saves=lambda: [path]
+            )
             self.addCleanup(d.deleteLater)
             self.addCleanup(d.reject)
             d.show()
@@ -1198,16 +1302,26 @@ class TestDialog(unittest.TestCase):
 
     def test_viewer_key_tracks_cosave_selection_and_unknown_assignments(self):
         from pathlib import Path
+
         from keybind_manager.ui.viewer_key import ViewerKeyDialog
+
         from .helpers import TempTree
         from .test_hotkey_handlers import FILES, cosave, keys
 
-        files = {**FILES, "saves/Hero.skse": cosave(keys((1, 0, 79, 7))),
-                 "saves/Other.ess": b"", "saves/Other.skse": cosave()}
+        files = {
+            **FILES,
+            "saves/Hero.skse": cosave(keys((1, 0, 79, 7))),
+            "saves/Other.ess": b"",
+            "saves/Other.skse": cosave(),
+        }
         with TempTree(files) as root:
             paths = [str(Path(root, "saves", name)) for name in ("Hero.ess", "Other.ess")]
-            d = KeybindDialog(lambda: DirVfs(root), "NAC", saves=lambda: paths,
-                              viewer_settings=(Path(root, "Magelight.json"), None))
+            d = KeybindDialog(
+                lambda: DirVfs(root),
+                "NAC",
+                saves=lambda: paths,
+                viewer_settings=(Path(root, "Magelight.json"), None),
+            )
             self.addCleanup(d.deleteLater)
             self.addCleanup(d.reject)
             self.app.processEvents()
@@ -1227,20 +1341,26 @@ class TestDialog(unittest.TestCase):
     def test_assumed_conflicts_follow_saved_key_and_preserve_confirmed_counts(self):
         from keybind_manager.model import Severity
         from keybind_manager.scanner import summary
+
         from .helpers import TempTree
         from .test_plugin_defaults import BASE, plugin
         from .test_save_keys import save_bytes
 
-        files = {BASE: plugin(), "bad.ess": b"", "same.ess": save_bytes(24),
-                 "changed.ess": save_bytes(33), "clear.ess": save_bytes(-1),
-                 "mods/OAR/SKSE/Plugins/OpenAnimationReplacer.ini":
-                     "[UI]\nbEnableUI = true\nuToggleUIKey = 24\nuToggleUIKeyShift = 1\n"
-                     "uToggleUIKeyCtrl = 0\nuToggleUIKeyAlt = 0\n"}
+        files = {
+            BASE: plugin(),
+            "bad.ess": b"",
+            "same.ess": save_bytes(24),
+            "changed.ess": save_bytes(33),
+            "clear.ess": save_bytes(-1),
+            "mods/OAR/SKSE/Plugins/OpenAnimationReplacer.ini": "[UI]\nbEnableUI = true\nuToggleUIKey = 24\nuToggleUIKeyShift = 1\n"
+            "uToggleUIKeyCtrl = 0\nuToggleUIKeyAlt = 0\n",
+        }
         with TempTree(files) as root:
             paths = [os.path.join(root, name) for name in files if name.endswith(".ess")]
             store = MemoryStore()
-            d = KeybindDialog(lambda: DirVfs(root, load_order=("OBody.esp",)),
-                              "NAC", store, saves=lambda: paths)
+            d = KeybindDialog(
+                lambda: DirVfs(root, load_order=("OBody.esp",)), "NAC", store, saves=lambda: paths
+            )
             self.addCleanup(d.deleteLater)
             self.addCleanup(d.reject)
             self.app.processEvents()
@@ -1280,20 +1400,22 @@ class TestDialog(unittest.TestCase):
 
     def test_choose_change_and_clear_profile_save(self):
         from pathlib import Path
+
         from keybind_manager.ui.viewer_key import ViewerKeyDialog
+
         from .helpers import TempTree
         from .test_plugin_defaults import BASE, plugin
         from .test_save_keys import save_bytes
 
-        files = {BASE: plugin(), "saves/A.ess": save_bytes(),
-                 "saves/B.ess": save_bytes(-1)}
+        files = {BASE: plugin(), "saves/A.ess": save_bytes(), "saves/B.ess": save_bytes(-1)}
         with TempTree(files) as root:
-            paths = [os.path.join(root, "saves", name)
-                     for name in ("A.ess", "B.ess")]
+            paths = [os.path.join(root, "saves", name) for name in ("A.ess", "B.ess")]
             d = KeybindDialog(
                 lambda: DirVfs(root, load_order=("OBody.esp",)),
-                "NAC", saves=lambda: paths,
-                viewer_settings=(Path(root, "Magelight.json"), None))
+                "NAC",
+                saves=lambda: paths,
+                viewer_settings=(Path(root, "Magelight.json"), None),
+            )
             self.addCleanup(d.deleteLater)
             self.addCleanup(d.reject)
             self.app.processEvents()
@@ -1301,7 +1423,7 @@ class TestDialog(unittest.TestCase):
             def wait_for_row():
                 self.assertTrue(d._worker.wait(5000))
                 self.app.processEvents()
-                row, = [b for b in d.result.binds if b.mod == "OBody Next Generation"]
+                (row,) = [b for b in d.result.binds if b.mod == "OBody Next Generation"]
                 return row
 
             self.assertFalse(wait_for_row().counts)
@@ -1352,13 +1474,14 @@ class TestDialog(unittest.TestCase):
 
     def test_plugin_default_cannot_open_binary_in_text_editor(self):
         from keybind_manager.opener import Opened
+
         from .helpers import TempTree
         from .test_plugin_defaults import BASE, plugin
 
         d, _, calls = self._open_target(Opened(True, "VS Code"))
         with TempTree({BASE: plugin()}) as root:
             result = scan(DirVfs(root, load_order=("OBody.esp",)))
-            row, = [b for b in result.binds if b.mod == "OBody Next Generation"]
+            (row,) = [b for b in result.binds if b.mod == "OBody Next Generation"]
             d.detail.show_detail(view.detail(row, result))
             d._open(row)
             self.assertFalse(calls)
@@ -1368,23 +1491,26 @@ class TestDialog(unittest.TestCase):
 
     def test_open_uses_the_editor_at_the_line(self):
         from keybind_manager.opener import Opened
+
         d, target, calls = self._open_target(Opened(True, "VS Code"))
         with unittest.mock.patch("keybind_manager.ui.dialog.QDesktopServices.openUrl") as url:
             d._open(target)
         url.assert_not_called()
         self.assertEqual(calls, [(target.source.real_path, target.source.line, "ed {path}")])
-        self.assertEqual(d.detail.notice.text(),
-                         f"Opened in VS Code at line {target.source.line}.")
+        self.assertEqual(d.detail.notice.text(), f"Opened in VS Code at line {target.source.line}.")
 
     def test_open_falls_back_to_the_default_app(self):
         from keybind_manager.opener import Opened
+
         d, target, _ = self._open_target(Opened(False, ""))
         with unittest.mock.patch("keybind_manager.ui.dialog.QDesktopServices.openUrl") as url:
             d._open(target)
         url.assert_called_once()
-        self.assertEqual(d.detail.notice.text(),
-                         f"VS Code not found. Opened in the default app; look for "
-                         f"{target.source.setting} on line {target.source.line}.")
+        self.assertEqual(
+            d.detail.notice.text(),
+            f"VS Code not found. Opened in the default app; look for "
+            f"{target.source.setting} on line {target.source.line}.",
+        )
 
     def test_selection_survives_a_refilter(self):
         d = self.open()
@@ -1420,6 +1546,7 @@ class TestDialog(unittest.TestCase):
         from threading import Event
 
         from keybind_manager.ui import dialog as dialog_module
+
         release = Event()
 
         class SlowParser:
@@ -1427,10 +1554,12 @@ class TestDialog(unittest.TestCase):
 
             def parse(self, vfs):
                 from keybind_manager.model import ParseResult
+
                 release.wait(5)
                 return ParseResult()
 
         d = self.open()
+
         def slow_scan(snap, **kwargs):
             return scan(snap, parsers=[SlowParser()], **kwargs)
 
@@ -1499,6 +1628,7 @@ class TestDialog(unittest.TestCase):
     def test_scan_failure_is_shown_not_raised(self):
         def broken():
             raise RuntimeError("organizer gone")
+
         d = KeybindDialog(broken, "Test profile", MemoryStore(), saves=lambda: ["A.ess"])
         self.addCleanup(d.deleteLater)
         self.app.processEvents()
@@ -1510,6 +1640,7 @@ class TestDialog(unittest.TestCase):
     def test_viewer_search_enter_opens_choices_without_saving(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
+
         from keybind_manager.ui.viewer_key import ViewerKeyDialog
 
         for key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
@@ -1528,12 +1659,10 @@ class TestDialog(unittest.TestCase):
                 picker.combo.hidePopup()
                 picker.reject()
 
-
     def test_release_categories(self):
         d = self.shown(self.open())
         counts = {key: pill.text() for key, pill in d.pills.items()}
-        categories = {"conflicts": 9, "overlaps": 1, "modifier": 1,
-                      "unbound": 1, "unpaired": 1}
+        categories = {"conflicts": 9, "overlaps": 1, "modifier": 1, "unbound": 1, "unpaired": 1}
         button = d.pills["conflicts"]
         button.setFocus()
         for key, count in categories.items():
@@ -1543,8 +1672,9 @@ class TestDialog(unittest.TestCase):
                 QTest.keyClick(button, Qt.Key.Key_Space)
                 self.assertEqual([k for k in categories if d.pills[k].isChecked()], [key])
                 self.assertEqual(len(self.binds(d)), count)
-                self.assertEqual(d.selection_text.text(),
-                                 "Showing 1 bind" if count == 1 else "Showing 9 binds")
+                self.assertEqual(
+                    d.selection_text.text(), "Showing 1 bind" if count == 1 else "Showing 9 binds"
+                )
                 self.assertEqual({k: p.text() for k, p in d.pills.items()}, counts)
                 if key == "modifier":
                     self.assertEqual(self._current_key(d), "LAlt")
@@ -1565,16 +1695,17 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(d.message.text(), "No binds match this filter.")
 
     def _current_key(self, dialog):
-        row, = dialog.model.rows.values()
+        (row,) = dialog.model.rows.values()
         return " + ".join([*row.modifiers, row.key])
 
     def test_release_home_filters(self):
         from .helpers import TempTree
 
-        files = {"mods/Map/Interface/Controls/PC/controlmap.txt":
-                     "Jump\t0x39\t0xff\t0xff\t1\t0\t0\t0x8\n",
-                 "gameroot/enblocal.ini": "[INPUT]\nKeyCombination=16\nKeyFPSLimit=36\n",
-                 "gameroot/ReShade.ini": "[INPUT]\nKeyOverlay=36,0,0,0\n"}
+        files = {
+            "mods/Map/Interface/Controls/PC/controlmap.txt": "Jump\t0x39\t0xff\t0xff\t1\t0\t0\t0x8\n",
+            "gameroot/enblocal.ini": "[INPUT]\nKeyCombination=16\nKeyFPSLimit=36\n",
+            "gameroot/ReShade.ini": "[INPUT]\nKeyOverlay=36,0,0,0\n",
+        }
         with TempTree(files) as root:
             d = self.shown(self.open(root=root))
             QTest.keyClicks(d.filter_box, "key:Home")
@@ -1588,8 +1719,9 @@ class TestDialog(unittest.TestCase):
             popup = d.keys_popup
             QTest.keyClicks(popup.key_search, "Home")
             tree = popup.key_tree
-            home, = tree.findItems("Home ", Qt.MatchFlag.MatchStartsWith |
-                                   Qt.MatchFlag.MatchRecursive)
+            (home,) = tree.findItems(
+                "Home ", Qt.MatchFlag.MatchStartsWith | Qt.MatchFlag.MatchRecursive
+            )
             tree.setCurrentItem(home)
             QTest.keyClick(tree, Qt.Key.Key_Space)
             click(popup.modifier_buttons["Shift"])
@@ -1619,19 +1751,21 @@ class TestDialog(unittest.TestCase):
         if hasattr(d, "sidebar_tabs"):
             bar = d.sidebar_tabs.tabBar()
             for tab in (1, 0):
-                QTest.mouseClick(bar, Qt.MouseButton.LeftButton,
-                                 pos=bar.tabRect(tab).center())
+                QTest.mouseClick(bar, Qt.MouseButton.LeftButton, pos=bar.tabRect(tab).center())
                 self.assertEqual(bar.currentIndex(), tab)
                 if tab == 1:
-                    item, = d.mods.findItems(mod, Qt.MatchFlag.MatchExactly)
+                    (item,) = d.mods.findItems(mod, Qt.MatchFlag.MatchExactly)
                     d.mods.scrollToItem(item)
                     if keyboard:
                         d.mods.setCurrentItem(item)
                         QTest.keyClick(d.mods, Qt.Key.Key_Space)
                     else:
                         rect = d.mods.visualItemRect(item)
-                        QTest.mouseClick(d.mods.viewport(), Qt.MouseButton.LeftButton,
-                                         pos=QPoint(rect.left() + 12, rect.center().y()))
+                        QTest.mouseClick(
+                            d.mods.viewport(),
+                            Qt.MouseButton.LeftButton,
+                            pos=QPoint(rect.left() + 12, rect.center().y()),
+                        )
         else:
             key = (context, mod)
             d.sidebar.scrollTo(self.index_of(d, key))
@@ -1667,17 +1801,26 @@ class TestDialog(unittest.TestCase):
                         option.checkState = item.checkState()
                         option.rect = mods.visualItemRect(item)
                         check = mods.style().subElementRect(
-                            QStyle.SubElement.SE_ItemViewItemCheckIndicator, option, mods)
+                            QStyle.SubElement.SE_ItemViewItemCheckIndicator, option, mods
+                        )
                         self.assertTrue(check.isValid() and option.rect.contains(check))
                         image = mods.viewport().grab(option.rect).toImage()
                         scale = image.devicePixelRatio()
                         start = round((check.right() + 1 - option.rect.left()) * scale)
-                        ink = [x for x in range(start, image.width())
-                               if any(image.pixelColor(x, y).lightness() > 110
-                                      for y in range(image.height() // 4, 3 * image.height() // 4))]
+                        ink = [
+                            x
+                            for x in range(start, image.width())
+                            if any(
+                                image.pixelColor(x, y).lightness() > 110
+                                for y in range(image.height() // 4, 3 * image.height() // 4)
+                            )
+                        ]
                         self.assertTrue(ink, "Missing mod label")
-                        self.assertGreaterEqual(ink[0] - start, round(theme.SP_XS * scale),
-                                                "Mod label touches the checkbox")
+                        self.assertGreaterEqual(
+                            ink[0] - start,
+                            round(theme.SP_XS * scale),
+                            "Mod label touches the checkbox",
+                        )
                         if item.text() == long_name:
                             self.assertEqual(mods.textElideMode(), Qt.TextElideMode.ElideRight)
                             self.assertLess(ink[-1], image.width() - theme.SP_XS * scale)
@@ -1730,23 +1873,29 @@ class TestDialog(unittest.TestCase):
 
     def test_release_three_owners(self):
         d = self.shown(self.open())
-        QTest.keyClicks(d.filter_box, "key:\"Mouse 4\"")
+        QTest.keyClicks(d.filter_box, 'key:"Mouse 4"')
         wait_for(lambda: len(self.binds(d)) == 3, "three Mouse 4 owners")
         click(d.pills["conflicts"])
         first, second = "Wheeler", "SmoothCam"
         owners = [first, second, "Better Third Person Selection"]
         self.assertCountEqual(self.binds(d), owners)
-        for mod, expected in ((first, owners[1:]), (second, []),
-                              (second, owners[1:]), (first, owners)):
+        for mod, expected in (
+            (first, owners[1:]),
+            (second, []),
+            (second, owners[1:]),
+            (first, owners),
+        ):
             self.toggle_owner(d, mod)
             self.assertCountEqual(self.binds(d), expected)
-
 
     def test_release_global_pairs(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
+
         from PyQt6.QtWidgets import QDialogButtonBox
+
         from keybind_manager.ui.viewer_key import ViewerKeyDialog
+
         from .helpers import bind
 
         with TemporaryDirectory() as root:
@@ -1754,10 +1903,12 @@ class TestDialog(unittest.TestCase):
             original = b'{"hotkeys":{"KeybindManager/viewer":68}}'
             path.write_bytes(original)
             d = self.shown(self.open(viewer_settings=(path, None)))
-            binds = [bind(1, 87, mod="ENB", context="Global", action="Wireframe"),
-                     bind(2, 87, mod="Compare"),
-                     bind(3, 87, mod="Debug", context="Debug overlay"),
-                     bind(4, 87, mod="Pick", context="Lockpicking")]
+            binds = [
+                bind(1, 87, mod="ENB", context="Global", action="Wireframe"),
+                bind(2, 87, mod="Compare"),
+                bind(3, 87, mod="Debug", context="Debug overlay"),
+                bind(4, 87, mod="Pick", context="Lockpicking"),
+            ]
             d._scanned(dataclasses.replace(d._full, binds=binds))
             hidden = ("Lockpicking", None)
             self.click_eye(d, hidden)
@@ -1768,8 +1919,9 @@ class TestDialog(unittest.TestCase):
 
             def verify(count, owners):
                 self.assertCountEqual(self.binds(d), owners)
-                self.assertEqual(d.pills["conflicts"].text(),
-                                 f"{count} conflicts · {len(owners)} binds")
+                self.assertEqual(
+                    d.pills["conflicts"].text(), f"{count} conflicts · {len(owners)} binds"
+                )
                 self.assertEqual(d.sidebar.rows[0].conflicts, len(owners))
                 self.assertEqual(d._hidden, {"Lockpicking"})
 
@@ -1802,19 +1954,26 @@ class TestDialog(unittest.TestCase):
 
     def test_release_assumed_overlap(self):
         from keybind_manager.model import SetIn, Severity
+
         from .helpers import TempTree
         from .test_plugin_defaults import BASE, plugin
         from .test_save_keys import save_bytes
 
-        files = {BASE: plugin(), "sample.ess": save_bytes(24),
-                 "mods/Map/Interface/Controls/PC/controlmap.txt":
-                     "Jump\t0x39\t0xff\t0xff\t1\t0\t0\t0x8\n",
-                 "mods/OAR/SKSE/Plugins/OpenAnimationReplacer.ini":
-                     "[UI]\nbEnableUI = true\nuToggleUIKey = 24\nuToggleUIKeyShift = 1\n"
-                     "uToggleUIKeyCtrl = 0\nuToggleUIKeyAlt = 0\n"}
+        files = {
+            BASE: plugin(),
+            "sample.ess": save_bytes(24),
+            "mods/Map/Interface/Controls/PC/controlmap.txt": "Jump\t0x39\t0xff\t0xff\t1\t0\t0\t0x8\n",
+            "mods/OAR/SKSE/Plugins/OpenAnimationReplacer.ini": "[UI]\nbEnableUI = true\nuToggleUIKey = 24\nuToggleUIKeyShift = 1\n"
+            "uToggleUIKeyCtrl = 0\nuToggleUIKeyAlt = 0\n",
+        }
         with TempTree(files) as root:
-            d = self.shown(self.open(root=root, load_order=("OBody.esp",),
-                                     saves=lambda: [os.path.join(root, "sample.ess")]))
+            d = self.shown(
+                self.open(
+                    root=root,
+                    load_order=("OBody.esp",),
+                    saves=lambda: [os.path.join(root, "sample.ess")],
+                )
+            )
             owner = "OBody Next Generation"
             before = [p.text() for p in d.pills.values()]
             QTest.keyClicks(d.filter_box, "key:o")
@@ -1836,11 +1995,10 @@ class TestDialog(unittest.TestCase):
             old = d.result
             QTest.keyClick(d.save_box, Qt.Key.Key_Down)
             wait_for(lambda: d.result is not old and d.save_box.isEnabled(), "saved O")
-            row, = [b for b in d.result.binds if b.mod == owner]
+            (row,) = [b for b in d.result.binds if b.mod == owner]
             self.assertEqual(row.source.set_in, SetIn.SAVE)
             self.assertEqual(row.source.vfs_path, "sample.ess")
-            self.assertEqual([f.severity for f in d.result.by_bind[row.id]],
-                             [Severity.OVERLAP])
+            self.assertEqual([f.severity for f in d.result.by_bind[row.id]], [Severity.OVERLAP])
             self.assertIn("(0)", d.assume_defaults.text())
             click(d.pills["overlaps"])
             self.assertEqual(self.binds(d), ["OAR"])
@@ -1856,9 +2014,15 @@ class TestDialog(unittest.TestCase):
     def test_release_start_and_restore(self):
         from tools.package_plugin import plugin_version
 
-        initial = {"excluded_mods": "Wheeler", "hidden_contexts": "Menu Mode",
-                   "group_by": "Mod", "device": "Keyboard", "key_filter": ["G"],
-                   "modifiers": "shift", "assume_defaults": "1"}
+        initial = {
+            "excluded_mods": "Wheeler",
+            "hidden_contexts": "Menu Mode",
+            "group_by": "Mod",
+            "device": "Keyboard",
+            "key_filter": ["G"],
+            "modifiers": "shift",
+            "assume_defaults": "1",
+        }
         store = MemoryStore(initial)
         d = self.shown(self.open(store, version=plugin_version()))
         self.assertIn(plugin_version(), d.windowTitle())
@@ -1868,15 +2032,39 @@ class TestDialog(unittest.TestCase):
         self.assertFalse(d.warnings_btn.isVisible())
 
         def snapshot(dialog):
-            return (dialog.device.value(), dialog.grouping.value(), dialog.key_filter,
-                    dialog.key_groups, dialog.modifiers, dialog.assume_defaults.isChecked(),
-                    dialog.save_box.currentData(), dialog.selection_text.toolTip(),
-                    frozenset(dialog._hidden), dialog.filter_box.text(),
-                    dialog.conflicts_only.isChecked(), dialog.sidebar.selection)
+            return (
+                dialog.device.value(),
+                dialog.grouping.value(),
+                dialog.key_filter,
+                dialog.key_groups,
+                dialog.modifiers,
+                dialog.assume_defaults.isChecked(),
+                dialog.save_box.currentData(),
+                dialog.selection_text.toolTip(),
+                frozenset(dialog._hidden),
+                dialog.filter_box.text(),
+                dialog.conflicts_only.isChecked(),
+                dialog.sidebar.selection,
+            )
 
         start = snapshot(d)
-        self.assertEqual(start, ("Keyboard", "Mod", {"G"}, set(), {"shift"}, True,
-                                 "", "Wheeler", {"Menu Mode"}, "", False, view.EMPTY_SELECTION))
+        self.assertEqual(
+            start,
+            (
+                "Keyboard",
+                "Mod",
+                {"G"},
+                set(),
+                {"shift"},
+                True,
+                "",
+                "Wheeler",
+                {"Menu Mode"},
+                "",
+                False,
+                view.EMPTY_SELECTION,
+            ),
+        )
         self.toggle_owner(d, "Wheeler")
         self.click_eye(d, self.MENU)
         click(d.assume_defaults)
@@ -1905,20 +2093,20 @@ class TestDialog(unittest.TestCase):
         again = self.shown(self.open(store))
         self.assertEqual(snapshot(again), start)
 
-
     def test_release_rendered_key_cells(self):
         """Check ink inside the real viewport at both supported test widths."""
         from PyQt6.QtGui import QFontMetrics
+
         from keybind_manager.ui import theme
         from keybind_manager.ui.bind_model import COL_KEY
         from keybind_manager.ui.paint import paint_chord
+
         from .helpers import bind
 
         self.addCleanup(self.app.setStyleSheet, self.app.styleSheet())
         self.app.setStyleSheet("QPushButton:checked { margin: 4px; }")
         d = self.shown(self.open())
-        binds = [bind(1, 87, (29, 42)), bind(2, 183, (29,)),
-                 bind(3, 29, mod="Bare Ctrl")]
+        binds = [bind(1, 87, (29, 42)), bind(2, 183, (29,)), bind(3, 29, mod="Bare Ctrl")]
         d._scanned(dataclasses.replace(d._full, binds=binds))
         metrics = QFontMetrics(theme.font(theme.BODY, theme.FS_XS))
         for width, collapsed in ((1280, False), (1280, True), (1800, False)):
@@ -1935,23 +2123,34 @@ class TestDialog(unittest.TestCase):
                     scale = image.devicePixelRatio()
 
                     def has_text(left, top, right, bottom):
-                        return any(image.pixelColor(x, y).lightness() > 105
-                                   for x in range(round(left * scale), round(right * scale))
-                                   for y in range(round(top * scale), round(bottom * scale)))
+                        return any(
+                            image.pixelColor(x, y).lightness() > 105
+                            for x in range(round(left * scale), round(right * scale))
+                            for y in range(round(top * scale), round(bottom * scale))
+                        )
 
-                    end = paint_chord(None, theme.SP_S, 0, row.modifiers, row.key,
-                                      big=False, key_fg=theme.color("bone"),
-                                      key_border=theme.color("line_hi"))
-                    needed = max(end + 6 + metrics.horizontalAdvance(row.code),
-                                 theme.SP_L + metrics.horizontalAdvance(row.note))
+                    end = paint_chord(
+                        None,
+                        theme.SP_S,
+                        0,
+                        row.modifiers,
+                        row.key,
+                        big=False,
+                        key_fg=theme.color("bone"),
+                        key_border=theme.color("line_hi"),
+                    )
+                    needed = max(
+                        end + 6 + metrics.horizontalAdvance(row.code),
+                        theme.SP_L + metrics.horizontalAdvance(row.note),
+                    )
                     self.assertGreaterEqual(rect.width(), needed, row.key)
                     self.assertTrue(has_text(end - 20, 8, end, 28), "missing main key")
                     self.assertTrue(has_text(end + 6, 8, rect.width(), 28), "code")
                     if number == 3:
                         self.assertTrue(row.note)
-                        self.assertTrue(has_text(theme.SP_S, 32, rect.width(), 48),
-                                        "modifier warning")
-
+                        self.assertTrue(
+                            has_text(theme.SP_S, 32, rect.width(), 48), "modifier warning"
+                        )
 
     def test_release_owner_across_contexts(self):
         """Legacy exclusions cover both contexts but never affect export."""
@@ -1968,9 +2167,12 @@ class TestDialog(unittest.TestCase):
             for context in ("Gameplay", "Menu Mode"):
                 self.assertIn("excluded", self.tip(d, (context, owner)))
         self.assertEqual(d.selection_text.toolTip(), owner)
-        exported = viewer.export_data(DirVfs(GOLDEN), "Test profile",
-                                      store.get("context_overrides"),
-                                      store.get("hidden_contexts"))
+        exported = viewer.export_data(
+            DirVfs(GOLDEN),
+            "Test profile",
+            store.get("context_overrides"),
+            store.get("hidden_contexts"),
+        )
         self.assertIn(owner, {row["mod"] for row in exported["binds"]})
         self.toggle_owner(d, owner)
         self.assertEqual(self.binds(d).count(owner), 5)
@@ -2052,7 +2254,8 @@ class TestKeyFilterDialog(unittest.TestCase):
         option.rect = tree.visualItemRect(item)
         option.features |= QStyleOptionViewItem.ViewItemFeature.HasCheckIndicator
         indicator = tree.style().subElementRect(
-            QStyle.SubElement.SE_ItemViewItemCheckIndicator, option, tree)
+            QStyle.SubElement.SE_ItemViewItemCheckIndicator, option, tree
+        )
         self.assertTrue(indicator.isValid())
         self.assertTrue(tree.viewport().rect().contains(indicator.center()))
         QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, pos=indicator.center())
@@ -2070,19 +2273,27 @@ class TestKeyFilterDialog(unittest.TestCase):
         full = dialog._full
         src = next(b for b in full.binds if b.action == "Toggle UI")
         both = dataclasses.replace(
-            src, chord=dataclasses.replace(src.chord, modifiers=frozenset({42, 29})))
+            src, chord=dataclasses.replace(src.chord, modifiers=frozenset({42, 29}))
+        )
         binds = [both if b.id == src.id else b for b in full.binds]
         findings = conflicts.find(binds)
-        dialog._scanned(dataclasses.replace(full, binds=binds, findings=findings,
-                                            by_bind=conflicts.by_bind(findings)))
+        dialog._scanned(
+            dataclasses.replace(
+                full, binds=binds, findings=findings, by_bind=conflicts.by_bind(findings)
+            )
+        )
 
     def entries(self, dialog, which):
         """Every item of a popup list; for key_tree, the key items under all groups."""
         if which == "modifier_buttons":
-            return list(dialog.keys_popup.modifier_buttons.items())     # (name, button)
+            return list(dialog.keys_popup.modifier_buttons.items())  # (name, button)
         widget = getattr(dialog.keys_popup, which)
-        return [top.child(j) for i in range(widget.topLevelItemCount())
-                for top in [widget.topLevelItem(i)] for j in range(top.childCount())]
+        return [
+            top.child(j)
+            for i in range(widget.topLevelItemCount())
+            for top in [widget.topLevelItem(i)]
+            for j in range(top.childCount())
+        ]
 
     def keys_item(self, dialog, which, label):
         """The popup's item for label; which is key_tree (a key) or modifier_buttons."""
@@ -2113,15 +2324,17 @@ class TestKeyFilterDialog(unittest.TestCase):
         if which == "key_tree":
             item.setCheckState(0, state)
         elif (state == Qt.CheckState.Checked) != item[1].isChecked():
-            item[1].click()             # a real click toggles a checkable button
+            item[1].click()  # a real click toggles a checkable button
 
     def labels(self, dialog, which):
         return [self.role(i, which) for i in self.entries(dialog, which)]
 
     def counts(self, dialog, which):
         """{label: count} read from the item text, 'label   count'."""
-        return {self.role(i, which): int(self.text_of(i, which).rsplit(None, 1)[1])
-                for i in self.entries(dialog, which)}
+        return {
+            self.role(i, which): int(self.text_of(i, which).rsplit(None, 1)[1])
+            for i in self.entries(dialog, which)
+        }
 
     # ---- the key tree's group rows ----------------------------------------------------
 
@@ -2133,18 +2346,22 @@ class TestKeyFilterDialog(unittest.TestCase):
         for top in self.tops(dialog):
             if top.data(0, Qt.ItemDataRole.UserRole) == name:
                 return top
-        self.fail("no group %r in %r" % (name, [t.data(0, Qt.ItemDataRole.UserRole)
-                                               for t in self.tops(dialog)]))
+        self.fail(
+            "no group %r in %r"
+            % (name, [t.data(0, Qt.ItemDataRole.UserRole) for t in self.tops(dialog)])
+        )
 
     def shown_groups(self, dialog):
         """Names of the group rows that are not hidden, in order."""
-        return [t.data(0, Qt.ItemDataRole.UserRole) for t in self.tops(dialog)
-                if not t.isHidden()]
+        return [t.data(0, Qt.ItemDataRole.UserRole) for t in self.tops(dialog) if not t.isHidden()]
 
     def group_counts(self, dialog):
         """{group: count} of the shown group rows, from the item text."""
-        return {t.data(0, Qt.ItemDataRole.UserRole): int(t.text(0).rsplit(None, 1)[1])
-                for t in self.tops(dialog) if not t.isHidden()}
+        return {
+            t.data(0, Qt.ItemDataRole.UserRole): int(t.text(0).rsplit(None, 1)[1])
+            for t in self.tops(dialog)
+            if not t.isHidden()
+        }
 
     def set_group(self, dialog, name, on=True):
         state = Qt.CheckState.Checked if on else Qt.CheckState.Unchecked
@@ -2168,8 +2385,13 @@ class TestKeyFilterDialog(unittest.TestCase):
 
     def test_the_dialog_has_no_column_filter_machinery(self):
         d = self.open()
-        for name in ("column_filter_menu", "set_column_filter", "open_column_filter",
-                     "clear_column_filters", "modifiers_button"):
+        for name in (
+            "column_filter_menu",
+            "set_column_filter",
+            "open_column_filter",
+            "clear_column_filters",
+            "modifiers_button",
+        ):
             self.assertFalse(hasattr(d, name), name)
 
     def test_the_table_header_is_a_plain_header(self):
@@ -2246,6 +2468,7 @@ class TestKeyFilterDialog(unittest.TestCase):
 
     def test_the_modifiers_are_a_row_of_checkable_buttons_in_choice_order(self):
         from PyQt6.QtWidgets import QPushButton
+
         d = self.open()
         buttons = d.keys_popup.modifier_buttons
         self.assertEqual(list(buttons), ["Shift", "Ctrl", "Alt", "None"])
@@ -2279,8 +2502,9 @@ class TestKeyFilterDialog(unittest.TestCase):
         self.assertGreaterEqual(popup.key_tree.width(), 0.9 * popup.width())
         for button in popup.modifier_buttons.values():
             self.assertTrue(button.isVisible())
-            self.assertGreaterEqual(button.mapTo(popup, button.rect().topLeft()).y(),
-                                    popup.key_tree.geometry().bottom())
+            self.assertGreaterEqual(
+                button.mapTo(popup, button.rect().topLeft()).y(), popup.key_tree.geometry().bottom()
+            )
 
     def test_clicking_a_modifier_button_filters_the_table_and_keeps_the_popup_open(self):
         d = self.open()
@@ -2314,7 +2538,7 @@ class TestKeyFilterDialog(unittest.TestCase):
         store = MemoryStore({"modifiers": ["shift", "ctrl"]})
         d = self.open(store)
         self.with_shift_ctrl_bind(d)
-        d.set_key_filter(["Gone Key"])        # nothing matches: counts drop to zero
+        d.set_key_filter(["Gone Key"])  # nothing matches: counts drop to zero
         for name in ("Shift", "Ctrl"):
             button = d.keys_popup.modifier_buttons[name]
             self.assertTrue(button.isChecked(), name)
@@ -2328,11 +2552,12 @@ class TestKeyFilterDialog(unittest.TestCase):
 
     def test_the_keys_pane_is_a_tree_not_a_flat_list(self):
         from PyQt6.QtWidgets import QTreeWidget
+
         d = self.open()
         self.assertIsInstance(d.keys_popup.key_tree, QTreeWidget)
         self.assertFalse(hasattr(d.keys_popup, "key_list"))
         for top in self.tops(d):
-            self.assertGreater(top.childCount(), 0)         # no childless group rows
+            self.assertGreater(top.childCount(), 0)  # no childless group rows
 
     # ---- applying the checks -----------------------------------------------------
 
@@ -2342,7 +2567,7 @@ class TestKeyFilterDialog(unittest.TestCase):
         self.set_checked(d, "key_tree", "G")
         self.assertEqual(d.key_filter, frozenset({"G"}))
         self.assertEqual(len(self.binds(d)), 3)
-        self.assertIn("Toggle UI", self.binds(d))          # Shift + G: any modifiers
+        self.assertIn("Toggle UI", self.binds(d))  # Shift + G: any modifiers
         self.set_checked(d, "key_tree", "G", False)
         self.assertEqual(d.key_filter, frozenset())
         self.assertEqual(len(self.binds(d)), 19)
@@ -2462,8 +2687,11 @@ class TestKeyFilterDialog(unittest.TestCase):
         d.keys_popup.key_search.setText("G")
         letters = self.group_item(d, "Letters")
         self.assertFalse(letters.isHidden())
-        shown = [self.role(letters.child(j), "key_tree") for j in range(letters.childCount())
-                 if not letters.child(j).isHidden()]
+        shown = [
+            self.role(letters.child(j), "key_tree")
+            for j in range(letters.childCount())
+            if not letters.child(j).isHidden()
+        ]
         self.assertEqual(shown, ["G"])
         self.assertTrue(letters.isExpanded())
         self.assertEqual(self.shown_groups(d), ["Letters"])
@@ -2482,8 +2710,10 @@ class TestKeyFilterDialog(unittest.TestCase):
         d.grouping.buttons["None"].click()
         self.set_checked(d, "key_tree", "G")
         d.keys_popup.key_search.setText("zzz-no-such-key")
-        self.assertTrue(self.group_item(d, "Letters").isHidden()
-                        or self.keys_item(d, "key_tree", "G").isHidden())
+        self.assertTrue(
+            self.group_item(d, "Letters").isHidden()
+            or self.keys_item(d, "key_tree", "G").isHidden()
+        )
         self.assertTrue(self.is_checked(d, "key_tree", "G"))
         self.assertEqual(d.key_filter, frozenset({"G"}))
         self.assertEqual(len(self.binds(d)), 3)
@@ -2553,7 +2783,7 @@ class TestKeyFilterDialog(unittest.TestCase):
         self.assertIn("Gone Key", self.labels(d, "key_tree"))
         self.assertTrue(self.is_checked(d, "key_tree", "Gone Key"))
         self.assertEqual(self.counts(d, "key_tree")["Gone Key"], 0)
-        self.assertEqual(self.binds(d), [])             # still filtering: hidden, not shown
+        self.assertEqual(self.binds(d), [])  # still filtering: hidden, not shown
         d.rescan()
         d._worker.wait()
         self.app.processEvents()
@@ -2629,13 +2859,22 @@ class TestKeyFilterDialog(unittest.TestCase):
 
     def test_the_tree_lists_the_groups_that_exist_in_order_with_rolled_up_counts(self):
         d = self.open()
-        self.assertEqual(self.shown_groups(d),
-                         ["Letters", "Modifier keys", "Mouse", "Gamepad", "Other"])
-        self.assertEqual(self.group_counts(d),
-                         {"Letters": 12, "Modifier keys": 2, "Mouse": 3, "Gamepad": 1,
-                          "Other": 1})
-        for name in ("Numbers", "Symbols", "Function", "Navigation", "Editing", "Numpad",
-                     "Media & system"):
+        self.assertEqual(
+            self.shown_groups(d), ["Letters", "Modifier keys", "Mouse", "Gamepad", "Other"]
+        )
+        self.assertEqual(
+            self.group_counts(d),
+            {"Letters": 12, "Modifier keys": 2, "Mouse": 3, "Gamepad": 1, "Other": 1},
+        )
+        for name in (
+            "Numbers",
+            "Symbols",
+            "Function",
+            "Navigation",
+            "Editing",
+            "Numpad",
+            "Media & system",
+        ):
             self.assertNotIn(name, self.shown_groups(d))
 
     def test_group_rows_are_checkable_and_show_name_and_count(self):
@@ -2651,12 +2890,13 @@ class TestKeyFilterDialog(unittest.TestCase):
         kids = [self.role(letters.child(j), "key_tree") for j in range(letters.childCount())]
         self.assertEqual(kids, self.LETTERS)
         for top in self.tops(d):
-            total = sum(int(top.child(j).text(0).rsplit(None, 1)[1])
-                        for j in range(top.childCount()))
+            total = sum(
+                int(top.child(j).text(0).rsplit(None, 1)[1]) for j in range(top.childCount())
+            )
             self.assertEqual(total, int(top.text(0).rsplit(None, 1)[1]))
         mod_keys = self.group_item(d, "Modifier keys")
         under = {self.role(mod_keys.child(j), "key_tree") for j in range(mod_keys.childCount())}
-        self.assertEqual(under, {"LAlt", "?"})              # the unpaired modifier too
+        self.assertEqual(under, {"LAlt", "?"})  # the unpaired modifier too
 
     def test_checking_a_group_filters_to_the_whole_group(self):
         d = self.open()
@@ -2695,8 +2935,9 @@ class TestKeyFilterDialog(unittest.TestCase):
         d.set_modifiers(["alt"])
         self.assertEqual(sorted(self.binds(d)), ["Open UI", "Toggle on-screen display"])
         d.set_modifiers([])
-        self.assertEqual(sorted(self.filtered(d, "key:g")),
-                         ["Target lock", "Toggle HUD", "Toggle UI"])
+        self.assertEqual(
+            sorted(self.filtered(d, "key:g")), ["Target lock", "Toggle HUD", "Toggle UI"]
+        )
 
     def test_set_key_groups_checks_the_row_filters_and_labels_the_button(self):
         d = self.open()
@@ -2786,7 +3027,7 @@ class TestKeyFilterDialog(unittest.TestCase):
         self.assertTrue(self.group_item(d, "Mouse").isExpanded())
         d.keys_popup.key_search.setText("a")
         shown = self.shown_groups(d)
-        self.assertIn("Modifier keys", shown)              # LAlt
+        self.assertIn("Modifier keys", shown)  # LAlt
         self.assertNotIn("Mouse", shown)
 
     def test_search_keeps_checks_and_expansion(self):
@@ -2799,7 +3040,7 @@ class TestKeyFilterDialog(unittest.TestCase):
         self.assertEqual(self.shown_groups(d), [])
         self.assertEqual(d.key_filter, frozenset({"G"}))
         self.assertEqual(d.key_groups, frozenset({"Mouse"}))
-        self.assertEqual(len(self.binds(d)), 3 + 3)         # G binds (3) plus Mouse (3)
+        self.assertEqual(len(self.binds(d)), 3 + 3)  # G binds (3) plus Mouse (3)
         d.keys_popup.key_search.setText("")
         self.assertTrue(self.group_item(d, "Letters").isExpanded())
         self.assertTrue(self.is_checked(d, "key_tree", "G"))
@@ -2841,10 +3082,12 @@ class TestKeyFilterDialog(unittest.TestCase):
         d.set_key_groups(["Mouse", "Letters"])
         d.set_key_filter(["LB"])
         d.set_modifiers(["shift"])
-        self.assertEqual(d.keys_button.text(), view.keys_button_text(
-            d.key_filter, d.modifiers, d.key_groups))
-        self.assertEqual(d.keys_button.toolTip(), view.keys_button_tip(
-            d.key_filter, d.modifiers, d.key_groups))
+        self.assertEqual(
+            d.keys_button.text(), view.keys_button_text(d.key_filter, d.modifiers, d.key_groups)
+        )
+        self.assertEqual(
+            d.keys_button.toolTip(), view.keys_button_tip(d.key_filter, d.modifiers, d.key_groups)
+        )
 
     def test_a_checked_group_still_filters_after_a_rescan_adds_a_key_to_it(self):
         d = self.open()
@@ -2855,8 +3098,11 @@ class TestKeyFilterDialog(unittest.TestCase):
         moved = dataclasses.replace(src, chord=dataclasses.replace(src.chord, code=260))
         binds = [moved if b.id == src.id else b for b in full.binds]
         findings = conflicts.find(binds)
-        d._scanned(dataclasses.replace(full, binds=binds, findings=findings,
-                                       by_bind=conflicts.by_bind(findings)))
+        d._scanned(
+            dataclasses.replace(
+                full, binds=binds, findings=findings, by_bind=conflicts.by_bind(findings)
+            )
+        )
         self.assertEqual(d.key_groups, frozenset({"Mouse"}))
         self.assertEqual(len(self.binds(d)), 3)
         self.assertIn("Next preset", self.binds(d))
@@ -2873,9 +3119,10 @@ class TestKeyFilterDialog(unittest.TestCase):
         self.assertEqual(again.key_groups, frozenset({"Letters", "Mouse"}))
         self.assertIsInstance(again.key_groups, frozenset)
         self.assertEqual(self.group_state(again, "Mouse"), Qt.CheckState.Checked)
-        self.assertEqual(again.keys_button.text(),
-                         view.keys_button_text(frozenset(), frozenset(),
-                                               frozenset({"Letters", "Mouse"})))
+        self.assertEqual(
+            again.keys_button.text(),
+            view.keys_button_text(frozenset(), frozenset(), frozenset({"Letters", "Mouse"})),
+        )
         again.grouping.buttons["None"].click()
         self.assertEqual(len(self.binds(again)), 12 + 3)
 
@@ -2930,7 +3177,6 @@ class TestKeyFilterDialog(unittest.TestCase):
             self.assertIn(word, hint)
 
 
-
 @unittest.skipIf(QApplication is None, "PyQt6 not available")
 class TestSharedKeyLabelPopup(unittest.TestCase):
     """A label shared by two key groups (keyboard A, gamepad A) is listed under both (#23)."""
@@ -2943,13 +3189,19 @@ class TestSharedKeyLabelPopup(unittest.TestCase):
 
     def shared_dialog(self):
         from .helpers import bind
+
         dialog = self.open()
-        binds = [bind(901, 0x1E, action="Kb A"), bind(902, 276, action="Pad A"),
-                 bind(903, 0x22, action="Kb G")]
+        binds = [
+            bind(901, 0x1E, action="Kb A"),
+            bind(902, 276, action="Pad A"),
+            bind(903, 0x22, action="Kb G"),
+        ]
         findings = conflicts.find(binds)
-        dialog._scanned(dataclasses.replace(
-            dialog._full, binds=binds, findings=findings,
-            by_bind=conflicts.by_bind(findings)))
+        dialog._scanned(
+            dataclasses.replace(
+                dialog._full, binds=binds, findings=findings, by_bind=conflicts.by_bind(findings)
+            )
+        )
         return dialog
 
     def keys_under(self, dialog):
@@ -2959,8 +3211,8 @@ class TestSharedKeyLabelPopup(unittest.TestCase):
         for i in range(tree.topLevelItemCount()):
             top = tree.topLevelItem(i)
             out[top.data(0, Qt.ItemDataRole.UserRole)] = [
-                top.child(j).data(0, Qt.ItemDataRole.UserRole)
-                for j in range(top.childCount())]
+                top.child(j).data(0, Qt.ItemDataRole.UserRole) for j in range(top.childCount())
+            ]
         return out
 
     def test_all_devices_lists_a_under_letters_and_gamepad(self):
@@ -2997,6 +3249,7 @@ class TestKeysButtonFit(unittest.TestCase):
 
     def popup(self):
         from keybind_manager.ui.widgets import KeysPopup
+
         popup = KeysPopup()
         self.addCleanup(popup.deleteLater)
         return popup
@@ -3007,10 +3260,8 @@ class TestKeysButtonFit(unittest.TestCase):
         d = self.open()
         d.set_key_filter(["G", "D"])
         d.set_modifiers(["shift"])
-        self.assertEqual(d.keys_button.text(),
-                         view.keys_button_text(d.key_filter, d.modifiers))
-        self.assertEqual(d.keys_button.toolTip(),
-                         view.keys_button_tip(d.key_filter, d.modifiers))
+        self.assertEqual(d.keys_button.text(), view.keys_button_text(d.key_filter, d.modifiers))
+        self.assertEqual(d.keys_button.toolTip(), view.keys_button_tip(d.key_filter, d.modifiers))
         d.set_key_filter([])
         d.set_modifiers([])
         self.assertEqual(d.keys_button.text(), "Keys")
@@ -3068,6 +3319,7 @@ class TestKeysButtonFit(unittest.TestCase):
 
     def test_the_single_column_popup_is_no_wider_than_the_old_two_column_one(self):
         from keybind_manager.ui import theme
+
         old_columns = 200 + 140
         old_chrome = 2 * theme.SP_M + theme.SP_L
         self.assertLessEqual(self.popup().sizeHint().width(), old_columns + old_chrome)
@@ -3095,12 +3347,15 @@ class TestKeysButtonFit(unittest.TestCase):
         mods = [(m, 0) for m in view.MODIFIER_CHOICES]
         p.set_counts([("Letters", 5, [("K%d" % i, 1) for i in range(5)])], mods)
         small = p.sizeHint()
-        many = [("Letters", 250, [("K%d" % i, 1) for i in range(250)]),
-                ("Other", 250, [("L%d" % i, 1) for i in range(250)])]
+        many = [
+            ("Letters", 250, [("K%d" % i, 1) for i in range(250)]),
+            ("Other", 250, [("L%d" % i, 1) for i in range(250)]),
+        ]
         p.set_counts(many, mods)
         self.assertEqual(p.sizeHint(), small)
-        self.assertNotEqual(p.key_tree.verticalScrollBarPolicy(),
-                            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.assertNotEqual(
+            p.key_tree.verticalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
 
 
 @unittest.skipIf(QApplication is None, "PyQt6 not available")
@@ -3111,12 +3366,13 @@ class TestDialogTitle(unittest.TestCase):
 
     def title(self, build, **kwargs):
         # Patch the source and any name the dialog module may have imported.
-        with unittest.mock.patch("keybind_manager.build_info.read_build",
-                                 return_value=build), \
-                unittest.mock.patch("keybind_manager.ui.dialog.read_build",
-                                    return_value=build, create=True):
-            d = KeybindDialog(lambda: DirVfs(GOLDEN), "Test profile",
-                              MemoryStore(), **kwargs)
+        with (
+            unittest.mock.patch("keybind_manager.build_info.read_build", return_value=build),
+            unittest.mock.patch(
+                "keybind_manager.ui.dialog.read_build", return_value=build, create=True
+            ),
+        ):
+            d = KeybindDialog(lambda: DirVfs(GOLDEN), "Test profile", MemoryStore(), **kwargs)
         self.addCleanup(d.deleteLater)
         self.addCleanup(d.reject)
         return d.windowTitle()
@@ -3125,16 +3381,13 @@ class TestDialogTitle(unittest.TestCase):
         self.assertEqual(self.title(None), "Keybind Manager")
 
     def test_title_with_build(self):
-        self.assertEqual(self.title("abc1234"),
-                         "Keybind Manager · abc1234")
+        self.assertEqual(self.title("abc1234"), "Keybind Manager · abc1234")
 
     def test_title_with_version(self):
-        self.assertEqual(self.title(None, version="1.0.0"),
-                         "Keybind Manager 1.0.0")
+        self.assertEqual(self.title(None, version="1.0.0"), "Keybind Manager 1.0.0")
 
     def test_title_with_version_and_build(self):
-        self.assertEqual(self.title("abc1234", version="1.0.0"),
-                         "Keybind Manager 1.0.0 · abc1234")
+        self.assertEqual(self.title("abc1234", version="1.0.0"), "Keybind Manager 1.0.0 · abc1234")
 
 
 @unittest.skipIf(QApplication is None, "PyQt6 not available")
@@ -3174,7 +3427,8 @@ class TestContextOverridesDialog(unittest.TestCase):
 
     def context_of(self, d, mod, action):
         return view.context_text(
-            next(b for b in d._full.binds if b.mod == mod and b.action == action))
+            next(b for b in d._full.binds if b.mod == mod and b.action == action)
+        )
 
     def labels(self, d):
         return [label.text() for label in d.detail.findChildren(QLabel)]
@@ -3188,23 +3442,25 @@ class TestContextOverridesDialog(unittest.TestCase):
         d.jump_to(2)
         self.pick(d, "Menu Mode")
         self.assertEqual(self.pills(d), ("3 conflicts · 7 binds", "19 binds"))
-        self.assertEqual(self.context_of(d, "Immersive HUD", "Toggle HUD"),
-                         "Menu Mode (set by you)")
+        self.assertEqual(
+            self.context_of(d, "Immersive HUD", "Toggle HUD"), "Menu Mode (set by you)"
+        )
         self.assertIn("Detected: Gameplay (assumed)", self.labels(d))
         self.assertEqual(d.tree.currentIndex().data(ID_ROLE), 2)
         self.assertIs(d._worker, worker)
         self.pick(d, "Use detected")
         self.assertEqual(self.pills(d), ("4 conflicts · 9 binds", "19 binds"))
-        self.assertEqual(self.context_of(d, "Immersive HUD", "Toggle HUD"),
-                         "Gameplay (assumed)")
+        self.assertEqual(self.context_of(d, "Immersive HUD", "Toggle HUD"), "Gameplay (assumed)")
         self.assertEqual(d._overrides, self.EMPTY)
 
     def test_choices_are_global_and_the_scan_contexts(self):
         d = self.open()
         d.jump_to(2)
         box = d.detail.context_box
-        self.assertEqual([box.itemText(i) for i in range(box.count())],
-                         ["Global", "Gameplay", "Menu Mode", "Use detected"])
+        self.assertEqual(
+            [box.itemText(i) for i in range(box.count())],
+            ["Global", "Gameplay", "Menu Mode", "Use detected"],
+        )
 
     def test_the_pane_has_no_apply_to_all(self):
         d = self.open()
@@ -3212,7 +3468,7 @@ class TestContextOverridesDialog(unittest.TestCase):
         self.assertFalse(hasattr(d.detail, "apply_all_btn"))
         buttons = d.detail.findChildren(QPushButton)
         self.assertFalse([b for b in buttons if b.text().startswith("Apply to all")])
-        self.assertIsNotNone(d.detail.context_box)      # the dropdown is what replaces it
+        self.assertIsNotNone(d.detail.context_box)  # the dropdown is what replaces it
 
     def test_the_pane_marks_a_mod_override(self):
         d = self.open()
@@ -3245,8 +3501,10 @@ class TestContextOverridesDialog(unittest.TestCase):
         self.pick(d, "Menu Mode")
         d.set_mod_override("Wheeler", "Global")
         d.accept()
-        self.assertEqual(json.loads(store.data["context_overrides"]),
-                         {"binds": {self.HUD_KEY: "Menu Mode"}, "mods": {"Wheeler": "Global"}})
+        self.assertEqual(
+            json.loads(store.data["context_overrides"]),
+            {"binds": {self.HUD_KEY: "Menu Mode"}, "mods": {"Wheeler": "Global"}},
+        )
         again = self.open(store)
         self.assertEqual(view.context_text(self.bind(again, 2)), "Menu Mode (set by you)")
         for bind_id in (7, 8):
@@ -3257,8 +3515,10 @@ class TestContextOverridesDialog(unittest.TestCase):
         store = MemoryStore({"context_overrides": raw})
         d = self.open(store)
         d.accept()
-        self.assertEqual(json.loads(store.data["context_overrides"]),
-                         {"binds": {"Gone|x": "Global"}, "mods": {"Gone Mod": "Menu Mode"}})
+        self.assertEqual(
+            json.loads(store.data["context_overrides"]),
+            {"binds": {"Gone|x": "Global"}, "mods": {"Gone Mod": "Menu Mode"}},
+        )
 
     def test_bad_stored_value_opens_normally(self):
         d = self.open(MemoryStore({"context_overrides": "{{{"}))
@@ -3309,7 +3569,7 @@ class TestModContextsWindow(unittest.TestCase):
         return dialog
 
     def settle(self):
-        for _ in range(3):        # the tree is rebuilt from a zero-delay timer
+        for _ in range(3):  # the tree is rebuilt from a zero-delay timer
             self.app.processEvents()
 
     def open_window(self, d):
@@ -3415,8 +3675,7 @@ class TestModContextsWindow(unittest.TestCase):
         self.settle()
         self.assertTrue(d.contexts_window.isVisible())
         d.contexts_window.hide()
-        shortcut = next(s for s in d.findChildren(QShortcut)
-                        if s.key() == QKeySequence("Ctrl+M"))
+        shortcut = next(s for s in d.findChildren(QShortcut) if s.key() == QKeySequence("Ctrl+M"))
         shortcut.activated.emit()
         self.settle()
         self.assertTrue(d.contexts_window.isVisible())
@@ -3472,10 +3731,10 @@ class TestModContextsWindow(unittest.TestCase):
 
     def test_a_scan_that_finishes_after_an_override_change_keeps_it(self):
         d = self.open()
-        stale = d._full                      # what a worker started before the change returns
+        stale = d._full  # what a worker started before the change returns
         d.set_mod_override(self.TDM, "Menu Mode")
         self.settle()
-        d._scanned(stale)                    # the worker finishes late
+        d._scanned(stale)  # the worker finishes late
         self.assertEqual(d._overrides["mods"], {self.TDM: "Menu Mode"})
         for bind_id in (5, 6):
             self.assertEqual(view.context_text(self.bind(d, bind_id)), "Menu Mode (set by you)")
@@ -3544,6 +3803,7 @@ class TestModContextsWindow(unittest.TestCase):
 
     def test_group_by_context_with_mixed(self):
         from keybind_manager.ui.mod_contexts import ModContextsWindow
+
         from .helpers import bind
 
         binds = [
@@ -3569,9 +3829,12 @@ class TestModContextsWindow(unittest.TestCase):
         self.assertEqual(self.mods_under(w, "Global", known), ["Mod G", "Mod R"])
         self.assertEqual(self.mods_under(w, "Mixed", known), ["Mod Q"])
         groups = view.group_mods(view.mod_rows(binds, overrides), "Context")
-        top = {t for i in range(w.tree.topLevelItemCount())
-               for t in self.texts(w, w.tree.topLevelItem(i))}
-        self.assertIn(view.group_label(groups[0]), top)      # "2 mods · 2 keys"-style
+        top = {
+            t
+            for i in range(w.tree.topLevelItemCount())
+            for t in self.texts(w, w.tree.topLevelItem(i))
+        }
+        self.assertIn(view.group_label(groups[0]), top)  # "2 mods · 2 keys"-style
         # a per-key override never moves a mod
         own = {"binds": {binds[1].stable_key: "Global"}, "mods": {"Mod R": "Global"}}
         binds = [apply_overrides(b, own) for b in binds]
@@ -3612,14 +3875,16 @@ class TestModContextsWindow(unittest.TestCase):
         self.settle()
         before = json.loads(json.dumps(d._overrides))
         pills = self.pills(d)
-        with unittest.mock.patch.object(QMessageBox, "question",
-                                        return_value=QMessageBox.StandardButton.No):
+        with unittest.mock.patch.object(
+            QMessageBox, "question", return_value=QMessageBox.StandardButton.No
+        ):
             w.clear_button.click()
         self.settle()
         self.assertEqual(d._overrides, before)
         self.assertEqual(self.pills(d), pills)
-        with unittest.mock.patch.object(QMessageBox, "question",
-                                        return_value=QMessageBox.StandardButton.Yes):
+        with unittest.mock.patch.object(
+            QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes
+        ):
             w.clear_button.click()
         self.settle()
         self.assertEqual(d._overrides, self.EMPTY)

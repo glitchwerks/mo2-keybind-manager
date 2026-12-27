@@ -9,6 +9,7 @@ API under test (keybind_manager/query.py):
         modifiers  modifier labels as view.key_parts gives them ("LShift", "RCtrl")
         text       the casefolded plain-word haystack (key text, mod and action)
 """
+
 import unittest
 
 from keybind_manager import query
@@ -153,7 +154,7 @@ class TestOperators(unittest.TestCase):
         self.assertFalse(hits(text, key="G", modifiers=("LShift",)))
 
     def test_not_binds_tighter_than_and(self):
-        text = "NOT key:d modifier:shift"          # (NOT key:d) AND modifier:shift
+        text = "NOT key:d modifier:shift"  # (NOT key:d) AND modifier:shift
         self.assertTrue(hits(text, key="F", modifiers=("LShift",)))
         self.assertFalse(hits(text, key="D", modifiers=("LShift",)))
         self.assertFalse(hits(text, key="F", modifiers=()))
@@ -183,7 +184,7 @@ class TestOperators(unittest.TestCase):
 
 class TestBadSyntax(unittest.TestCase):
     def check(self, text):
-        q = query.parse(text)              # must not raise
+        q = query.parse(text)  # must not raise
         self.assertIsNotNone(q.error, text)
         self.assertIsInstance(q.error.message, str)
         self.assertTrue(q.error.message)

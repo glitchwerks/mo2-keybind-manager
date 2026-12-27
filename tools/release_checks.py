@@ -1,12 +1,12 @@
 """Run the offscreen release checklist and write Markdown evidence (#79)."""
+
 import inspect
 import os
-from pathlib import Path
 import subprocess
 import unittest
+from pathlib import Path
 
 from tools.package_plugin import plugin_version
-
 
 # A scenario can prove several IDs. Every named dependency must pass.
 TESTS = {
@@ -14,8 +14,7 @@ TESTS = {
     "test_pills_match_the_mockup": (3,),
     "test_release_categories": (4, 5, 6, 7),
     "test_summary_buttons_switch_clear_and_preserve_totals": (4, 5, 6, 7),
-    "test_checked_summary_keeps_label_space_and_highlight_under_host_theme":
-        (4, 5, 6, 7),
+    "test_checked_summary_keeps_label_space_and_highlight_under_host_theme": (4, 5, 6, 7),
     "test_key_column_fits_long_chords_and_codes_even_after_filtering": (5, 6),
     "test_release_rendered_key_cells": (5, 6),
     "test_default_width_keeps_long_keys_and_readable_text_columns": (5, 6),
@@ -27,22 +26,20 @@ TESTS = {
     "test_release_global_pairs": (16, 17, 18, 19),
     "test_release_three_owners": (20,),
     "test_release_assumed_overlap": (21, 22, 23),
-    "test_assumed_conflicts_follow_saved_key_and_preserve_confirmed_counts":
-        (21, 23),
-    "test_sidebar_bulk_actions_keep_selection_hidden_contexts_and_filters":
-        ("1.4-tree",),
-    "test_viewer_search_previews_uses_and_reservations_before_selection":
-        ("1.4-viewer",),
-    "test_viewer_capture_rejects_combinations_and_never_saves_implicitly":
-        ("1.4-viewer",),
-    "test_viewer_key_picker_checks_hidden_rows_and_requires_explicit_save":
-        ("1.4-viewer",),
+    "test_assumed_conflicts_follow_saved_key_and_preserve_confirmed_counts": (21, 23),
+    "test_sidebar_bulk_actions_keep_selection_hidden_contexts_and_filters": ("1.4-tree",),
+    "test_viewer_search_previews_uses_and_reservations_before_selection": ("1.4-viewer",),
+    "test_viewer_capture_rejects_combinations_and_never_saves_implicitly": ("1.4-viewer",),
+    "test_viewer_key_picker_checks_hidden_rows_and_requires_explicit_save": ("1.4-viewer",),
 }
 
 FULL = range(4, 21)
 EXTRA = ("1.4-tree", "1.4-viewer")
-GROUPS = {26: range(4, 10), 27: (*range(10, 16), 20, 24, 25),
-          28: (*range(16, 20), 21, 22, 23, *EXTRA)}
+GROUPS = {
+    26: range(4, 10),
+    27: (*range(10, 16), 20, 24, 25),
+    28: (*range(16, 20), 21, 22, 23, *EXTRA),
+}
 
 
 class Evidence(unittest.TextTestResult):
@@ -71,22 +68,20 @@ def run(case: type[unittest.TestCase], names) -> tuple[dict, bool]:
         previous = outcomes.get(name, ("", ""))[1]
         message = trace.strip().splitlines()[-1]
         if parent is not test:
-            message = f"{test.id()[len(parent.id()):].strip()} {message}"
+            message = f"{test.id()[len(parent.id()) :].strip()} {message}"
         outcomes[name] = ("fail", " / ".join(filter(None, (previous, message))))
-    ok = result.wasSuccessful() and all(
-        outcomes.get(name) == ("pass", "") for name in names
-    )
+    ok = result.wasSuccessful() and all(outcomes.get(name) == ("pass", "") for name in names)
     return outcomes, ok
 
 
 def _status(states):
     """Roll up dependencies without turning a missing check into a pass."""
-    return next((s for s in ("fail", "not run", "skip") if s in states),
-                "pass" if states else "not run")
+    return next(
+        (s for s in ("fail", "not run", "skip") if s in states), "pass" if states else "not run"
+    )
 
 
-def report(version: str, commit: str, results: dict,
-           locations=None) -> tuple[str, bool]:
+def report(version: str, commit: str, results: dict, locations=None) -> tuple[str, bool]:
     """Return tracker-ready Markdown and whether all scripts passed."""
     url = f"https://github.com/glitchwerks/mo2-keybind-manager/blob/{commit}"
     locations = locations or {}
@@ -158,13 +153,12 @@ def main() -> int:
     os.environ["REQUIRE_QT"] = "1"
     from tests.test_dialog import TestDialog
 
-    commit = subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], text=True
-    ).strip()
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     results, ok = run(TestDialog, TESTS)
     locations = {
         name: f"#L{inspect.getsourcelines(getattr(TestDialog, name))[1]}"
-        for name in TESTS if hasattr(TestDialog, name)
+        for name in TESTS
+        if hasattr(TestDialog, name)
     }
     markdown, complete = report(plugin_version(), commit, results, locations)
     path = Path("dist/ui-release.md")

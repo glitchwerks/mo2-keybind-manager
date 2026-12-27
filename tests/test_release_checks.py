@@ -1,7 +1,8 @@
 """Release evidence must distinguish execution, coverage and live sign-off."""
+
+import unittest
 from contextlib import redirect_stderr
 from io import StringIO
-import unittest
 
 from tools import release_checks as checks
 

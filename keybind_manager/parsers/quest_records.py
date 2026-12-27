@@ -3,6 +3,7 @@
 All offsets are file-local. Skip other groups by size and only decompress
 a matching record. Never search arbitrary binary data for property names.
 """
+
 from __future__ import annotations
 
 import mmap
@@ -30,7 +31,7 @@ def _fields(data: bytes) -> Iterator[tuple[bytes, bytes]]:
             pos += 4 + FIELD.size
         if pos + size > len(data):
             raise ValueError("truncated subrecord")
-        yield tag, data[pos:pos + size]
+        yield tag, data[pos : pos + size]
         pos += size
 
 
@@ -52,11 +53,11 @@ def _body(data: mmap.mmap, start: int, end: int, flags: int) -> bytes:
         raise ValueError("oversized record")
     if not flags & COMPRESSED:
         return data[start:end]
-    size, = struct.unpack_from("<I", data, start)
+    (size,) = struct.unpack_from("<I", data, start)
     if size > MAX_RECORD:
         raise ValueError("oversized compressed record")
     stream = zlib.decompressobj()
-    result = stream.decompress(data[start + 4:end], size + 1)
+    result = stream.decompress(data[start + 4 : end], size + 1)
     if len(result) != size or not stream.eof or stream.unused_data:
         raise ValueError("invalid compressed record")
     return result
@@ -68,27 +69,26 @@ def quest(path: str, plugin: str, declaring: str, local: int) -> bytes | None:
     The high byte selects a MAST entry or the file itself. This is
     independent of the runtime full or light plugin index.
     """
-    with open(path, "rb") as fp, mmap.mmap(
-            fp.fileno(), 0, access=mmap.ACCESS_READ) as data:
+    with open(path, "rb") as fp, mmap.mmap(fp.fileno(), 0, access=mmap.ACCESS_READ) as data:
         records = _records(data, 0, len(data))
         tag, flags, _, start, end = next(records)
         if tag != b"TES4":
             raise ValueError("missing TES4 header")
-        masters = [value.rstrip(b"\0").decode("utf-8", "replace").casefold()
-                   for name, value in _fields(_body(data, start, end, flags))
-                   if name == b"MAST"]
+        masters = [
+            value.rstrip(b"\0").decode("utf-8", "replace").casefold()
+            for name, value in _fields(_body(data, start, end, flags))
+            if name == b"MAST"
+        ]
         owners = masters + [plugin.casefold()]
         if declaring.casefold() not in owners:
             return None
         target = owners.index(declaring.casefold()) << 24 | local
         for tag, label, group_type, start, end in records:
-            if (tag != b"GRUP" or group_type != 0
-                    or label != int.from_bytes(b"QUST", "little")):
+            if tag != b"GRUP" or group_type != 0 or label != int.from_bytes(b"QUST", "little"):
                 continue
             for kind, flags, form, pos, stop in _records(data, start, end):
                 if kind == b"QUST" and form == target:
-                    return b"" if flags & DELETED else _body(
-                        data, pos, stop, flags)
+                    return b"" if flags & DELETED else _body(data, pos, stop, flags)
     return None
 
 
@@ -106,7 +106,7 @@ class _Scripts:
         self.pos += size
         if self.pos > len(self.data):
             raise ValueError("truncated VMAD")
-        return self.data[start:self.pos]
+        return self.data[start : self.pos]
 
     def number(self, size: int) -> int:
         """Read an unsigned little-endian count or type."""
@@ -150,16 +150,14 @@ class _Scripts:
                 # Removed entries can still carry a serialized value.
                 if script_status in (2, 3) or property_status == 3:
                     continue
-                if (name.lower() == script.lower()
-                        and key.lower() == prop.lower()):
+                if name.lower() == script.lower() and key.lower() == prop.lower():
                     if found is not None or value is None:
                         raise ValueError("expected one integer property")
                     found = value
         return found
 
 
-def integer(record: bytes, editor_id: str, script: str,
-            prop: str) -> int | None:
+def integer(record: bytes, editor_id: str, script: str, prop: str) -> int | None:
     """Read a mapped integer from a quest, if still attached."""
     fields = {}
     for tag, value in _fields(record):

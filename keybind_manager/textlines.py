@@ -4,6 +4,7 @@
 (and column) its value sits on so the UI can open the file there. These two
 small readers keep positions and are tolerant of what real mod files contain.
 """
+
 from __future__ import annotations
 
 import json
@@ -16,13 +17,14 @@ def strip_bom(text: str) -> str:
 
 # --- INI -----------------------------------------------------------------------
 
+
 @dataclass(frozen=True)
 class IniEntry:
-    section: str      # as written
-    key: str          # as written
-    value: str        # stripped, inline comment removed
-    line: int         # 1-based
-    column: int       # 1-based column where the value starts
+    section: str  # as written
+    key: str  # as written
+    value: str  # stripped, inline comment removed
+    line: int  # 1-based
+    column: int  # 1-based column where the value starts
 
 
 def scan_ini(text: str) -> list[IniEntry]:
@@ -39,13 +41,13 @@ def scan_ini(text: str) -> list[IniEntry]:
         if not stripped or stripped[0] in ";#":
             continue
         if stripped.startswith("[") and "]" in stripped:
-            section = stripped[1:stripped.index("]")].strip()
+            section = stripped[1 : stripped.index("]")].strip()
             continue
         if "=" not in raw:
             continue
         eq = raw.index("=")
         key = raw[:eq].strip()
-        rest = raw[eq + 1:]
+        rest = raw[eq + 1 :]
         value = rest
         for marker in (" ;", "\t;", " #", "\t#"):
             cut = value.find(marker)
@@ -62,6 +64,7 @@ def ini_lookup(entries: list[IniEntry]) -> dict[tuple[str, str], IniEntry]:
 
 
 # --- JSON ------------------------------------------------------------------------
+
 
 class JsonError(ValueError):
     pass
@@ -185,7 +188,7 @@ class _JsonReader:
             elif ch == '"':
                 self.i += 1
                 try:
-                    return json.loads(s[start:self.i])
+                    return json.loads(s[start : self.i])
                 except ValueError as exc:
                     raise self.error(f"bad string ({exc})") from None
             else:
@@ -197,7 +200,7 @@ class _JsonReader:
         s, n = self.s, len(self.s)
         while self.i < n and s[self.i] not in ",]} \t\r\n/":
             self.i += 1
-        word = s[start:self.i]
+        word = s[start : self.i]
         if word == "true":
             return True
         if word == "false":
@@ -217,7 +220,7 @@ class _JsonReader:
 @dataclass
 class JsonDoc:
     data: object
-    positions: dict[tuple, Pos]      # path -> where the value starts
+    positions: dict[tuple, Pos]  # path -> where the value starts
     key_positions: dict[tuple, Pos]  # path -> where the "key" starts
 
 

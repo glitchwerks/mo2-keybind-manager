@@ -1,4 +1,5 @@
 """The IPluginTool entry for Keybind Manager."""
+
 import logging
 from pathlib import Path, PureWindowsPath
 from typing import List, Optional
@@ -24,10 +25,13 @@ class KeybindManagerTool(mobase.IPluginTool):
     def _before_run(self, executable: str) -> bool:
         """MO2 cancels launch on False. Never let the optional viewer prevent it."""
         try:
-            if PureWindowsPath(executable).name.casefold() not in {"skse64_loader.exe", "nolvuslauncher.exe"}:
+            if PureWindowsPath(executable).name.casefold() not in {
+                "skse64_loader.exe",
+                "nolvuslauncher.exe",
+            }:
                 return True
-            from .viewer import EXPORT, MANIFEST, export_data, publish
             from .vfs import OrganizerVfs
+            from .viewer import EXPORT, MANIFEST, export_data, publish
 
             organizer = self._organizer
             if not organizer.getFileOrigins(MANIFEST):
@@ -37,8 +41,12 @@ class KeybindManagerTool(mobase.IPluginTool):
                 raise ValueError("Missing absolute MO2 Overwrite path")
             try:
                 store = _PersistentStore(organizer, self.name())
-                data = export_data(OrganizerVfs(organizer), organizer.profileName(),
-                                   store.get("context_overrides", ""), store.get("hidden_contexts", ""))
+                data = export_data(
+                    OrganizerVfs(organizer),
+                    organizer.profileName(),
+                    store.get("context_overrides", ""),
+                    store.get("hidden_contexts", ""),
+                )
             except Exception:
                 LOG.exception("Keybind Manager viewer scan failed")
                 data = {"schema": 1, "unavailable": True}
@@ -60,11 +68,14 @@ class KeybindManagerTool(mobase.IPluginTool):
         return VERSION
 
     def settings(self) -> List[mobase.PluginSetting]:
-        return [mobase.PluginSetting(
-            "editor_command",
-            "Command that opens a bind's file at its line, e.g. "
-            'notepad++.exe -n{line} "{path}". Empty: VS Code, else the default app.',
-            "")]
+        return [
+            mobase.PluginSetting(
+                "editor_command",
+                "Command that opens a bind's file at its line, e.g. "
+                'notepad++.exe -n{line} "{path}". Empty: VS Code, else the default app.',
+                "",
+            )
+        ]
 
     def displayName(self) -> str:
         return "Keybind Manager"
@@ -86,20 +97,26 @@ class KeybindManagerTool(mobase.IPluginTool):
 
         organizer = self._organizer
         profile = organizer.profileName()
-        show_once(profile, lambda: KeybindDialog(
-            lambda: OrganizerVfs(organizer), profile,
-            _PersistentStore(organizer, self.name()), self._parent_widget,
-            editor_command=str(organizer.pluginSetting(self.name(), "editor_command") or ""),
-            version=VERSION.canonicalString(),
-            saves=lambda: profile_saves(organizer, profile),
-            viewer_settings=settings_paths(organizer),
-        ))
+        show_once(
+            profile,
+            lambda: KeybindDialog(
+                lambda: OrganizerVfs(organizer),
+                profile,
+                _PersistentStore(organizer, self.name()),
+                self._parent_widget,
+                editor_command=str(organizer.pluginSetting(self.name(), "editor_command") or ""),
+                version=VERSION.canonicalString(),
+                saves=lambda: profile_saves(organizer, profile),
+                viewer_settings=settings_paths(organizer),
+            ),
+        )
 
 
 def settings_paths(organizer):
     """Keep the main dialog available even if MO2 cannot locate Magelight settings."""
     try:
         from .viewer import MANIFEST
+
         if not organizer.getFileOrigins(MANIFEST):
             return None
         docs = Path(organizer.managedGame().documentsDirectory().absolutePath())

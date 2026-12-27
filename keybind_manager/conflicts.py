@@ -17,6 +17,7 @@ Binds that are unbound or have no key yet never enter the engine. Global
 binds (ENB, ReShade) are matched against every context. Left and right
 modifiers stay distinct codes.
 """
+
 from __future__ import annotations
 
 from collections import defaultdict
@@ -33,7 +34,7 @@ def _expand(binds: list[Keybind]):
     """(context, bind) pairs; a Global bind appears in every context."""
     every = _contexts(binds)
     for b in binds:
-        for ctx in (every if b.context == GLOBAL else (b.context,)):
+        for ctx in every if b.context == GLOBAL else (b.context,):
             yield ctx, b
 
 
@@ -52,8 +53,11 @@ def _note(text: str, group) -> str:
 
 
 def find(binds: list[Keybind], *, include_defaults: bool = False) -> list[Finding]:
-    bound = [b for b in binds if b.counts or (
-        include_defaults and b.status is BindStatus.PLUGIN_DEFAULT and b.chord)]
+    bound = [
+        b
+        for b in binds
+        if b.counts or (include_defaults and b.status is BindStatus.PLUGIN_DEFAULT and b.chord)
+    ]
     found: dict[tuple, Finding] = {}
 
     def add(severity: Severity, members, summary: str):
@@ -97,15 +101,21 @@ def find(binds: list[Keybind], *, include_defaults: bool = False) -> list[Findin
         if others:
             n = len({u.id for u in others})
             text = f"{label(b.chord.code)} is also the modifier in {n} combo{'s' * (n != 1)}"
-            add(_level(Severity.MODIFIER_WARNING, [b] + others), [b] + others,
-                _note(text, [b] + others))
+            add(
+                _level(Severity.MODIFIER_WARNING, [b] + others),
+                [b] + others,
+                _note(text, [b] + others),
+            )
 
     # 4. Unpaired modifier settings.
     for b in binds:
         if b.unpaired_modifier is not None:
-            add(Severity.UNPAIRED, [b],
+            add(
+                Severity.UNPAIRED,
+                [b],
                 f"{label(b.unpaired_modifier)}: modifier setting {b.source.setting} "
-                "has no key to pair with")
+                "has no key to pair with",
+            )
 
     return sorted(found.values(), key=lambda f: (f.severity.value, f.bind_ids))
 

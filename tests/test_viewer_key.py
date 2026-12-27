@@ -6,6 +6,7 @@ from pathlib import Path
 from keybind_manager import viewer_key
 from keybind_manager.scanner import scan
 from keybind_manager.vfs import DirVfs
+
 from .test_golden import GOLDEN_DIR
 
 
@@ -20,14 +21,20 @@ class TestViewerKey(unittest.TestCase):
         self.assertEqual(settings.key, 0x57)
         self.assertFalse(self.path.exists())
         settings.save(0x44)
-        self.assertEqual(json.loads(self.path.read_bytes()), {"hotkeys": {"KeybindManager/viewer": 68}})
+        self.assertEqual(
+            json.loads(self.path.read_bytes()), {"hotkeys": {"KeybindManager/viewer": 68}}
+        )
         viewer_key.load(self.path).save(0)
         self.assertEqual(viewer_key.load(self.path).key, 0)
 
     def test_preserve_other_host_settings_and_read_packaged_fallback(self):
         fallback = self.path.parent.parent / "installed.json"
-        data = {"hotkeys": {"Other/panel": "F1", "KeybindManager/viewer": "Insert"},
-                "toggleKey": "F3", "launcher": {"hide": ["Other/view"]}, "name": "雪"}
+        data = {
+            "hotkeys": {"Other/panel": "F1", "KeybindManager/viewer": "Insert"},
+            "toggleKey": "F3",
+            "launcher": {"hide": ["Other/view"]},
+            "name": "雪",
+        }
         fallback.write_text(json.dumps(data), encoding="utf-8")
         settings = viewer_key.load(self.path, fallback)
         self.assertEqual(settings.key, 0xD2)
@@ -64,14 +71,22 @@ class TestViewerKey(unittest.TestCase):
         self.path.parent.mkdir()
         chord = {"modifier": "leftShoulder", "button": "start"}
         for gamepad, pad_chord in [
-            (False, chord), ({"enabled": False}, chord), (True, {"button": "start"}),
-            (True, {"modifier": "leftShoulder"}), (True, {**chord, "button": "unknown"}),
-            (True, {**chord, "modifier": "unknown"}), (True, "invalid"),
+            (False, chord),
+            ({"enabled": False}, chord),
+            (True, {"button": "start"}),
+            (True, {"modifier": "leftShoulder"}),
+            (True, {**chord, "button": "unknown"}),
+            (True, {**chord, "modifier": "unknown"}),
+            (True, "invalid"),
             (True, {**chord, "button": []}),
         ]:
             with self.subTest(gamepad=gamepad, pad_chord=pad_chord):
-                data = {"toggleKey": 0, "gamepad": gamepad, "launcher": {"padChord": pad_chord},
-                        "hotkeys": {viewer_key.VIEW: "F10"}}
+                data = {
+                    "toggleKey": 0,
+                    "gamepad": gamepad,
+                    "launcher": {"padChord": pad_chord},
+                    "hotkeys": {viewer_key.VIEW: "F10"},
+                }
                 self.path.write_text(json.dumps(data), encoding="utf-8")
                 with self.assertRaises(ValueError):
                     viewer_key.load(self.path).save(0)

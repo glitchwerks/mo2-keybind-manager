@@ -1,4 +1,5 @@
 """Read verified quest auto-properties from Skyrim SE Papyrus instances."""
+
 from __future__ import annotations
 
 import os
@@ -7,8 +8,7 @@ import zlib
 from dataclasses import dataclass
 
 from ..keycodes import is_valid_code
-from ..model import (GAMEPLAY, BindStatus, Keybind, KeyChord, ParseResult,
-                     SetIn, SourceRef)
+from ..model import GAMEPLAY, BindStatus, Keybind, KeyChord, ParseResult, SetIn, SourceRef
 from ..vfs import Vfs, read_error
 from .ess import Reader, Save, read_save
 from .plugin_defaults import Rule, rules_for
@@ -57,8 +57,7 @@ def _slot(reader: Reader, rule: Rule) -> tuple[int, int, int]:
     return script, slot, total
 
 
-def _instance(reader: Reader, save: Save, script: int,
-              form: int) -> tuple[int, int]:
+def _instance(reader: Reader, save: Save, script: int, form: int) -> tuple[int, int]:
     """Match both script and attached quest, independent of file order."""
     count = reader.uint()
     records = reader.take(count * 20)
@@ -149,8 +148,7 @@ class SaveKeysParser:
                 enabled.append((rule, files[0][1][-1].origin))
         if not enabled:
             if not self.other_save_source:
-                result.warnings.append(
-                    f"{filename}: no supported save-bound mods enabled")
+                result.warnings.append(f"{filename}: no supported save-bound mods enabled")
             return result
         try:
             save = read_save(self.path)
@@ -161,15 +159,30 @@ class SaveKeysParser:
             try:
                 code = saved_code(save, rule)
             except (ValueError, IndexError, struct.error) as exc:
-                result.warnings.append(
-                    f"{filename} / {rule.setting}: {read_error(exc)}")
+                result.warnings.append(f"{filename} / {rule.setting}: {read_error(exc)}")
                 continue
             bound = is_valid_code(code)
-            source = SourceRef(self.name, filename, self.path, self.profile,
-                               SetIn.SAVE, None, None, str(code), rule.setting)
-            result.binds.append(Keybind(
-                0, owner, rule.action, GAMEPLAY, True,
-                KeyChord(code) if bound else None,
-                BindStatus.SET_IN_GAME if bound else BindStatus.UNBOUND,
-                source))
+            source = SourceRef(
+                self.name,
+                filename,
+                self.path,
+                self.profile,
+                SetIn.SAVE,
+                None,
+                None,
+                str(code),
+                rule.setting,
+            )
+            result.binds.append(
+                Keybind(
+                    0,
+                    owner,
+                    rule.action,
+                    GAMEPLAY,
+                    True,
+                    KeyChord(code) if bound else None,
+                    BindStatus.SET_IN_GAME if bound else BindStatus.UNBOUND,
+                    source,
+                )
+            )
         return result

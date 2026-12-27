@@ -1,4 +1,5 @@
 """Build stamp lookup and window title (no mobase import)."""
+
 from __future__ import annotations
 
 import os

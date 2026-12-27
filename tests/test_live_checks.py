@@ -1,8 +1,9 @@
 """Exercise the developer tool on real dialogs without a live MO2 install."""
-from copy import deepcopy
+
 import json
-from pathlib import Path
 import unittest
+from copy import deepcopy
+from pathlib import Path
 
 from tests import test_dialog as ui
 from tests.helpers import TempTree
@@ -20,21 +21,28 @@ class TestLiveChecks(unittest.TestCase):
     def setUp(self):
         self.target = live.Target("Test MO2", "Synthetic", "1.5.0", "")
         self.settings = {
-            "excluded_mods": "Wheeler\nAbsent", "hidden_contexts": "Menu Mode",
-            "assume_defaults": "1", "device": "Keyboard", "group_by": "Mod",
-            "modifiers": "shift", "key_filter": ["G"],
+            "excluded_mods": "Wheeler\nAbsent",
+            "hidden_contexts": "Menu Mode",
+            "assume_defaults": "1",
+            "device": "Keyboard",
+            "group_by": "Mod",
+            "modifiers": "shift",
+            "key_filter": ["G"],
         }
         self.initial = deepcopy(self.settings)
         self.opened = []
 
     def make(self, store):
         self.opened.append(store)
-        return ui.KeybindDialog(lambda: ui.DirVfs(ui.GOLDEN), "Synthetic",
-                                store, version="1.5.0")
+        return ui.KeybindDialog(lambda: ui.DirVfs(ui.GOLDEN), "Synthetic", store, version="1.5.0")
 
     def run_live(self, **overrides):
-        args = dict(target=self.target, identify=lambda: self.target,
-                    read=lambda: self.settings, make=self.make)
+        args = dict(
+            target=self.target,
+            identify=lambda: self.target,
+            read=lambda: self.settings,
+            make=self.make,
+        )
         return live.run(**{**args, **overrides})
 
     def test_host_without_qt_test(self):
@@ -67,6 +75,7 @@ class TestLiveChecks(unittest.TestCase):
     def test_instance_identity_is_independent_of_the_plugin_installation(self) -> None:
         """Guard the selected instance even when two hosts share an executable."""
         from unittest.mock import Mock, patch
+
         from PyQt6.QtCore import QCoreApplication
 
         with TempTree({"install/ModOrganizer.exe": "", "instance/profile.ini": ""}) as root:
@@ -78,9 +87,14 @@ class TestLiveChecks(unittest.TestCase):
             plugin_tools = Mock()
             plugin_tools.__file__ = str(install / "plugins/keybind_manager/plugin_tools.py")
             plugin_tools.VERSION.canonicalString.return_value = "1.5.0"
-            with patch.object(QCoreApplication, "applicationFilePath",
-                              return_value=str(install / "ModOrganizer.exe")), \
-                    patch("keybind_manager.plugin_tools", plugin_tools, create=True):
+            with (
+                patch.object(
+                    QCoreApplication,
+                    "applicationFilePath",
+                    return_value=str(install / "ModOrganizer.exe"),
+                ),
+                patch("keybind_manager.plugin_tools", plugin_tools, create=True),
+            ):
                 target = live._target(org)
                 self.assertEqual(target.instance, str(instance))
                 org.basePath.return_value = root
@@ -145,18 +159,23 @@ class TestLiveChecks(unittest.TestCase):
         self.assertEqual(self.settings["device"], "Mouse")
 
     def test_selected_save_replaces_default_without_writes(self):
-        files = {BASE: plugin(), "private.ess": save_bytes(24),
-                 "mods/OAR/SKSE/Plugins/OpenAnimationReplacer.ini":
-                     "[UI]\nbEnableUI = true\nuToggleUIKey = 24\n"
-                     "uToggleUIKeyShift = 1\nuToggleUIKeyCtrl = 0\n"
-                     "uToggleUIKeyAlt = 0\n"}
+        files = {
+            BASE: plugin(),
+            "private.ess": save_bytes(24),
+            "mods/OAR/SKSE/Plugins/OpenAnimationReplacer.ini": "[UI]\nbEnableUI = true\nuToggleUIKey = 24\n"
+            "uToggleUIKeyShift = 1\nuToggleUIKeyCtrl = 0\n"
+            "uToggleUIKeyAlt = 0\n",
+        }
         with TempTree(files) as root:
             path = Path(root, "private.ess")
 
             def make(store):
                 return ui.KeybindDialog(
                     lambda: ui.DirVfs(root, load_order=("OBody.esp",)),
-                    "Synthetic", store, version="1.5.0", saves=lambda: [str(path)]
+                    "Synthetic",
+                    store,
+                    version="1.5.0",
+                    saves=lambda: [str(path)],
                 )
 
             report = self.run_live(make=make, save=str(path))
@@ -179,19 +198,22 @@ class TestLiveChecks(unittest.TestCase):
 
     def test_cancellation_does_not_read_settings_or_run(self):
         from unittest.mock import Mock, patch
+
         from PyQt6.QtWidgets import QMessageBox
 
         org = Mock()
-        with patch.object(live, "_target", return_value=self.target), \
-                patch.object(QMessageBox, "question",
-                             return_value=QMessageBox.StandardButton.No), \
-                patch.object(live, "run") as runner:
+        with (
+            patch.object(live, "_target", return_value=self.target),
+            patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No),
+            patch.object(live, "run") as runner,
+        ):
             live.display(org, None)
         org.persistent.assert_not_called()
         runner.assert_not_called()
 
     def test_host_wiring_uses_private_dialog_and_selected_save_only(self):
         from unittest.mock import Mock, patch
+
         from PyQt6.QtWidgets import QInputDialog, QMessageBox
 
         with TempTree({BASE: plugin(), "private.ess": save_bytes(24)}) as root:
@@ -199,20 +221,22 @@ class TestLiveChecks(unittest.TestCase):
             org.persistent.side_effect = lambda _, key, default: self.settings.get(key, default)
             target = self.target._replace(instance=root)
             path = str(Path(root, "private.ess"))
-            with patch.object(live, "_target", return_value=target), \
-                    patch.object(QMessageBox, "question",
-                                 return_value=QMessageBox.StandardButton.Yes), \
-                    patch.object(QInputDialog, "getItem",
-                                 side_effect=lambda *a: (a[3][1], True)), \
-                    patch.object(QMessageBox, "information"), \
-                    patch.object(QMessageBox, "warning") as warning, \
-                    patch("keybind_manager.vfs.profile_saves", return_value=[path]), \
-                    patch("keybind_manager.vfs.OrganizerVfs",
-                          return_value=ui.DirVfs(root, load_order=("OBody.esp",))):
+            with (
+                patch.object(live, "_target", return_value=target),
+                patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes),
+                patch.object(QInputDialog, "getItem", side_effect=lambda *a: (a[3][1], True)),
+                patch.object(QMessageBox, "information"),
+                patch.object(QMessageBox, "warning") as warning,
+                patch("keybind_manager.vfs.profile_saves", return_value=[path]),
+                patch(
+                    "keybind_manager.vfs.OrganizerVfs",
+                    return_value=ui.DirVfs(root, load_order=("OBody.esp",)),
+                ),
+            ):
                 live.display(org, None)
             org.setPersistent.assert_not_called()
             warning.assert_not_called()
-            output, = Path(root, "logs").glob("kbm-live-*.json")
+            (output,) = Path(root, "logs").glob("kbm-live-*.json")
             data = json.loads(output.read_text(encoding="utf-8"))
             self.assertTrue(data["restored"])
             self.assertEqual(data["save"], "pass")

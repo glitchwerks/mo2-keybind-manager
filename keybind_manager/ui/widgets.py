@@ -1,12 +1,25 @@
 """Small widgets from the mockup: divider, segmented control, key caps, detail pane."""
+
 from __future__ import annotations
 
 from PyQt6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QFont, QPainter, QPen
-from PyQt6.QtWidgets import (QButtonGroup, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
-                             QLineEdit, QPushButton, QScrollArea, QSizePolicy,
-                             QTreeWidget, QTreeWidgetItem, QVBoxLayout,
-                             QWidget)
+from PyQt6.QtWidgets import (
+    QButtonGroup,
+    QComboBox,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
 from .. import view
 from ..model import Severity
@@ -78,10 +91,22 @@ class KeyCaps(QWidget):
 
     def set_chord(self, mods, key, conflict: bool, bound: bool):
         self._mods, self._key, self._conflict, self._bound = mods, key, conflict, bound
-        width = paint_chord(None, 0, 0, mods, key, big=True, key_fg=theme.color("bone"),
-                            key_border=theme.color("line_hi")) if key else 0
+        width = (
+            paint_chord(
+                None,
+                0,
+                0,
+                mods,
+                key,
+                big=True,
+                key_fg=theme.color("bone"),
+                key_border=theme.color("line_hi"),
+            )
+            if key
+            else 0
+        )
         self.setFixedWidth(int(width) + 2)
-        self.setVisible(bool(key))      # an empty caps box would indent the name
+        self.setVisible(bool(key))  # an empty caps box would indent the name
         self.update()
 
     def sizeHint(self):
@@ -92,8 +117,16 @@ class KeyCaps(QWidget):
             return
         p = QPainter(self)
         fg = "ember" if self._conflict else "bone" if self._bound else "mute"
-        paint_chord(p, 0, 1, self._mods, self._key, big=True, key_fg=theme.color(fg),
-                    key_border=theme.color("ember_border" if self._conflict else "line_hi"))
+        paint_chord(
+            p,
+            0,
+            1,
+            self._mods,
+            self._key,
+            big=True,
+            key_fg=theme.color(fg),
+            key_border=theme.color("ember_border" if self._conflict else "line_hi"),
+        )
         p.end()
 
 
@@ -108,8 +141,11 @@ def _label(text: str = "", name: str = "", wrap: bool = False) -> QLabel:
 
 USE_DETECTED = "Use detected"
 
-TONES = {Severity.CONFLICT: "conflict", Severity.OVERLAP: "overlap",
-         Severity.MODIFIER_WARNING: "modifier"}
+TONES = {
+    Severity.CONFLICT: "conflict",
+    Severity.OVERLAP: "overlap",
+    Severity.MODIFIER_WARNING: "modifier",
+}
 
 
 class JumpRow(QLabel):
@@ -136,9 +172,9 @@ class DetailPane(QFrame):
     open_requested = pyqtSignal()
     folder_requested = pyqtSignal()
     copy_requested = pyqtSignal()
-    jump_requested = pyqtSignal(int)      # bind id of a "Used as modifier in" row
-    context_chosen = pyqtSignal(str)      # a context for this bind; "" = use detected
-    _mod_item = False                     # the dropdown's first item shows a mod-wide override
+    jump_requested = pyqtSignal(int)  # bind id of a "Used as modifier in" row
+    context_chosen = pyqtSignal(str)  # a context for this bind; "" = use detected
+    _mod_item = False  # the dropdown's first item shows a mod-wide override
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -247,8 +283,7 @@ class DetailPane(QFrame):
                 w.deleteLater()
 
     def _callout(self, tone: str, title: str, lines: list[str], footnote: str = ""):
-        colors = {"conflict": "ember", "overlap": "magicka", "modifier": "stamina",
-                  "muted": "dim"}
+        colors = {"conflict": "ember", "overlap": "magicka", "modifier": "stamina", "muted": "dim"}
         html = f"<b style='color:{theme.PALETTE[colors[tone]]}'>{_esc(title)}</b>"
         html += "".join(f"<br>{_esc(line)}" for line in lines)
         if footnote:
@@ -297,8 +332,14 @@ class DetailPane(QFrame):
         else:
             box.setCurrentIndex(box.count() - 1)
 
-    def show_detail(self, d: view.Detail | None, conflict: bool = False, bound: bool = True,
-                    choices=(), current: str = ""):
+    def show_detail(
+        self,
+        d: view.Detail | None,
+        conflict: bool = False,
+        bound: bool = True,
+        choices=(),
+        current: str = "",
+    ):
         """Show a bind. ``choices`` fill the Context dropdown; ``current`` is its text for an
         overridden bind (``view.override_label``)."""
         self._clear(self.callouts)
@@ -327,13 +368,18 @@ class DetailPane(QFrame):
         if d.conflicts:
             self._callout("conflict", "Conflicts with", d.conflicts)
         if d.overlaps:
-            self._callout("overlap", "Overlap warning", d.overlaps,
-                          "Mods that don't check modifiers fire on the bare key too.")
+            self._callout(
+                "overlap",
+                "Overlap warning",
+                d.overlaps,
+                "Mods that don't check modifiers fire on the bare key too.",
+            )
         if d.modifier_of:
             self._jump_list(f"Used as modifier in ({len(d.modifier_of)})", d.modifier_of)
         for severity, text in d.notes:
-            self._callout(TONES.get(severity, "muted"),
-                          severity.name.replace("_", " ").capitalize(), [text])
+            self._callout(
+                TONES.get(severity, "muted"), severity.name.replace("_", " ").capitalize(), [text]
+            )
         for row, (k, v) in enumerate(d.grid):
             self.grid.addWidget(_label(k, "gridKey"), row, 0, Qt.AlignmentFlag.AlignTop)
             val = _label(v, wrap=True)
@@ -427,7 +473,7 @@ class KeysPopup(QFrame):
 
         The tree is 120-280 px tall and at least 100 px wide; a longer list scrolls.
         """
-        self.ensurePolished()           # the dialog's stylesheet changes the chrome's size
+        self.ensurePolished()  # the dialog's stylesheet changes the chrome's size
         hint = self.sizeHint()
         cur_h = self.key_tree.height()
         cur_w = self.key_tree.width()
@@ -435,7 +481,8 @@ class KeysPopup(QFrame):
         room_w = available.width() - self.MARGIN - (hint.width() - cur_w)
         scale = min(1.0, room_w / self.KEY_W)
         self.key_tree.setFixedSize(
-            max(self.MIN_W, int(self.KEY_W * scale)), max(self.MIN_H, min(self.LIST_H, room_h)))
+            max(self.MIN_W, int(self.KEY_W * scale)), max(self.MIN_H, min(self.LIST_H, room_h))
+        )
         self.layout().invalidate()
         self.layout().activate()
         self.resize(self.sizeHint())
@@ -484,14 +531,22 @@ class KeysPopup(QFrame):
         tree = self.key_tree
         tree.blockSignals(True)
         shape = [(g, [k for k, _ in kids]) for g, _, kids in groups]
-        have = [(self._role(tree.topLevelItem(i)),
-                 [self._role(tree.topLevelItem(i).child(j))
-                  for j in range(tree.topLevelItem(i).childCount())])
-                for i in range(tree.topLevelItemCount())]
-        if shape != have:                       # same shape keeps the scroll position
-            open_groups = {self._role(tree.topLevelItem(i))
-                           for i in range(tree.topLevelItemCount())
-                           if tree.topLevelItem(i).isExpanded()}
+        have = [
+            (
+                self._role(tree.topLevelItem(i)),
+                [
+                    self._role(tree.topLevelItem(i).child(j))
+                    for j in range(tree.topLevelItem(i).childCount())
+                ],
+            )
+            for i in range(tree.topLevelItemCount())
+        ]
+        if shape != have:  # same shape keeps the scroll position
+            open_groups = {
+                self._role(tree.topLevelItem(i))
+                for i in range(tree.topLevelItemCount())
+                if tree.topLevelItem(i).isExpanded()
+            }
             tree.clear()
             for name, _, kids in groups:
                 top = self._item(name)
@@ -525,6 +580,7 @@ class KeysPopup(QFrame):
 
     def _show_checks(self) -> None:
         """Paint the check boxes from the three sets, without emitting."""
+
         def state(on: bool) -> Qt.CheckState:
             return Qt.CheckState.Checked if on else Qt.CheckState.Unchecked
 
@@ -537,8 +593,14 @@ class KeysPopup(QFrame):
             for kid in kids:
                 kid.setCheckState(0, state(group_on or self._role(kid) in self._keys))
             some = any(k.checkState(0) == Qt.CheckState.Checked for k in kids)
-            top.setCheckState(0, state(True) if group_on else
-                              Qt.CheckState.PartiallyChecked if some else state(False))
+            top.setCheckState(
+                0,
+                state(True)
+                if group_on
+                else Qt.CheckState.PartiallyChecked
+                if some
+                else state(False),
+            )
         tree.blockSignals(False)
         for name, button in self.modifier_buttons.items():
             button.blockSignals(True)
@@ -567,7 +629,7 @@ class KeysPopup(QFrame):
         role = self._role(item)
         on = item.checkState(0) == Qt.CheckState.Checked
         parent = item.parent()
-        if parent is None:                      # a whole group; its own keys fold into it
+        if parent is None:  # a whole group; its own keys fold into it
             self._keys -= {self._role(item.child(j)) for j in range(item.childCount())}
             (self._groups.add if on else self._groups.discard)(role)
         elif on:

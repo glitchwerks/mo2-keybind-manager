@@ -11,6 +11,7 @@ default app instead.
 The real file is opened, never a VFS path, and never through MO2's run
 path, which would start the editor inside the VFS.
 """
+
 from __future__ import annotations
 
 import os
@@ -25,8 +26,8 @@ VSCODE = "VS Code"
 
 @dataclass(frozen=True)
 class Opened:
-    ok: bool        # an editor was started
-    editor: str     # "VS Code", the template's program, or "" when none was found
+    ok: bool  # an editor was started
+    editor: str  # "VS Code", the template's program, or "" when none was found
     error: str = ""  # why a custom template failed to start
 
 
@@ -45,8 +46,11 @@ def _vscode_candidates(which: Callable[[str], str | None], env) -> list[str]:
     return out
 
 
-def find_vscode(which: Callable[[str], str | None] = shutil.which,
-                isfile: Callable[[str], bool] = os.path.isfile, env=None) -> str | None:
+def find_vscode(
+    which: Callable[[str], str | None] = shutil.which,
+    isfile: Callable[[str], bool] = os.path.isfile,
+    env=None,
+) -> str | None:
     for path in _vscode_candidates(which, os.environ if env is None else env):
         if isfile(path):
             return path
@@ -63,26 +67,33 @@ def _split(template: str) -> list[str]:
     return out
 
 
-def command(path: str, line: int | None, template: str = "",
-            vscode: str | None = None) -> list[str] | None:
+def command(
+    path: str, line: int | None, template: str = "", vscode: str | None = None
+) -> list[str] | None:
     """The argv that opens ``path`` at ``line``; None when there is no editor."""
     path = os.path.normpath(path)
     if template.strip():
         line_text = str(line or 1)
-        return [t.replace("{path}", path).replace("{line}", line_text)
-                for t in _split(template)]
+        return [t.replace("{path}", path).replace("{line}", line_text) for t in _split(template)]
     if not vscode:
         return None
     return [vscode, "-g", f"{path}:{line}"] if line else [vscode, path]
 
 
-def open_at(path: str, line: int | None, template: str = "", *,
-            which=shutil.which, isfile=os.path.isfile, popen=subprocess.Popen,
-            env=None) -> Opened:
+def open_at(
+    path: str,
+    line: int | None,
+    template: str = "",
+    *,
+    which=shutil.which,
+    isfile=os.path.isfile,
+    popen=subprocess.Popen,
+    env=None,
+) -> Opened:
     vscode = None if template.strip() else find_vscode(which, isfile, env)
     try:
         argv = command(path, line, template, vscode)
-    except ValueError as exc:   # an unmatched quote in the user's template
+    except ValueError as exc:  # an unmatched quote in the user's template
         return Opened(False, "editor_command", str(exc))
     if argv is None:
         return Opened(False, "")

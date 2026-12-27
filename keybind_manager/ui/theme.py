@@ -4,6 +4,7 @@ The stylesheet is applied to the dialog only, never to QApplication, so MO2's
 own theme is untouched. Delegates paint with ``color()`` from the same
 palette, so the QSS and the painted cells cannot drift apart.
 """
+
 from __future__ import annotations
 
 import os
@@ -19,11 +20,11 @@ MONO = "Consolas"
 
 # Spacing is on a 4px grid; sizes below are the only pixel values the UI uses.
 SP_XS, SP_S, SP_M, SP_L, SP_XL = 4, 8, 12, 16, 24
-GUTTER = SP_XL              # the shared left/right edge: header, toolbar, table, footer
-CONTROL_H = 32              # every toolbar control and secondary button, border included
-RADIUS = 4                  # the one corner radius
-BORDER = 1                  # the one border weight; dividers are BORDER px of "line"
-FOCUS_W = 2                 # focus ring width; the ring replaces the border inside the same box
+GUTTER = SP_XL  # the shared left/right edge: header, toolbar, table, footer
+CONTROL_H = 32  # every toolbar control and secondary button, border included
+RADIUS = 4  # the one corner radius
+BORDER = 1  # the one border weight; dividers are BORDER px of "line"
+FOCUS_W = 2  # focus ring width; the ring replaces the border inside the same box
 
 # Type scale (px). Nothing is drawn smaller than FS_XS.
 FS_XS, FS_SM, FS_MD, FS_LG, FS_XL, FS_TITLE = 12, 13, 14, 16, 18, 24
@@ -32,20 +33,47 @@ FS_XS, FS_SM, FS_MD, FS_LG, FS_XL, FS_TITLE = 12, 13, 14, 16, 18, 24
 SUB_ALPHA = 0.85
 
 PALETTE = {
-    "ground": "#121110", "panel": "#1a1916", "raised": "#24221d", "well": "#0b0b0a",
-    "head": "#1f1d19", "bone": "#e8e2d4", "soft": "#d6cfbf", "dim": "#c2bbaa",
-    "mute": "#aca595", "gold": "#c8a96e", "gold_hi": "#d9bd82", "gold_lo": "#a88f58",
+    "ground": "#121110",
+    "panel": "#1a1916",
+    "raised": "#24221d",
+    "well": "#0b0b0a",
+    "head": "#1f1d19",
+    "bone": "#e8e2d4",
+    "soft": "#d6cfbf",
+    "dim": "#c2bbaa",
+    "mute": "#aca595",
+    "gold": "#c8a96e",
+    "gold_hi": "#d9bd82",
+    "gold_lo": "#a88f58",
     "ink": "#16140f",
-    "line": "#34312a", "line_hi": "#4a4539", "rule": "#5c5546", "row_line": "#282620",
-    "select": "#46391b", "hover": "#2c2922", "badge_gold": "#332b1a", "pill_muted": "#23211d",
+    "line": "#34312a",
+    "line_hi": "#4a4539",
+    "rule": "#5c5546",
+    "row_line": "#282620",
+    "select": "#46391b",
+    "hover": "#2c2922",
+    "badge_gold": "#332b1a",
+    "pill_muted": "#23211d",
     "danger": "#e5534b",
-    "ember": "#ffb454", "ember_bg": "#3d2a0e", "ember_row": "#2b2416",
-    "ember_text": "#ffcf8f", "ember_border": "#a8732a",
-    "magicka": "#7fa7f0", "magicka_bg": "#172540", "magicka_row": "#141d2e",
-    "magicka_text": "#cfdcf8", "magicka_pill": "#a9c2f2", "magicka_note": "#a9bbe0",
-    "stamina": "#8fc26a", "stamina_bg": "#1c2b16", "stamina_row": "#161f12",
-    "stamina_text": "#cde6b8", "stamina_note": "#b2d69a",
-    "chip_border": "#3f5f9e", "chip_bg": "#16213a", "chip_fg": "#c4d6fa",
+    "ember": "#ffb454",
+    "ember_bg": "#3d2a0e",
+    "ember_row": "#2b2416",
+    "ember_text": "#ffcf8f",
+    "ember_border": "#a8732a",
+    "magicka": "#7fa7f0",
+    "magicka_bg": "#172540",
+    "magicka_row": "#141d2e",
+    "magicka_text": "#cfdcf8",
+    "magicka_pill": "#a9c2f2",
+    "magicka_note": "#a9bbe0",
+    "stamina": "#8fc26a",
+    "stamina_bg": "#1c2b16",
+    "stamina_row": "#161f12",
+    "stamina_text": "#cde6b8",
+    "stamina_note": "#b2d69a",
+    "chip_border": "#3f5f9e",
+    "chip_bg": "#16213a",
+    "chip_fg": "#c4d6fa",
 }
 
 # Severity -> (icon colour, header/callout background, header text, row tint)
@@ -58,8 +86,10 @@ SEVERITY = {
     Severity.ASSUMED: ("gold", "badge_gold", "gold_hi", None),
 }
 ICONS = {
-    Severity.CONFLICT: "conflict", Severity.OVERLAP: "overlap",
-    Severity.MODIFIER_WARNING: "modifier", Severity.UNPAIRED: "unpaired",
+    Severity.CONFLICT: "conflict",
+    Severity.OVERLAP: "overlap",
+    Severity.MODIFIER_WARNING: "modifier",
+    Severity.UNPAIRED: "unpaired",
     Severity.SAME_MOD: "same",
     Severity.ASSUMED: "overlap",
 }
@@ -69,8 +99,12 @@ def color(name: str) -> QColor:
     return QColor(PALETTE[name])
 
 
-def font(family: str = BODY, px: int = FS_SM, weight: QFont.Weight = QFont.Weight.Normal,
-         spacing: float = 0.0) -> QFont:
+def font(
+    family: str = BODY,
+    px: int = FS_SM,
+    weight: QFont.Weight = QFont.Weight.Normal,
+    spacing: float = 0.0,
+) -> QFont:
     f = QFont(family)
     f.setPixelSize(px)
     f.setWeight(weight)
@@ -269,18 +303,30 @@ QTextEdit {{ background: {well}; border: {border}px solid {line}; }}
 
 # Everything QSS interpolates besides PALETTE.
 METRICS = {
-    "heading": HEADING, "body": BODY, "mono": MONO,
-    "radius": RADIUS, "border": BORDER, "focus_w": FOCUS_W,
-    "sp_xs": SP_XS, "sp_s": SP_S, "sp_m": SP_M, "sp_l": SP_L, "sp_xl": SP_XL,
-    "fs_xs": FS_XS, "fs_sm": FS_SM, "fs_md": FS_MD, "fs_lg": FS_LG, "fs_title": FS_TITLE,
-    "pad": SP_L,                                 # button side padding
-    "pad_f": SP_L - (FOCUS_W - BORDER),          # ... with the focus ring in place of the border
+    "heading": HEADING,
+    "body": BODY,
+    "mono": MONO,
+    "radius": RADIUS,
+    "border": BORDER,
+    "focus_w": FOCUS_W,
+    "sp_xs": SP_XS,
+    "sp_s": SP_S,
+    "sp_m": SP_M,
+    "sp_l": SP_L,
+    "sp_xl": SP_XL,
+    "fs_xs": FS_XS,
+    "fs_sm": FS_SM,
+    "fs_md": FS_MD,
+    "fs_lg": FS_LG,
+    "fs_title": FS_TITLE,
+    "pad": SP_L,  # button side padding
+    "pad_f": SP_L - (FOCUS_W - BORDER),  # ... with the focus ring in place of the border
     "sp_s_f": SP_S - (FOCUS_W - BORDER),
     "sp_xs_f": SP_XS - (FOCUS_W - BORDER),
-    "sp_m_f": SP_M - FOCUS_W,                    # segments have no border to give back
-    "ctl_in": CONTROL_H - 2 * BORDER,            # min-height: the content box, border excluded
-    "seg_in": CONTROL_H - 2 * BORDER - 2,        # a segment sits 1px inside the strip's border
-    "ctl_f": CONTROL_H - 2 * FOCUS_W,            # min-height while the focus ring is drawn
+    "sp_m_f": SP_M - FOCUS_W,  # segments have no border to give back
+    "ctl_in": CONTROL_H - 2 * BORDER,  # min-height: the content box, border excluded
+    "seg_in": CONTROL_H - 2 * BORDER - 2,  # a segment sits 1px inside the strip's border
+    "ctl_f": CONTROL_H - 2 * FOCUS_W,  # min-height while the focus ring is drawn
     "seg_f": CONTROL_H - 4 - 2 * FOCUS_W,
     "primary_h": 40,
     "primary_f": 40 - 2 * FOCUS_W,

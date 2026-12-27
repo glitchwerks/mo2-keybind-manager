@@ -1,4 +1,5 @@
 """The footer summary stays short however many mods are selected (#17)."""
+
 import unittest
 
 from keybind_manager import conflicts, view

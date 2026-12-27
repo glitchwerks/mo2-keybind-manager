@@ -13,6 +13,7 @@ regenerate it and review the diff:
 
     UPDATE_GOLDEN=1 python -m unittest tests.test_golden
 """
+
 import json
 import os
 import unittest
@@ -29,6 +30,7 @@ GOLDEN_JSON = os.path.join(FIXTURES, "golden_scan.json")
 class TestPathFreeExport(unittest.TestCase):
     def test_read_failures_export_no_physical_path(self):
         from unittest import mock
+
         from keybind_manager.parsers import PARSERS, mcm_hotkeys
 
         class Broken:
@@ -39,6 +41,7 @@ class TestPathFreeExport(unittest.TestCase):
 
         def read(path):
             raise PermissionError(13, "Permission denied", path)
+
         with mock.patch.object(mcm_hotkeys, "read_text", read):
             data = to_json(scan(DirVfs(GOLDEN_DIR), PARSERS + [Broken()]))
         text = "\n".join(data["warnings"])
@@ -58,9 +61,19 @@ class TestGoldenScan(unittest.TestCase):
                 f.write("\n")
 
     def test_pill_counts_match_mockup(self):
-        self.assertEqual(summary(self.result), Summary(
-            binds=19, conflicts=4, conflict_binds=9, overlaps=1, sources=12,
-            modifier_warnings=1, unbound=1, unpaired=1))
+        self.assertEqual(
+            summary(self.result),
+            Summary(
+                binds=19,
+                conflicts=4,
+                conflict_binds=9,
+                overlaps=1,
+                sources=12,
+                modifier_warnings=1,
+                unbound=1,
+                unpaired=1,
+            ),
+        )
 
     def test_matches_golden_json(self):
         with open(GOLDEN_JSON, encoding="utf-8") as f:

@@ -1,21 +1,24 @@
 """Test unattended MO2 workflow orchestration using synthetic hosts."""
-from argparse import Namespace
-from contextlib import nullcontext
+
 import json
-from pathlib import Path
 import subprocess
 import sys
-from types import ModuleType
 import unittest
+from argparse import Namespace
+from contextlib import nullcontext
+from pathlib import Path
+from types import ModuleType
 from unittest.mock import Mock, patch
 
 from tests.helpers import TempTree
-from tools import live_mo2 as workflow
 from tools import kbm_live_checks as live
-
+from tools import live_mo2 as workflow
 
 CATEGORIES = {
-    "conflicts": 1, "overlaps": 0, "modifier": 1, "unbound": 0,
+    "conflicts": 1,
+    "overlaps": 0,
+    "modifier": 1,
+    "unbound": 0,
     "unpaired": 0,
 }
 
@@ -23,15 +26,12 @@ CATEGORIES = {
 class TestHostRequest(unittest.TestCase):
     def setUp(self):
         self.target = live.Target("Instance", "Profile", "1.5.0.0", "abc")
-        self.request = {"target": self.target._asdict(), "phase": "run",
-                        "save": None}
+        self.request = {"target": self.target._asdict(), "phase": "run", "save": None}
         self.fingerprint = {"settings": "before", "viewer": None}
 
     def test_save_selection_is_exact_and_never_falls_back(self):
-        with TempTree({"a/Same.ess": "one", "b/Same.ess": "two",
-                       "Newest.ess": "three"}) as root:
-            paths = [str(Path(root, name)) for name in
-                     ("Newest.ess", "a/Same.ess", "b/Same.ess")]
+        with TempTree({"a/Same.ess": "one", "b/Same.ess": "two", "Newest.ess": "three"}) as root:
+            paths = [str(Path(root, name)) for name in ("Newest.ess", "a/Same.ess", "b/Same.ess")]
             self.assertIsNone(live._select_save(paths, None))
             self.assertEqual(live._select_save(paths, "Newest.ess"), paths[0])
             self.assertEqual(live._select_save(paths, paths[1]), paths[1])
@@ -46,22 +46,29 @@ class TestHostRequest(unittest.TestCase):
     def test_identity_mismatch_prevents_scan(self):
         org = Mock()
         for field in self.target._fields:
-            with self.subTest(field=field), patch.object(
-                live, "_target", return_value=self.target._replace(
-                    **{field: "unexpected"})
-            ), patch.object(live, "_run_host") as run:
+            with (
+                self.subTest(field=field),
+                patch.object(
+                    live, "_target", return_value=self.target._replace(**{field: "unexpected"})
+                ),
+                patch.object(live, "_run_host") as run,
+            ):
                 with self.assertRaisesRegex(live.CheckFailed, "Unexpected"):
                     live._automated(org, None, self.request)
                 run.assert_not_called()
 
     def test_run_records_initial_and_detects_persistent_change(self):
         org = Mock()
-        with patch.object(live, "_target", return_value=self.target), \
-                patch.object(live, "_fingerprint", side_effect=[
-                    self.fingerprint, {"settings": "after", "viewer": None}
-                ]), patch("keybind_manager.vfs.profile_saves", return_value=[]), \
-                patch.object(live, "_run_host",
-                             return_value={"blockers": [], "restored": True}) as run:
+        with (
+            patch.object(live, "_target", return_value=self.target),
+            patch.object(
+                live,
+                "_fingerprint",
+                side_effect=[self.fingerprint, {"settings": "after", "viewer": None}],
+            ),
+            patch("keybind_manager.vfs.profile_saves", return_value=[]),
+            patch.object(live, "_run_host", return_value={"blockers": [], "restored": True}) as run,
+        ):
             result = live._automated(org, None, self.request)
         run.assert_called_once_with(org, None, self.target, None)
         self.assertEqual(result["initial"], self.fingerprint)
@@ -69,29 +76,30 @@ class TestHostRequest(unittest.TestCase):
         self.assertTrue(result["blockers"])
 
     def test_missing_save_preserves_evidence_for_restart(self):
-        with patch.object(live, "_target", return_value=self.target), \
-                patch.object(live, "_fingerprint",
-                             return_value=self.fingerprint), \
-                patch("keybind_manager.vfs.profile_saves", return_value=[]), \
-                patch.object(live, "_run_host") as run:
-            result = live._automated(Mock(), None, {
-                **self.request, "save": "Missing.ess"
-            })
+        with (
+            patch.object(live, "_target", return_value=self.target),
+            patch.object(live, "_fingerprint", return_value=self.fingerprint),
+            patch("keybind_manager.vfs.profile_saves", return_value=[]),
+            patch.object(live, "_run_host") as run,
+        ):
+            result = live._automated(Mock(), None, {**self.request, "save": "Missing.ess"})
         run.assert_not_called()
         self.assertEqual(result["initial"], self.fingerprint)
         self.assertTrue(result["blockers"])
 
     def test_restart_verifies_both_settings_and_viewer(self):
-        request = {**self.request, "phase": "verify",
-                   "initial": self.fingerprint}
-        with patch.object(live, "_target", return_value=self.target), \
-                patch.object(live, "_fingerprint",
-                             return_value=self.fingerprint):
-            self.assertTrue(live._automated(Mock(), None, request)
-                            ["restored_after_restart"])
-        with patch.object(live, "_target", return_value=self.target), \
-                patch.object(live, "_fingerprint",
-                             return_value={**self.fingerprint, "viewer": ["new"]}):
+        request = {**self.request, "phase": "verify", "initial": self.fingerprint}
+        with (
+            patch.object(live, "_target", return_value=self.target),
+            patch.object(live, "_fingerprint", return_value=self.fingerprint),
+        ):
+            self.assertTrue(live._automated(Mock(), None, request)["restored_after_restart"])
+        with (
+            patch.object(live, "_target", return_value=self.target),
+            patch.object(
+                live, "_fingerprint", return_value={**self.fingerprint, "viewer": ["new"]}
+            ),
+        ):
             with self.assertRaisesRegex(live.CheckFailed, "after restart"):
                 live._automated(Mock(), None, request)
 
@@ -102,8 +110,10 @@ class TestHostRequest(unittest.TestCase):
         qt.QtCore = ModuleType("PyQt6.QtCore")
         qt.QtCore.QTimer = Mock()
         timer = qt.QtCore.QTimer.singleShot
-        with patch.dict(sys.modules, {"PyQt6": qt, "PyQt6.QtCore": qt.QtCore}), \
-                patch.object(live, "_startup") as startup:
+        with (
+            patch.dict(sys.modules, {"PyQt6": qt, "PyQt6.QtCore": qt.QtCore}),
+            patch.object(live, "_startup") as startup,
+        ):
             live._queue_startup(org, parent, "request.json")
             startup.assert_not_called()
             org.onNextRefresh.assert_not_called()
@@ -120,13 +130,15 @@ class TestHostRequest(unittest.TestCase):
 
 class TestWorkflow(unittest.TestCase):
     def setUp(self):
-        self.tree = TempTree({
-            "MO2/ModOrganizer.exe": "",
-            "MO2/ModOrganizer.ini": "[General]\nselected_profile=Previous\n",
-            "MO2/plugins/keybind_manager/original.txt": "previous plugin",
-            "MO2/plugins/kbm_live_checks.py": "previous helper",
-            "instance/profiles/Test/profile.ini": "",
-        })
+        self.tree = TempTree(
+            {
+                "MO2/ModOrganizer.exe": "",
+                "MO2/ModOrganizer.ini": "[General]\nselected_profile=Previous\n",
+                "MO2/plugins/keybind_manager/original.txt": "previous plugin",
+                "MO2/plugins/kbm_live_checks.py": "previous helper",
+                "instance/profiles/Test/profile.ini": "",
+            }
+        )
         self.root = Path(self.tree.__enter__()).resolve()
         self.addCleanup(self.tree.__exit__, None, None, None)
         self.install = self.root / "MO2"
@@ -134,9 +146,13 @@ class TestWorkflow(unittest.TestCase):
         self.plugin = self.install / "plugins/keybind_manager"
         self.helper = self.install / "plugins/kbm_live_checks.py"
         self.args = Namespace(
-            mo2_dir=self.install, instance_dir=self.root / "instance",
-            instance="", profile="Test", profiles_dir=None, save="Test.ess",
-            timeout=1
+            mo2_dir=self.install,
+            instance_dir=self.root / "instance",
+            instance="",
+            profile="Test",
+            profiles_dir=None,
+            save="Test.ess",
+            timeout=1,
         )
         self.report = {"run_id": "unique", "blockers": [], "cleanup": False}
         idle = patch.object(workflow, "_idle")
@@ -144,8 +160,7 @@ class TestWorkflow(unittest.TestCase):
         self.addCleanup(idle.stop)
 
     def assert_original_install(self):
-        self.assertEqual((self.plugin / "original.txt").read_text(),
-                         "previous plugin")
+        self.assertEqual((self.plugin / "original.txt").read_text(), "previous plugin")
         self.assertEqual(list(self.plugin.iterdir()), [self.plugin / "original.txt"])
         self.assertEqual(self.helper.read_text(), "previous helper")
         self.assertFalse(list(self.install.glob(".kbm-live-backup-*")))
@@ -154,10 +169,8 @@ class TestWorkflow(unittest.TestCase):
         for fail in (False, True):
             with self.subTest(fail=fail):
                 try:
-                    with workflow._temporary_install(
-                            self.install, "abc", self.report):
-                        self.assertEqual((self.plugin / "BUILD").read_text(),
-                                         "abc\n")
+                    with workflow._temporary_install(self.install, "abc", self.report):
+                        self.assertEqual((self.plugin / "BUILD").read_text(), "abc\n")
                         self.assertNotEqual(self.helper.read_text(), "previous helper")
                         if fail:
                             raise workflow.WorkflowError("test failed")
@@ -187,22 +200,29 @@ class TestWorkflow(unittest.TestCase):
 
     def test_execute_passes_requested_profile_save_and_verifies_after_restart(self):
         initial = {"settings": "before", "viewer": None}
+
         def launch(exe, instance, profile, request, directory, timeout):
             self.assertEqual(exe, self.install / "ModOrganizer.exe")
             self.assertEqual(profile, self.args.profile)
-            self.assertEqual(request["target"]["instance"],
-                             str(self.args.instance_dir))
+            self.assertEqual(request["target"]["instance"], str(self.args.instance_dir))
             self.ini.write_text("[General]\nselected_profile=Test\nother=keep\n")
             if request["phase"] == "run":
                 self.assertEqual(request["save"], self.args.save)
-                return {"initial": initial, "restored": True,
-                        "blockers": [], "save": "pass",
-                        "categories": CATEGORIES, "filtered_rescan": "pass"}
+                return {
+                    "initial": initial,
+                    "restored": True,
+                    "blockers": [],
+                    "save": "pass",
+                    "categories": CATEGORIES,
+                    "filtered_rescan": "pass",
+                }
             self.assertEqual(request["initial"], initial)
             return {"restored_after_restart": True, "blockers": []}
 
-        with patch.object(workflow.deploy, "get_build_id", return_value="abc"), \
-                patch.object(workflow, "_launch", side_effect=launch) as runner:
+        with (
+            patch.object(workflow.deploy, "get_build_id", return_value="abc"),
+            patch.object(workflow, "_launch", side_effect=launch) as runner,
+        ):
             workflow.execute(self.args, self.report)
         self.assertEqual(runner.call_count, 2)
         self.assert_original_install()
@@ -216,64 +236,103 @@ class TestWorkflow(unittest.TestCase):
         with patch.object(workflow.subprocess, "Popen") as popen:
             popen.return_value.wait.return_value = 0
             with self.assertRaisesRegex(workflow.EvidenceError, "No report"):
-                workflow._launch(self.install / "ModOrganizer.exe", "", "Test",
-                                 {"phase": "run", "run_id": "unique"},
-                                 self.root, 1)
-        self.assertEqual(popen.call_args.args[0][-4:],
-                         ["--instance", "", "--profile", "Test"])
+                workflow._launch(
+                    self.install / "ModOrganizer.exe",
+                    "",
+                    "Test",
+                    {"phase": "run", "run_id": "unique"},
+                    self.root,
+                    1,
+                )
+        self.assertEqual(popen.call_args.args[0][-4:], ["--instance", "", "--profile", "Test"])
         request = json.loads((self.root / "run-request.json").read_text())
         self.assertEqual(request["run_id"], "unique")
 
     def test_invalid_or_mismatched_phase_report_is_evidence_failure(self):
-        for evidence in ("invalid json", "[]",
-                         '{"run_id":"other","phase":"run"}',
-                         '{"run_id":"unique","phase":"run"}'):
+        for evidence in (
+            "invalid json",
+            "[]",
+            '{"run_id":"other","phase":"run"}',
+            '{"run_id":"unique","phase":"run"}',
+        ):
             with self.subTest(evidence=evidence):
                 (self.root / "run-result.json").write_text(evidence)
                 with patch.object(workflow.subprocess, "Popen") as popen:
                     popen.return_value.wait.return_value = 0
                     with self.assertRaises(workflow.EvidenceError):
-                        workflow._launch(self.install / "ModOrganizer.exe", "", "Test",
-                                         {"phase": "run", "run_id": "unique"},
-                                         self.root, 1)
+                        workflow._launch(
+                            self.install / "ModOrganizer.exe",
+                            "",
+                            "Test",
+                            {"phase": "run", "run_id": "unique"},
+                            self.root,
+                            1,
+                        )
 
     def test_timeout_terminates_only_launched_process(self):
-        with patch.object(workflow.subprocess, "Popen") as popen, \
-                patch.object(workflow.subprocess, "run") as taskkill:
+        with (
+            patch.object(workflow.subprocess, "Popen") as popen,
+            patch.object(workflow.subprocess, "run") as taskkill,
+        ):
             process = popen.return_value
             process.wait.side_effect = [
                 subprocess.TimeoutExpired("MO2", 1),
-                subprocess.TimeoutExpired("MO2", 20), 0
+                subprocess.TimeoutExpired("MO2", 20),
+                0,
             ]
             process.pid = 123
             with self.assertRaisesRegex(workflow.LaunchTimeout, "did not exit"):
-                workflow._launch(self.install / "ModOrganizer.exe", "", "Test",
-                                 {"phase": "run", "run_id": "unique"},
-                                 self.root, 1)
+                workflow._launch(
+                    self.install / "ModOrganizer.exe",
+                    "",
+                    "Test",
+                    {"phase": "run", "run_id": "unique"},
+                    self.root,
+                    1,
+                )
             process.terminate.assert_called_once_with()
             taskkill.assert_called_once_with(
                 ["taskkill.exe", "/PID", "123"], capture_output=True, timeout=15
             )
 
     def test_timeout_diagnostic_survives_failed_process_cleanup(self):
-        with patch.object(workflow.subprocess, "Popen") as popen, \
-                patch.object(workflow.subprocess, "run"):
+        with (
+            patch.object(workflow.subprocess, "Popen") as popen,
+            patch.object(workflow.subprocess, "run"),
+        ):
             process = popen.return_value
             process.wait.side_effect = subprocess.TimeoutExpired("MO2", 1)
             process.terminate.side_effect = OSError("access denied")
             with self.assertRaisesRegex(workflow.LaunchTimeout, "did not exit.*access denied"):
-                workflow._launch(self.install / "ModOrganizer.exe", "", "Test",
-                                 {"phase": "run", "run_id": "unique"},
-                                 self.root, 1)
+                workflow._launch(
+                    self.install / "ModOrganizer.exe",
+                    "",
+                    "Test",
+                    {"phase": "run", "run_id": "unique"},
+                    self.root,
+                    1,
+                )
 
     def _main(self, report_path, profile="Test"):
-        with patch.object(workflow, "_session_lock", return_value=nullcontext()), \
-                patch.object(workflow.sys, "platform", "win32"), \
-                patch.object(workflow.deploy, "get_build_id", return_value="abc"):
-            code = workflow.main([
-                "--mo2-dir", str(self.install), "--instance-dir", str(self.root / "instance"),
-                "--profile", profile, "--save", "Test.ess", "--report", str(report_path)
-            ])
+        with (
+            patch.object(workflow, "_session_lock", return_value=nullcontext()),
+            patch.object(workflow.sys, "platform", "win32"),
+            patch.object(workflow.deploy, "get_build_id", return_value="abc"),
+        ):
+            code = workflow.main(
+                [
+                    "--mo2-dir",
+                    str(self.install),
+                    "--instance-dir",
+                    str(self.root / "instance"),
+                    "--profile",
+                    profile,
+                    "--save",
+                    "Test.ess",
+                    "--report",
+                    str(report_path),
+                ]
+            )
         return code, json.loads(report_path.read_text(encoding="utf-8"))
 
     def test_run_and_both_cleanup_errors_are_reported_independently(self):
@@ -292,19 +351,31 @@ class TestWorkflow(unittest.TestCase):
         self.assertFalse(report["profile_restored"])
         self.assertFalse(report["cleanup"])
         self.assertIn("Primary launch timeout", report["blockers"])
-        self.assertTrue(any("Installation cleanup incomplete" in item
-                            and str(backup) in item for item in report["blockers"]))
-        self.assertTrue(any("Profile cleanup incomplete" in item
-                            and "MO2 is already running" in item
-                            for item in report["blockers"]))
-        self.assertEqual((backup / "keybind_manager/original.txt").read_text(),
-                         "previous plugin")
+        self.assertTrue(
+            any(
+                "Installation cleanup incomplete" in item and str(backup) in item
+                for item in report["blockers"]
+            )
+        )
+        self.assertTrue(
+            any(
+                "Profile cleanup incomplete" in item and "MO2 is already running" in item
+                for item in report["blockers"]
+            )
+        )
+        self.assertEqual((backup / "keybind_manager/original.txt").read_text(), "previous plugin")
         self.assertEqual((backup / "kbm_live_checks.py").read_text(), "previous helper")
 
     def test_main_exit_codes_cover_distinct_outcomes(self):
         initial = {"settings": "before", "viewer": None}
-        good = {"initial": initial, "restored": True, "blockers": [], "save": "pass",
-                "categories": CATEGORIES, "filtered_rescan": "pass"}
+        good = {
+            "initial": initial,
+            "restored": True,
+            "blockers": [],
+            "save": "pass",
+            "categories": CATEGORIES,
+            "filtered_rescan": "pass",
+        }
         verify = {"restored_after_restart": True, "blockers": []}
         for name, expected, outcomes in (
             ("success", 0, [good, verify]),
@@ -329,11 +400,18 @@ class TestWorkflow(unittest.TestCase):
             self.assert_original_install()
 
     def test_required_save_and_restoration_must_be_proven(self):
-        report = {"blockers": [], "cleanup": True,
-                  "run": {"blockers": [], "restored": True,
-                          "categories": CATEGORIES, "filtered_rescan": "pass",
-                          "save": "skip — no save selected"},
-                  "verify": {"blockers": [], "restored_after_restart": True}}
+        report = {
+            "blockers": [],
+            "cleanup": True,
+            "run": {
+                "blockers": [],
+                "restored": True,
+                "categories": CATEGORIES,
+                "filtered_rescan": "pass",
+                "save": "skip — no save selected",
+            },
+            "verify": {"blockers": [], "restored_after_restart": True},
+        }
         self.assertTrue(workflow._successful(report, False))
         self.assertFalse(workflow._successful(report, True))
         report["run"]["save"] = "pass"

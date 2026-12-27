@@ -9,6 +9,7 @@ Contract:
         "Keybind Manager 1.0.0 · abc1234",
         "Keybind Manager · abc1234".
 """
+
 import os
 import re
 import sys
@@ -35,8 +36,7 @@ class TestReadBuild(unittest.TestCase):
         self.assertEqual(self._read(b"abc1234\n"), "abc1234")
 
     def test_strips_surrounding_whitespace_and_crlf(self):
-        self.assertEqual(self._read(b"  abc1234-dirty \r\n"),
-                         "abc1234-dirty")
+        self.assertEqual(self._read(b"  abc1234-dirty \r\n"), "abc1234-dirty")
 
     def test_absent_file_is_none(self):
         self.assertIsNone(self._read(None))
@@ -54,8 +54,7 @@ class TestReadBuild(unittest.TestCase):
 
     def test_missing_directory_is_none(self):
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertIsNone(
-                build_info.read_build(os.path.join(tmp, "nope")))
+            self.assertIsNone(build_info.read_build(os.path.join(tmp, "nope")))
 
     def test_default_dir_is_the_package_folder(self):
         pkg = os.path.dirname(os.path.abspath(build_info.__file__))
@@ -67,24 +66,24 @@ class TestReadBuild(unittest.TestCase):
 
 class TestWindowTitle(unittest.TestCase):
     def test_neither(self):
-        self.assertEqual(build_info.window_title(None, None),
-                         "Keybind Manager")
+        self.assertEqual(build_info.window_title(None, None), "Keybind Manager")
 
     def test_version_only(self):
-        self.assertEqual(build_info.window_title("1.0.0", None),
-                         "Keybind Manager 1.0.0")
+        self.assertEqual(build_info.window_title("1.0.0", None), "Keybind Manager 1.0.0")
 
     def test_version_and_build(self):
-        self.assertEqual(build_info.window_title("1.0.0", "abc1234"),
-                         "Keybind Manager 1.0.0 · abc1234")
+        self.assertEqual(
+            build_info.window_title("1.0.0", "abc1234"), "Keybind Manager 1.0.0 · abc1234"
+        )
 
     def test_build_without_version(self):
-        self.assertEqual(build_info.window_title(None, "abc1234"),
-                         "Keybind Manager · abc1234")
+        self.assertEqual(build_info.window_title(None, "abc1234"), "Keybind Manager · abc1234")
 
     def test_dirty_build(self):
-        self.assertEqual(build_info.window_title("1.2.3", "abc1234-dirty"),
-                         "Keybind Manager 1.2.3 · abc1234-dirty")
+        self.assertEqual(
+            build_info.window_title("1.2.3", "abc1234-dirty"),
+            "Keybind Manager 1.2.3 · abc1234-dirty",
+        )
 
 
 class TestPluginToolsPassesVersion(unittest.TestCase):
@@ -95,14 +94,12 @@ class TestPluginToolsPassesVersion(unittest.TestCase):
 
     def test_dialog_construction_passes_a_version_argument(self):
         text = self._text()
-        match = re.search(r"KeybindDialog\((.*?)\n\s*\)|KeybindDialog\((.*?)\)",
-                          text, re.DOTALL)
+        match = re.search(r"KeybindDialog\((.*?)\n\s*\)|KeybindDialog\((.*?)\)", text, re.DOTALL)
         self.assertIsNotNone(match, "KeybindDialog( construction not found")
         self.assertIn("version", match.group(0))
 
     def test_plugin_version_still_parses(self):
-        self.assertRegex(package_plugin.plugin_version(),
-                         r"^\d+\.\d+\.\d+$")
+        self.assertRegex(package_plugin.plugin_version(), r"^\d+\.\d+\.\d+$")
 
 
 if __name__ == "__main__":

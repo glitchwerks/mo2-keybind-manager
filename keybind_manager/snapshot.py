@@ -11,6 +11,7 @@ answer and the path is recorded in ``misses``; the scanner reports misses as
 a warning and the tests require none, so adding a parser that reads a new
 folder means adding it here.
 """
+
 from __future__ import annotations
 
 import fnmatch
@@ -35,14 +36,22 @@ ROOT_FILES = (enb.FILE, reshade.FILE)
 class SnapshotVfs:
     """``Vfs`` over captured lookups; never calls MO2."""
 
-    def __init__(self, files: dict[str, list[FileCopy]], names: dict[str, str],
-                 dirs: dict[str, list[str]], covered: set[str],
-                 roots: dict[str, list[FileCopy]], overwrite: str, mods: str, custom: str):
-        self._files = files          # casefolded VFS path -> copies, winner first
-        self._names = names          # casefolded VFS path -> path as MO2 spells it
-        self._dirs = dirs            # casefolded folder -> subfolder names
-        self._covered = covered      # casefolded folders whose files were captured
-        self._roots = roots          # casefolded game-folder file name -> copies
+    def __init__(
+        self,
+        files: dict[str, list[FileCopy]],
+        names: dict[str, str],
+        dirs: dict[str, list[str]],
+        covered: set[str],
+        roots: dict[str, list[FileCopy]],
+        overwrite: str,
+        mods: str,
+        custom: str,
+    ):
+        self._files = files  # casefolded VFS path -> copies, winner first
+        self._names = names  # casefolded VFS path -> path as MO2 spells it
+        self._dirs = dirs  # casefolded folder -> subfolder names
+        self._covered = covered  # casefolded folders whose files were captured
+        self._roots = roots  # casefolded game-folder file name -> copies
         self._overwrite = overwrite
         self._mods = mods
         self._custom = custom
@@ -120,8 +129,16 @@ def capture(vfs: Vfs) -> SnapshotVfs:
     for folder, pattern in FOLDERS:
         grab(folder, pattern)
     roots = {name.casefold(): vfs.root_files(name) for name in ROOT_FILES}
-    snap = SnapshotVfs(files, names, dirs, covered, roots, vfs.overwrite_root(),
-                       vfs.mods_root(), vfs.custom_controlmap())
+    snap = SnapshotVfs(
+        files,
+        names,
+        dirs,
+        covered,
+        roots,
+        vfs.overwrite_root(),
+        vfs.mods_root(),
+        vfs.custom_controlmap(),
+    )
     rules, _ = snap.plugin_rules
     for name in {rule.plugin for rule in rules}:
         try:

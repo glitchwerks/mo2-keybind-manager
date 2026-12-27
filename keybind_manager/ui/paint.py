@@ -3,6 +3,7 @@
 Icons are the mockup's 24-unit line icons drawn with QPainter, so the plugin
 needs no SVG image plugin.
 """
+
 from __future__ import annotations
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
@@ -103,8 +104,19 @@ def make_icon(name: str, color: QColor, size: int = 16) -> QIcon:
     return QIcon(pm)
 
 
-def _cap(p: QPainter | None, x: float, y: float, h: float, text: str, f: QFont, border: QColor,
-         fill: QColor, fg: QColor, pad: float, min_w: float = 0) -> float:
+def _cap(
+    p: QPainter | None,
+    x: float,
+    y: float,
+    h: float,
+    text: str,
+    f: QFont,
+    border: QColor,
+    fill: QColor,
+    fg: QColor,
+    pad: float,
+    min_w: float = 0,
+) -> float:
     w = max(QFontMetrics(f).horizontalAdvance(text) + 2 * pad, min_w)
     if p is None:
         return w
@@ -118,8 +130,17 @@ def _cap(p: QPainter | None, x: float, y: float, h: float, text: str, f: QFont, 
     return w
 
 
-def paint_chord(p: QPainter | None, x: float, y: float, mods: list[str], key: str, *, big: bool,
-                key_fg: QColor, key_border: QColor) -> float:
+def paint_chord(
+    p: QPainter | None,
+    x: float,
+    y: float,
+    mods: list[str],
+    key: str,
+    *,
+    big: bool,
+    key_fg: QColor,
+    key_border: QColor,
+) -> float:
     """Modifier chips, '+' and the key cap from (x, y); returns the end x.
 
     With ``p`` None nothing is drawn: the call only measures.
@@ -134,15 +155,27 @@ def paint_chord(p: QPainter | None, x: float, y: float, mods: list[str], key: st
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
     for m in mods:
-        x += _cap(p, x, y, h, m, f, theme.color("chip_border"), theme.color("chip_bg"),
-                  theme.color("chip_fg"), 8) + 4
+        x += (
+            _cap(
+                p,
+                x,
+                y,
+                h,
+                m,
+                f,
+                theme.color("chip_border"),
+                theme.color("chip_bg"),
+                theme.color("chip_fg"),
+                8,
+            )
+            + 4
+        )
         if p is not None:
             p.setPen(theme.color("mute"))
             p.setFont(plus)
             p.drawText(QRectF(x, y, 10, h), Qt.AlignmentFlag.AlignCenter, "+")
         x += 14
-    x += _cap(p, x, y, h, key, kf, key_border, theme.color("well"), key_fg,
-              12 if big else 8, 22)
+    x += _cap(p, x, y, h, key, kf, key_border, theme.color("well"), key_fg, 12 if big else 8, 22)
     if p is not None:
         p.restore()
     return x

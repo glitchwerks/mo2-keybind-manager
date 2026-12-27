@@ -17,6 +17,7 @@ active mod (highest priority first), then the game folder itself.
 VFS paths are relative to Data, use forward slashes and are matched
 case-insensitively, as on Windows.
 """
+
 from __future__ import annotations
 
 import fnmatch
@@ -29,14 +30,14 @@ from .model import SetIn
 OVERWRITE = "Overwrite"
 GAME = "Game"
 GAME_ROOT = "Game root"
-ROOT_BUILDER_DIR = "Root"   # Root Builder deploys <mod>/Root/* to the game folder
-MOD_ACTIVE = 0x2            # mobase.ModState.ACTIVE
+ROOT_BUILDER_DIR = "Root"  # Root Builder deploys <mod>/Root/* to the game folder
+MOD_ACTIVE = 0x2  # mobase.ModState.ACTIVE
 
 
 @dataclass(frozen=True)
 class FileCopy:
     real_path: str
-    origin: str     # mod display name, "Overwrite" or "Game"
+    origin: str  # mod display name, "Overwrite" or "Game"
 
 
 PluginFiles = list[tuple[str, list[FileCopy]]]
@@ -130,8 +131,9 @@ class DirVfs:
     listed follow in name order. Overwrite always wins, the game loses.
     """
 
-    def __init__(self, root: str, priority: list[str] | None = None,
-                 load_order: tuple[str, ...] = ()):
+    def __init__(
+        self, root: str, priority: list[str] | None = None, load_order: tuple[str, ...] = ()
+    ):
         self.load_order = load_order
         self.root = os.path.abspath(root)
         mods_dir = os.path.join(self.root, "mods")
@@ -154,7 +156,8 @@ class DirVfs:
                 for fn in filenames:
                     vpath = f"{rel}/{fn}" if key else fn
                     self._files.setdefault(vpath.casefold(), []).append(
-                        FileCopy(os.path.join(dirpath, fn), origin))
+                        FileCopy(os.path.join(dirpath, fn), origin)
+                    )
 
     def plugin_files(self, declaring: str) -> PluginFiles:
         """Fixtures supply active order explicitly. The parser checks MAST."""
@@ -191,7 +194,7 @@ class DirVfs:
 
     def root_files(self, name: str) -> list[FileCopy]:
         out = []
-        for origin, base in self._layers[:-1]:      # Overwrite, then mods high to low
+        for origin, base in self._layers[:-1]:  # Overwrite, then mods high to low
             path = _find_ci(os.path.join(base, ROOT_BUILDER_DIR), name)
             if path:
                 out.append(FileCopy(path, origin))
@@ -217,8 +220,11 @@ def profile_saves(organizer, profile: str) -> list[str]:
     except FileNotFoundError:
         return []
     with entries:
-        saves = [(entry.stat().st_mtime_ns, entry.path) for entry in entries
-                 if entry.name.lower().endswith(".ess") and entry.is_file()]
+        saves = [
+            (entry.stat().st_mtime_ns, entry.path)
+            for entry in entries
+            if entry.name.lower().endswith(".ess") and entry.is_file()
+        ]
     return [path for _, path in sorted(saves, reverse=True)]
 
 
@@ -250,8 +256,7 @@ class OrganizerVfs:
             order = plugins.loadOrder(name)
             if order < start:
                 continue
-            if name.casefold() == key or any(
-                    m.casefold() == key for m in plugins.masters(name)):
+            if name.casefold() == key or any(m.casefold() == key for m in plugins.masters(name)):
                 candidates.append((order, name))
         return [(n, self.origins(n)) for _, n in sorted(candidates)]
 
@@ -310,7 +315,7 @@ class OrganizerVfs:
         path = _find_ci(os.path.join(self._org.overwritePath(), ROOT_BUILDER_DIR), name)
         if path:
             out.append(FileCopy(path, OVERWRITE))
-        for mod in reversed(mod_list.allModsByProfilePriority()):   # highest first
+        for mod in reversed(mod_list.allModsByProfilePriority()):  # highest first
             if not mod_list.state(mod) & MOD_ACTIVE:
                 continue
             entry = mod_list.getMod(mod)

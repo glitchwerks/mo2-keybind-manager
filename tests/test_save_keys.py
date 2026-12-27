@@ -1,4 +1,5 @@
 """Synthetic Skyrim SE saves for read-only MCM binding tests."""
+
 import unittest
 import zlib
 from pathlib import Path
@@ -14,8 +15,16 @@ from .helpers import TempTree
 from .test_plugin_defaults import BASE, plugin, string
 
 
-def save_bytes(key=33, *, compression=0, light=True, quest=0xD6A,
-               member=b"::PresetKey_var", kind=3, duplicate=False):
+def save_bytes(
+    key=33,
+    *,
+    compression=0,
+    light=True,
+    quest=0xD6A,
+    member=b"::PresetKey_var",
+    kind=3,
+    duplicate=False,
+):
     """Build an ESS with a decoy quest, a parent member and a saved key."""
     strings = [b"", b"Quest", b"OBodyNGScript", b"Other", member, b"Int"]
     pap = pack("<HI", 2, len(strings)) + b"".join(map(string, strings))
@@ -29,9 +38,15 @@ def save_bytes(key=33, *, compression=0, light=True, quest=0xD6A,
         pap += pack("<QBIIII", eid, 4, 0, 0, 0, 2)
         pap += pack("<BiBi", 3, 17, kind, value)
     table = pack("<II", 1001, len(pap)) + pap
-    header = (pack("<II", 12, 1) + string(b"Hero") + pack("<I", 1)
-              + string(b"Town") + string(b"01.02.03") + string(b"NordRace")
-              + pack("<HffQIIH", 0, 0, 0, 0, 1, 1, compression))
+    header = (
+        pack("<II", 12, 1)
+        + string(b"Hero")
+        + pack("<I", 1)
+        + string(b"Town")
+        + string(b"01.02.03")
+        + string(b"NordRace")
+        + pack("<HffQIIH", 0, 0, 0, 0, 1, 1, compression)
+    )
     prefix = b"TESV_SAVEGAME" + pack("<I", len(header)) + header + bytes(4)
     mods = bytes([1 if light else 2]) + string(b"Skyrim.esm")
     if light:
@@ -43,8 +58,7 @@ def save_bytes(key=33, *, compression=0, light=True, quest=0xD6A,
     body = pack("<BI", 78, len(mods)) + mods
     start = len(prefix) + len(body) + 100
     end = start + len(table)
-    body += pack("<10I60x", end, end + 16, start, start, start, start,
-                 0, 0, 0, 0)
+    body += pack("<10I60x", end, end + 16, start, start, start, start, 0, 0, 0, 0)
     body += table + pack("<4I", 2, form + 1, form, 0)
     if compression:
         if compression == 1:
@@ -61,8 +75,7 @@ class TestSaveKeys(unittest.TestCase):
     """A selected save replaces only the verified control."""
 
     def read(self, data):
-        files = {BASE: plugin(),
-                 "mods/OBody Next Generation/Scripts/MCM.pex": b"SKI_ConfigBase"}
+        files = {BASE: plugin(), "mods/OBody Next Generation/Scripts/MCM.pex": b"SKI_ConfigBase"}
         if data is not None:
             files["saves/Hero.ess"] = data
         with TempTree(files) as root:
@@ -72,14 +85,13 @@ class TestSaveKeys(unittest.TestCase):
             if data is not None:
                 self.assertEqual(path.read_bytes(), data)
             self.assertNotIn(root, str(to_json(result)))
-            row, = [b for b in result.binds if b.mod == "OBody Next Generation"]
+            (row,) = [b for b in result.binds if b.mod == "OBody Next Generation"]
             return row, result
 
     def test_changed_key_wins_with_source_and_conflicts(self):
         for codec in (0, 1, 2):
             with self.subTest(codec=codec):
-                row, result = self.read(save_bytes(33, compression=codec,
-                                                   light=codec != 1))
+                row, result = self.read(save_bytes(33, compression=codec, light=codec != 1))
                 self.assertEqual(result.warnings, [])
                 self.assertFalse(result.cant_read)
                 self.assertNotIn("save games can't be read", view.footer_text(result))
@@ -98,19 +110,16 @@ class TestSaveKeys(unittest.TestCase):
     def test_lz4_repeated_matches_and_invalid_distance(self):
         from keybind_manager.parsers.ess import _lz4
 
-        self.assertEqual(_lz4(memoryview(b"\x22ab\x02\x00\x50cdefg"), 13),
-                         b"ababababcdefg")
+        self.assertEqual(_lz4(memoryview(b"\x22ab\x02\x00\x50cdefg"), 13), b"ababababcdefg")
         for offset in (0, 3):
             with self.assertRaises(ValueError):
                 _lz4(memoryview(b"\x22ab" + pack("<H", offset)), 8)
 
     def test_no_enabled_supported_mod_reports_unavailable(self):
         with TempTree({"saves/A.ess": save_bytes()}) as root:
-            result = scan(DirVfs(root), save_path=str(Path(root, "saves/A.ess")),
-                          profile="Test")
+            result = scan(DirVfs(root), save_path=str(Path(root, "saves/A.ess")), profile="Test")
             self.assertTrue(any("supported" in w for w in result.warnings))
-            self.assertFalse(any(b.source.kind == "Skyrim save"
-                                 for b in result.binds))
+            self.assertFalse(any(b.source.kind == "Skyrim save" for b in result.binds))
 
     def test_explicit_clear_wins(self):
         row, result = self.read(save_bytes(-1))
@@ -120,12 +129,19 @@ class TestSaveKeys(unittest.TestCase):
         self.assertNotIn(row.id, result.by_bind)
 
     def test_missing_unreadable_or_ambiguous_data_cannot_confirm_a_key(self):
-        for data in (None, b"wrong", save_bytes()[:-20], save_bytes(777),
-                     save_bytes().replace(b"obody.esp", b"other.esp"),
-                     save_bytes(member=b"OtherKey"), save_bytes(kind=4),
-                     save_bytes(quest=0xD6B), save_bytes(duplicate=True),
-                     save_bytes(compression=1)[:-2],
-                     save_bytes(compression=2)[:-2]):
+        for data in (
+            None,
+            b"wrong",
+            save_bytes()[:-20],
+            save_bytes(777),
+            save_bytes().replace(b"obody.esp", b"other.esp"),
+            save_bytes(member=b"OtherKey"),
+            save_bytes(kind=4),
+            save_bytes(quest=0xD6B),
+            save_bytes(duplicate=True),
+            save_bytes(compression=1)[:-2],
+            save_bytes(compression=2)[:-2],
+        ):
             with self.subTest(length=len(data or b"")):
                 row, result = self.read(data)
                 self.assertEqual(row.status, BindStatus.PLUGIN_DEFAULT)

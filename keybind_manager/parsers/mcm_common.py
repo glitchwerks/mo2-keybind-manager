@@ -12,6 +12,7 @@ mods (True Directional Movement, One Click Power Attack, Tints of a Succubus):
   ``MCM/Settings/keybinds.json`` under (folder name, id), like a hotkey.
 - ``GlobalValue`` / ``PropertyValue`` keymaps keep the key in the save.
 """
+
 from __future__ import annotations
 
 import re
@@ -24,24 +25,24 @@ from ..vfs import Vfs, read_error, read_text, set_in_for
 CONFIG_ROOT = "MCM/Config"
 SETTINGS_ROOT = "MCM/Settings"
 
-SRC_INI = "ini"          # ModSetting* source: key lives in an INI
-SRC_HOTKEY = "hotkey"    # no source: key registered in keybinds.json
-SRC_SAVE = "save"        # GlobalValue / PropertyValue: key lives in the save
+SRC_INI = "ini"  # ModSetting* source: key lives in an INI
+SRC_HOTKEY = "hotkey"  # no source: key registered in keybinds.json
+SRC_SAVE = "save"  # GlobalValue / PropertyValue: key lives in the save
 
 
 @dataclass
 class KeymapControl:
     id: str
     text: str
-    source: str          # SRC_INI, SRC_HOTKEY or SRC_SAVE
-    line: int | None     # line of the control's "id" in config.json
+    source: str  # SRC_INI, SRC_HOTKEY or SRC_SAVE
+    line: int | None  # line of the control's "id" in config.json
 
 
 @dataclass
 class McmMod:
-    folder: str                       # MCM/Config/<folder>
-    owner: str                        # mod that ships the config (lowest origin)
-    config_vfs: str | None            # MCM/Config/<folder>/config.json, if present
+    folder: str  # MCM/Config/<folder>
+    owner: str  # mod that ships the config (lowest origin)
+    config_vfs: str | None  # MCM/Config/<folder>/config.json, if present
     keymaps: list[KeymapControl] = field(default_factory=list)
     translations: dict[str, str] = field(default_factory=dict)
 
@@ -93,10 +94,15 @@ def _translations(vfs: Vfs, names: list[str], result: ParseResult) -> dict[str, 
         except OSError:
             continue
         try:
-            text = data.decode("utf-16") if data[:2] in (b"\xff\xfe", b"\xfe\xff") \
+            text = (
+                data.decode("utf-16")
+                if data[:2] in (b"\xff\xfe", b"\xfe\xff")
                 else data.decode("utf-8", errors="replace").lstrip("\ufeff")
+            )
         except UnicodeDecodeError as exc:
-            result.warnings.append(f"{copies[0].origin}: Interface/Translations/{name}_english.txt: {read_error(exc)}")
+            result.warnings.append(
+                f"{copies[0].origin}: Interface/Translations/{name}_english.txt: {read_error(exc)}"
+            )
             return {}
         out = {}
         for line in text.splitlines():
@@ -114,8 +120,12 @@ def load_mcm_mods(vfs: Vfs, result: ParseResult) -> list[McmMod]:
         base = f"{CONFIG_ROOT}/{folder}"
         config_vfs = f"{base}/config.json"
         copies = vfs.origins(config_vfs)
-        owner = (owner_of(vfs, config_vfs) or owner_of(vfs, f"{base}/keybinds.json")
-                 or owner_of(vfs, f"{base}/settings.ini") or folder)
+        owner = (
+            owner_of(vfs, config_vfs)
+            or owner_of(vfs, f"{base}/keybinds.json")
+            or owner_of(vfs, f"{base}/settings.ini")
+            or folder
+        )
         mod = McmMod(folder, owner, config_vfs if copies else None)
         mod_name = folder
         if copies:
@@ -131,15 +141,19 @@ def load_mcm_mods(vfs: Vfs, result: ParseResult) -> list[McmMod]:
                     kind = _source_kind(control)
                     if kind is None:
                         result.warnings.append(
-                            f"{owner}: keymap {cid!r} has an invalid sourceType; skipped")
+                            f"{owner}: keymap {cid!r} has an invalid sourceType; skipped"
+                        )
                         continue
                     if not isinstance(cid, str) or not cid:
                         if kind != SRC_HOTKEY:
                             result.warnings.append(f"{owner}: keymap control without an id")
                         continue
                     pos = doc.key_positions.get(path + ("id",))
-                    mod.keymaps.append(KeymapControl(
-                        cid, str(control.get("text") or cid), kind, pos.line if pos else None))
+                    mod.keymaps.append(
+                        KeymapControl(
+                            cid, str(control.get("text") or cid), kind, pos.line if pos else None
+                        )
+                    )
         mod.translations = _translations(vfs, list(dict.fromkeys([folder, mod_name])), result)
         mods.append(mod)
     return mods
@@ -147,14 +161,16 @@ def load_mcm_mods(vfs: Vfs, result: ParseResult) -> list[McmMod]:
 
 # --- INI value lookup with layers ---------------------------------------------
 
+
 @dataclass
 class IniValue:
     entry: IniEntry
     ref: SourceRef
 
 
-def ini_value(vfs: Vfs, vfs_path: str, section: str, key: str, kind: str,
-              setting: str, result: ParseResult) -> tuple[IniValue | None, list[IniValue]]:
+def ini_value(
+    vfs: Vfs, vfs_path: str, section: str, key: str, kind: str, setting: str, result: ParseResult
+) -> tuple[IniValue | None, list[IniValue]]:
     """``[section] key`` in the winning copy of an INI, plus losing copies.
 
     MO2 shadows whole files, so only the winning copy is what the game reads;
@@ -170,10 +186,20 @@ def ini_value(vfs: Vfs, vfs_path: str, section: str, key: str, kind: str,
         entry = ini_lookup(entries).get((section.casefold(), key.casefold()))
         if entry is None:
             continue
-        value = IniValue(entry, SourceRef(
-            kind=kind, vfs_path=vfs_path, real_path=copy.real_path, origin=copy.origin,
-            set_in=set_in_for(vfs, vfs_path, copy.real_path), line=entry.line,
-            column=entry.column, raw_value=entry.value, setting=setting))
+        value = IniValue(
+            entry,
+            SourceRef(
+                kind=kind,
+                vfs_path=vfs_path,
+                real_path=copy.real_path,
+                origin=copy.origin,
+                set_in=set_in_for(vfs, vfs_path, copy.real_path),
+                line=entry.line,
+                column=entry.column,
+                raw_value=entry.value,
+                setting=setting,
+            ),
+        )
         if i == 0:
             winner = value
         else:
@@ -201,4 +227,3 @@ def modifier_base(setting: str) -> str | None:
         if low.endswith(suffix):
             return name[: len(name) - len(suffix)]
     return None
-

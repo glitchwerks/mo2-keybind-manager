@@ -5,6 +5,7 @@ key. A script extends SkyUI's menu base when its compiled ``.pex`` names
 ``SKI_ConfigBase``. Mods that also
 ship an ``MCM/Config`` folder use MCM Helper and are read normally.
 """
+
 from __future__ import annotations
 
 from ..model import CantRead, ParseResult

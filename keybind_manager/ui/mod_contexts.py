@@ -3,13 +3,26 @@
 The window only paints ``view`` rows and emits signals; it holds no override data.
 The dialog applies each choice and hands the new binds back through ``set_binds``.
 """
+
 from __future__ import annotations
 
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QPainter
-from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel,
-                             QLineEdit, QMessageBox, QPushButton, QTreeWidget, QTreeWidgetItem,
-                             QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
 from .. import view
 from ..model import Keybind
@@ -49,10 +62,10 @@ class _Chord(QWidget):
 class ModContextsWindow(QDialog):
     """Non-modal window listing every mod with a context dropdown per mod and per key."""
 
-    mod_chosen = pyqtSignal(str, str)       # mod, context; "" = Detected (clear)
-    key_chosen = pyqtSignal(str, str)       # stable_key, context; "" = Mod setting (clear)
+    mod_chosen = pyqtSignal(str, str)  # mod, context; "" = Detected (clear)
+    key_chosen = pyqtSignal(str, str)  # stable_key, context; "" = Mod setting (clear)
     clear_confirmed = pyqtSignal()
-    options_changed = pyqtSignal()          # Group by, filter or Overridden only changed
+    options_changed = pyqtSignal()  # Group by, filter or Overridden only changed
 
     def __init__(self, parent=None, group: str = "None", overridden_only: bool = False):
         super().__init__(parent, Qt.WindowType.Tool)
@@ -82,8 +95,9 @@ class ModContextsWindow(QDialog):
         label = QLabel("Group by")
         label.setObjectName("muted")
         controls.addWidget(label)
-        self.grouping = SegmentedControl(view.MOD_GROUPINGS,
-                                         group if group in view.MOD_GROUPINGS else "None")
+        self.grouping = SegmentedControl(
+            view.MOD_GROUPINGS, group if group in view.MOD_GROUPINGS else "None"
+        )
         controls.addWidget(self.grouping)
         self.overridden_only = QCheckBox("Overridden only")
         self.overridden_only.setChecked(overridden_only)
@@ -98,10 +112,14 @@ class ModContextsWindow(QDialog):
         self.tree.setUniformRowHeights(False)
         header = self.tree.header()
         header.setStretchLastSection(False)
-        for col, (mode, width) in enumerate((
-                (QHeaderView.ResizeMode.Stretch, 0), (QHeaderView.ResizeMode.Interactive, 220),
+        for col, (mode, width) in enumerate(
+            (
+                (QHeaderView.ResizeMode.Stretch, 0),
+                (QHeaderView.ResizeMode.Interactive, 220),
                 (QHeaderView.ResizeMode.Interactive, 120),
-                (QHeaderView.ResizeMode.Fixed, COMBO_W + 2 * theme.SP_S))):
+                (QHeaderView.ResizeMode.Fixed, COMBO_W + 2 * theme.SP_S),
+            )
+        ):
             header.setSectionResizeMode(col, mode)
             if width:
                 header.resizeSection(col, width)
@@ -129,8 +147,7 @@ class ModContextsWindow(QDialog):
 
     # ---- data in ---------------------------------------------------------------
 
-    def set_binds(self, binds: list[Keybind], overrides: Overrides,
-                  choices: list[str]) -> None:
+    def set_binds(self, binds: list[Keybind], overrides: Overrides, choices: list[str]) -> None:
         """Show these binds (after overrides were applied) and their overrides."""
         self._binds, self._overrides, self._choices = binds, overrides, choices
         self._rebuild()
@@ -164,9 +181,11 @@ class ModContextsWindow(QDialog):
 
     def _clear_clicked(self) -> None:
         answer = QMessageBox.question(
-            self, "Clear all overrides",
+            self,
+            "Clear all overrides",
             "Remove every context you set, for all mods and keys (including mods that are "
-            "not installed now)?")
+            "not installed now)?",
+        )
         if answer == QMessageBox.StandardButton.Yes:
             self.clear_confirmed.emit()
 
@@ -181,8 +200,9 @@ class ModContextsWindow(QDialog):
         self._mod_items.clear()
         self._mod_combos.clear()
         self._key_combos.clear()
-        rows = view.mod_rows(self._binds, self._overrides, self.filter_box.text(),
-                             self.overridden_only.isChecked())
+        rows = view.mod_rows(
+            self._binds, self._overrides, self.filter_box.text(), self.overridden_only.isChecked()
+        )
         root = self.tree.invisibleRootItem()
         for group in view.group_mods(rows, self.grouping.value()):
             parent = self._add_group(group) if group.name else root
@@ -212,7 +232,7 @@ class ModContextsWindow(QDialog):
         lay = QHBoxLayout(widget)
         lay.setContentsMargins(theme.SP_S, 0, theme.SP_S, 0)
         name = QLabel(group.name)
-        name.setObjectName("detailHead")        # Cinzel, gold
+        name.setObjectName("detailHead")  # Cinzel, gold
         font = theme.font(theme.HEADING, theme.FS_XS, QFont.Weight.Bold, spacing=6)
         font.setCapitalization(QFont.Capitalization.AllUppercase)
         name.setFont(font)
@@ -252,7 +272,8 @@ class ModContextsWindow(QDialog):
             combo.addItem(context, context)
         combo.setCurrentIndex(max(combo.findData(row.mod_override), 0))
         combo.activated.connect(
-            lambda i, c=combo, m=row.mod: self.mod_chosen.emit(m, c.itemData(i) or ""))
+            lambda i, c=combo, m=row.mod: self.mod_chosen.emit(m, c.itemData(i) or "")
+        )
         lay.addWidget(combo)
         item = self._spanned(parent, widget)
         item.setData(0, MOD_ROLE, row.mod)
@@ -287,6 +308,7 @@ class ModContextsWindow(QDialog):
             combo.addItem(f"{context} (you)" if context == key.own else context, context)
         combo.setCurrentIndex(combo.findData(key.own) if key.own else 0)
         combo.activated.connect(
-            lambda i, c=combo, k=key.stable_key: self.key_chosen.emit(k, c.itemData(i) or ""))
+            lambda i, c=combo, k=key.stable_key: self.key_chosen.emit(k, c.itemData(i) or "")
+        )
         self.tree.setItemWidget(item, 3, combo)
         self._key_combos[key.stable_key] = combo

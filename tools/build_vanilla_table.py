@@ -13,6 +13,7 @@ most files agree on, and an event is kept when at least half of the files
 that have its context list it, so one mod's remaps or added events do not
 leak in. Ties go to the earlier file.
 """
+
 import argparse
 import json
 import os
@@ -38,7 +39,7 @@ def _events(text: str) -> dict[tuple[str, str], dict[str, str]]:
 def build_rows(*texts: str) -> list[list[str]]:
     files = [_events(t) for t in texts]
     order: list[tuple[str, str]] = []
-    for events in sorted(files, key=len, reverse=True):   # fullest file sets the order
+    for events in sorted(files, key=len, reverse=True):  # fullest file sets the order
         order += [k for k in events if k not in order]
     rows = []
     for ctx, event in order:
@@ -55,8 +56,11 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("controlmap", nargs="+", help="controlmap.txt file(s)")
     ap.add_argument("-o", "--output", default=BUNDLED)
-    ap.add_argument("--source", default="Skyrim SE controlmap.txt (generated)",
-                    help="provenance note stored in the table")
+    ap.add_argument(
+        "--source",
+        default="Skyrim SE controlmap.txt (generated)",
+        help="provenance note stored in the table",
+    )
     args = ap.parse_args(argv)
     rows = build_rows(*(read_text(p) for p in args.controlmap))
     with open(args.output, "w", encoding="utf-8", newline="\n") as f:

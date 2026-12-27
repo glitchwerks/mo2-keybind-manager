@@ -53,9 +53,25 @@ Start with the [architecture overview](design/README.md) and read the relevant
 design notes before changing behavior.
 Follow the surrounding code's naming and formatting.
 
-- Use only the standard library in the Python core. Use `snake_case` for functions
-  and variables, `PascalCase` for classes and type hints on public interfaces.
-  Keep MO2 and Qt imports in the plugin entry points and UI.
+### Python standards
+
+- Target Python 3.11, the oldest version tested in CI and the supported MO2
+  compatibility baseline. Use four spaces for indentation, double quotes and
+  a 100-character formatting width.
+- Use `snake_case` for functions and variables, `PascalCase` for classes
+  and `UPPER_SNAKE_CASE` for constants. Add type hints to public interfaces
+  and document non-obvious behavior.
+- Group imports into standard library, third-party and local imports. Keep
+  imports at the top of a module unless initialization or an optional
+  dependency requires them elsewhere.
+- [Ruff](https://docs.astral.sh/ruff/) checks imports, selected pycodestyle
+  errors and Pyflakes diagnostics using `ruff.toml`. It also formats Python
+  files. Keep any necessary lint suppression narrow and explain its reason.
+- Use only the standard library in the Python core. Keep MO2 and Qt imports
+  in the plugin entry points and UI.
+
+### Project conventions
+
 - Read mod files through the VFS. Capture MO2 data on the UI thread and pass
   the snapshot to the worker. If a parser needs a new folder or root file,
   update [snapshot.py](../keybind_manager/snapshot.py) and its
@@ -81,6 +97,18 @@ Before pushing, run both suites from the repository root in Bash. Use Node.js
 20+ and an active Python environment with PyQt6 installed. If you use uv,
 install PyQt6 with `uv pip install PyQt6`. In a linked worktree, activate the
 project environment first and run the commands from that worktree.
+
+Install the pinned Ruff version into the active development environment:
+
+```bash
+uv pip install -r requirements-dev.txt
+python -m ruff check .
+python -m ruff format --check .
+```
+
+Use `python -m ruff check --fix .` for safe lint fixes and
+`python -m ruff format .` to format. Review the changes before committing.
+The **Python quality** CI job runs the same two checks.
 
 ```bash
 REQUIRE_QT=1 QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -t . -v

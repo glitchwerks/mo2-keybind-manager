@@ -1,14 +1,15 @@
 """Plugin defaults, including winning records and the worker snapshot."""
+
 from __future__ import annotations
 
 import dataclasses
 import json
-from pathlib import Path
 import unittest
+import zlib
+from pathlib import Path
+from struct import pack
 from unittest.mock import patch
 from zipfile import ZipFile
-import zlib
-from struct import pack
 
 from keybind_manager import conflicts, view
 from keybind_manager.model import BindStatus, KeyChord, ParseResult
@@ -35,20 +36,34 @@ def record(tag: bytes, data: bytes, form: int = 0, flags: int = 0) -> bytes:
     return pack("<4sIII4xH2x", tag, len(data), flags, form, 44) + data
 
 
-def plugin(key: int = 24, masters: tuple = ("Skyrim.esm",), *,
-           index: int = 1, local: int = 0xD6A, flags: int = 0,
-           script: bytes = b"OBodyNGScript", prop: bytes = b"PresetKey",
-           vmad: bytes | None = None) -> bytes:
+def plugin(
+    key: int = 24,
+    masters: tuple = ("Skyrim.esm",),
+    *,
+    index: int = 1,
+    local: int = 0xD6A,
+    flags: int = 0,
+    script: bytes = b"OBodyNGScript",
+    prop: bytes = b"PresetKey",
+    vmad: bytes | None = None,
+) -> bytes:
     """Build a quest with neighboring booleans and an unrelated integer."""
     header = field(b"HEDR", pack("<fII", 1.7, 2, 0xD6B))
     for master in masters:
         header += field(b"MAST", master.encode() + b"\0")
         header += field(b"DATA", bytes(8))
     if vmad is None:
-        vmad = (pack("<HHH", 5, 2, 1) + string(script) + pack("<BH", 0, 3)
-                + string(b"ORefitEnabled") + b"\x05\x01\x01"
-                + string(b"Count") + pack("<BBi", 3, 1, 42)
-                + string(prop) + pack("<BBi", 3, 1, key))
+        vmad = (
+            pack("<HHH", 5, 2, 1)
+            + string(script)
+            + pack("<BH", 0, 3)
+            + string(b"ORefitEnabled")
+            + b"\x05\x01\x01"
+            + string(b"Count")
+            + pack("<BBi", 3, 1, 42)
+            + string(prop)
+            + pack("<BBi", 3, 1, key)
+        )
     data = field(b"EDID", b"OBodyNGQuest\0") + field(b"VMAD", vmad)
     if flags & 0x40000:
         data = pack("<I", len(data)) + zlib.compress(data)
@@ -80,29 +95,52 @@ class TestPluginDefaults(unittest.TestCase):
     def test_snapshot_freezes_an_additional_mapping_and_skips_invalid_entries(self):
         from .test_save_keys import save_bytes
 
-        rule = dict(plugin="Example.esm", local="001ABC", editor_id="AnotherQuest",
-                    script="InputScript", prop="Toggle", action="Toggle light")
-        obody = dict(plugin="OBody.esp", local="000D6A", editor_id="OBodyNGQuest",
-                     script="OBodyNGScript", prop="PresetKey", action="Custom label")
-        bad = [None, {}, dict(rule, local="1000000"), dict(rule, local=True),
-               dict(rule, script=" "), dict(rule, plugin="../Example.esm"),
-               dict(rule, action="Duplicate")]
-        files = {BASE: plugin(), "Hero.ess": save_bytes(33),
-                 "mods/Example/Example.esm": plugin(
-                     35, local=0x1ABC, script=b"InputScript", prop=b"Toggle"
-                 ).replace(b"OBodyNGQuest", b"AnotherQuest"),
-                 "rules.json": json.dumps([rule, *bad, obody])}
+        rule = dict(
+            plugin="Example.esm",
+            local="001ABC",
+            editor_id="AnotherQuest",
+            script="InputScript",
+            prop="Toggle",
+            action="Toggle light",
+        )
+        obody = dict(
+            plugin="OBody.esp",
+            local="000D6A",
+            editor_id="OBodyNGQuest",
+            script="OBodyNGScript",
+            prop="PresetKey",
+            action="Custom label",
+        )
+        bad = [
+            None,
+            {},
+            dict(rule, local="1000000"),
+            dict(rule, local=True),
+            dict(rule, script=" "),
+            dict(rule, plugin="../Example.esm"),
+            dict(rule, action="Duplicate"),
+        ]
+        files = {
+            BASE: plugin(),
+            "Hero.ess": save_bytes(33),
+            "mods/Example/Example.esm": plugin(
+                35, local=0x1ABC, script=b"InputScript", prop=b"Toggle"
+            ).replace(b"OBodyNGQuest", b"AnotherQuest"),
+            "rules.json": json.dumps([rule, *bad, obody]),
+        }
         with TempTree(files) as root:
             path = Path(root) / "rules.json"
             with patch.object(plugin_defaults, "RULES_PATH", path, create=True):
                 snap = capture(DirVfs(root, load_order=("Example.esm", "OBody.esp")))
                 path.write_text("[]", encoding="utf-8")
                 result = scan(snap, save_path=str(Path(root) / "Hero.ess"))
-        rows = [(b.action, b.chord.code) for b in result.binds
-                if b.mod in ("Example", "OBody Next Generation")]
+        rows = [
+            (b.action, b.chord.code)
+            for b in result.binds
+            if b.mod in ("Example", "OBody Next Generation")
+        ]
         self.assertEqual(rows, [("Toggle light", 35), ("Custom label", 33)])
-        self.assertEqual(sum("plugin_defaults.json" in w for w in result.warnings),
-                         len(bad))
+        self.assertEqual(sum("plugin_defaults.json" in w for w in result.warnings), len(bad))
 
     def test_missing_or_invalid_file_preserves_other_sources(self):
         for data in (None, "{", "{}", b"\xff"):
@@ -118,8 +156,7 @@ class TestPluginDefaults(unittest.TestCase):
 
     def test_organizer_limits_reads_to_active_declaring_and_dependent_files(self):
         class Plugins:
-            order = {"Late.esl": 8, "Off.esp": -1, "OBody.esp": 4,
-                     "Other.esp": 6, "Early.esm": 5}
+            order = {"Late.esl": 8, "Off.esp": -1, "OBody.esp": 4, "Other.esp": 6, "Early.esm": 5}
 
             def pluginNames(self):
                 return list(self.order)
@@ -142,8 +179,7 @@ class TestPluginDefaults(unittest.TestCase):
 
         vfs = OrganizerVfs(Organizer())
         files = vfs.plugin_files("obody.esp")
-        self.assertEqual([name for name, copies in files],
-                         ["OBody.esp", "Early.esm", "Late.esl"])
+        self.assertEqual([name for name, copies in files], ["OBody.esp", "Early.esm", "Late.esl"])
         self.assertEqual(files[0][1][0].origin, "Overwrite")
         self.assertEqual(vfs.plugin_files("Off.esp"), [])
         self.assertEqual(vfs.plugin_files("Missing.esp"), [])
@@ -194,8 +230,16 @@ class TestPluginDefaults(unittest.TestCase):
         self.assertEqual(row.source.vfs_path, "Last.esl")
         self.assertEqual(row.source.origin, "Overwrite")
         details = str(view.detail(row, result).grid)
-        for name in ("OBody.esp", "QUST", "000D6A", "OBodyNGQuest",
-                     "OBodyNGScript", "PresetKey", "Last.esl", "Overwrite"):
+        for name in (
+            "OBody.esp",
+            "QUST",
+            "000D6A",
+            "OBodyNGQuest",
+            "OBodyNGScript",
+            "PresetKey",
+            "Last.esl",
+            "Overwrite",
+        ):
             self.assertIn(name, details)
         self.assertNotIn(row.source.real_path, str(to_json(result)))
         other = self.read(files, ("OBody.esp", "Last.esl", "First.esm"))
@@ -203,13 +247,11 @@ class TestPluginDefaults(unittest.TestCase):
 
     def test_missing_or_disabled_declaration_has_no_default(self):
         for order in ((), ("Patch.esp",)):
-            result = self.read({BASE: plugin(),
-                                "mods/A/Patch.esp": plugin(33, MASTERS)}, order)
-            self.assertFalse(any(b.mod == "OBody Next Generation"
-                                 for b in result.binds))
+            result = self.read({BASE: plugin(), "mods/A/Patch.esp": plugin(33, MASTERS)}, order)
+            self.assertFalse(any(b.mod == "OBody Next Generation" for b in result.binds))
 
     def test_wrong_identity_and_removed_property_never_leak_defaults(self):
-        for patch, expected in (
+        for patch_data, expected in (
             (plugin(33, MASTERS, index=2), 24),
             (plugin(33, MASTERS, local=0xD6B), 24),
             (plugin(33, MASTERS, prop=b"Hotkey"), None),
@@ -217,79 +259,100 @@ class TestPluginDefaults(unittest.TestCase):
             (plugin(33, MASTERS, flags=0x20), None),
         ):
             with self.subTest(expected=expected):
-                data = {BASE: plugin(), "mods/A/Patch.esp": patch}
+                data = {BASE: plugin(), "mods/A/Patch.esp": patch_data}
                 result = self.read(data, ("OBody.esp", "Patch.esp"))
-                codes = [b.chord.code for b in result.binds
-                         if b.mod == "OBody Next Generation"]
+                codes = [b.chord.code for b in result.binds if b.mod == "OBody Next Generation"]
                 self.assertEqual(codes, [] if expected is None else [expected])
 
     def test_removed_vmad_entries_suppress_both_patch_and_base_keys(self):
         """A winning patch can mark a value removed and retain its bytes."""
         for script, prop in ((2, 1), (3, 1), (0, 3)):
             with self.subTest(script_status=script, property_status=prop):
-                vmad = (pack("<HHH", 5, 2, 1) + string(b"OBodyNGScript")
-                        + pack("<BH", script, 1) + string(b"PresetKey")
-                        + pack("<BBi", 3, prop, 33))
+                vmad = (
+                    pack("<HHH", 5, 2, 1)
+                    + string(b"OBodyNGScript")
+                    + pack("<BH", script, 1)
+                    + string(b"PresetKey")
+                    + pack("<BBi", 3, prop, 33)
+                )
                 patch = plugin(masters=MASTERS, vmad=vmad)
                 files = {BASE: plugin(), "mods/A/Patch.esp": patch}
                 result = self.read(files, ("OBody.esp", "Patch.esp"))
                 self.assertEqual(result.warnings, [])
-                self.assertFalse(any(b.mod == "OBody Next Generation"
-                                     for b in result.binds))
+                self.assertFalse(any(b.mod == "OBody Next Generation" for b in result.binds))
 
     def test_inherited_key_after_removed_scripts_and_properties(self):
         """Removed entries consume their payloads without claiming the key."""
         script = string(b"OBodyNGScript")
         key = string(b"PresetKey")
-        vmad = (pack("<HHH", 5, 2, 2)
-                + script + pack("<BH", 2, 1) + key + pack("<BBi", 3, 1, 33)
-                + script + pack("<BH", 1, 3)
-                + key + pack("<BBi", 3, 3, 34)
-                + string(b"OldSetting") + pack("<BB", 0, 3)
-                + key + pack("<BBi", 3, 1, 35))
+        vmad = (
+            pack("<HHH", 5, 2, 2)
+            + script
+            + pack("<BH", 2, 1)
+            + key
+            + pack("<BBi", 3, 1, 33)
+            + script
+            + pack("<BH", 1, 3)
+            + key
+            + pack("<BBi", 3, 3, 34)
+            + string(b"OldSetting")
+            + pack("<BB", 0, 3)
+            + key
+            + pack("<BBi", 3, 1, 35)
+        )
         result = self.read({BASE: plugin(vmad=vmad)})
         self.assertEqual(result.warnings, [])
-        row, = [b for b in result.binds if b.mod == "OBody Next Generation"]
+        (row,) = [b for b in result.binds if b.mod == "OBody Next Generation"]
         self.assertEqual(row.chord, KeyChord(35))
 
     def test_bad_winner_warns_without_resurrecting_the_base(self):
-        for bad in (b"", b"TES4", plugin(42, MASTERS)[:-1],
-                    plugin(9999, MASTERS),
-                    plugin(42, MASTERS, vmad=b"\x05\x00"),
-                    plugin(42, MASTERS, flags=0x40000)[:-5] + bytes(5)):
+        for bad in (
+            b"",
+            b"TES4",
+            plugin(42, MASTERS)[:-1],
+            plugin(9999, MASTERS),
+            plugin(42, MASTERS, vmad=b"\x05\x00"),
+            plugin(42, MASTERS, flags=0x40000)[:-5] + bytes(5),
+        ):
             data = {BASE: plugin(), "mods/A/Bad.esp": bad}
             result = self.read(data, ("OBody.esp", "Bad.esp"))
             self.assertTrue(any("Bad.esp" in w for w in result.warnings))
-            self.assertFalse(any(b.mod == "OBody Next Generation"
-                                 for b in result.binds))
+            self.assertFalse(any(b.mod == "OBody Next Generation" for b in result.binds))
 
     def test_cannot_mislabel_a_different_quest_as_obody(self):
         renamed = plugin().replace(b"OBodyNGQuest", b"AnotherQuest")
         result = self.read({BASE: renamed})
-        self.assertFalse(any(b.mod == "OBody Next Generation"
-                             for b in result.binds))
+        self.assertFalse(any(b.mod == "OBody Next Generation" for b in result.binds))
 
     def test_skips_array_values_and_alias_tail(self):
-        vmad = (pack("<HHH", 5, 2, 1) + string(b"OBodyNGScript")
-                + pack("<BH", 0, 3)
-                + string(b"Names") + pack("<BBI", 12, 1, 1)
-                + string(b"PresetKey")
-                + string(b"Numbers") + pack("<BBIii", 13, 1, 2, 24, 55)
-                + string(b"PresetKey") + pack("<BBi", 3, 1, 32)
-                + b"\x02\x00\x00\x00\x00\x00\x00")
+        vmad = (
+            pack("<HHH", 5, 2, 1)
+            + string(b"OBodyNGScript")
+            + pack("<BH", 0, 3)
+            + string(b"Names")
+            + pack("<BBI", 12, 1, 1)
+            + string(b"PresetKey")
+            + string(b"Numbers")
+            + pack("<BBIii", 13, 1, 2, 24, 55)
+            + string(b"PresetKey")
+            + pack("<BBi", 3, 1, 32)
+            + b"\x02\x00\x00\x00\x00\x00\x00"
+        )
         result = self.read({BASE: plugin(vmad=vmad)})
-        row, = [b for b in result.binds if b.mod == "OBody Next Generation"]
+        (row,) = [b for b in result.binds if b.mod == "OBody Next Generation"]
         self.assertEqual(row.chord, KeyChord(32))
 
     def test_saved_or_cleared_value_keeps_default_as_a_layer(self):
         default = self.read({BASE: plugin()}).binds[-1]
-        for code, status in ((30, BindStatus.SET_IN_GAME),
-                             (None, BindStatus.UNBOUND)):
+        for code, status in ((30, BindStatus.SET_IN_GAME), (None, BindStatus.UNBOUND)):
             saved = dataclasses.replace(
-                default, status=status, chord=KeyChord(code) if code else None,
-                source=dataclasses.replace(default.source, kind="Save",
-                                           vfs_path="Hero.ess",
-                                           raw_value=str(code or -1)))
+                default,
+                status=status,
+                chord=KeyChord(code) if code else None,
+                source=dataclasses.replace(
+                    default.source, kind="Save", vfs_path="Hero.ess", raw_value=str(code or -1)
+                ),
+            )
 
             class Save:
                 name = "Save"
@@ -302,7 +365,7 @@ class TestPluginDefaults(unittest.TestCase):
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0].chord, saved.chord)
             self.assertEqual(rows[0].source, saved.source)
-            layer, = rows[0].layers
+            (layer,) = rows[0].layers
             self.assertEqual(layer.vfs_path, "OBody.esp")
             self.assertEqual(layer.raw_value, "24")
             self.assertEqual(layer.setting, default.source.setting)
@@ -310,18 +373,15 @@ class TestPluginDefaults(unittest.TestCase):
 
     def test_unbound_default_remains_a_default(self):
         result = self.read({BASE: plugin(-1)})
-        row, = [b for b in result.binds if b.mod == "OBody Next Generation"]
+        (row,) = [b for b in result.binds if b.mod == "OBody Next Generation"]
         self.assertIsNone(row.chord)
         self.assertEqual(view.set_in_text(row), "Plugin default")
         self.assertFalse(row.counts)
 
     def test_noninteger_property_and_unsupported_format_are_rejected(self):
-        script = (string(b"OBodyNGScript") + pack("<BH", 0, 1)
-                  + string(b"PresetKey"))
+        script = string(b"OBodyNGScript") + pack("<BH", 0, 1) + string(b"PresetKey")
         for version, kind in ((5, 4), (6, 3)):
-            vmad = (pack("<HHH", version, 2, 1) + script
-                    + pack("<BBi", kind, 1, 24))
+            vmad = pack("<HHH", version, 2, 1) + script + pack("<BBi", kind, 1, 24)
             result = self.read({BASE: plugin(vmad=vmad)})
             self.assertTrue(any("OBody.esp" in w for w in result.warnings))
-            self.assertFalse(any(b.mod == "OBody Next Generation"
-                                 for b in result.binds))
+            self.assertFalse(any(b.mod == "OBody Next Generation" for b in result.binds))

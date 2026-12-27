@@ -1,8 +1,9 @@
 """Mod behavior after parsing. Handlers receive immutable rows and return a replacement set."""
+
 from __future__ import annotations
 
-from . import extended_hotkeys
 from ..vfs import read_error
+from . import extended_hotkeys
 
 HANDLERS = (extended_hotkeys,)
 

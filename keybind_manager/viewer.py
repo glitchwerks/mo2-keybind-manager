@@ -1,4 +1,5 @@
 """Export the current profile when the Magelight companion is active in MO2."""
+
 from __future__ import annotations
 
 import json
@@ -22,16 +23,22 @@ def payload(result, profile, hidden=()):
         if not bind.counts or bind.context in hidden:
             continue
         chord = bind.chord
-        binds.append({
-            "mod": bind.mod,
-            "action": bind.action,
-            "context": bind.context,
-            "device": chord.device,
-            "keys": [label(m) for m in sorted(chord.modifiers)] + [label(chord.code)],
-        })
+        binds.append(
+            {
+                "mod": bind.mod,
+                "action": bind.action,
+                "context": bind.context,
+                "device": chord.device,
+                "keys": [label(m) for m in sorted(chord.modifiers)] + [label(chord.code)],
+            }
+        )
     binds.sort(key=lambda b: (b["mod"].casefold(), b["action"].casefold(), b["device"]))
-    return {"schema": 1, "profile": profile, "binds": binds,
-            "generatedUtc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    return {
+        "schema": 1,
+        "profile": profile,
+        "binds": binds,
+        "generatedUtc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
 
 
 def publish(path, data):

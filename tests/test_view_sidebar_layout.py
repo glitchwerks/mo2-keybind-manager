@@ -1,4 +1,5 @@
 """Sidebar width limits (Qt-free)."""
+
 import unittest
 
 from keybind_manager import view
@@ -6,8 +7,9 @@ from keybind_manager import view
 
 class TestSidebarWidth(unittest.TestCase):
     def test_the_limits_and_default(self):
-        self.assertEqual((view.SIDEBAR_MIN, view.SIDEBAR_DEFAULT, view.SIDEBAR_MAX),
-                         (140, 190, 400))
+        self.assertEqual(
+            (view.SIDEBAR_MIN, view.SIDEBAR_DEFAULT, view.SIDEBAR_MAX), (140, 190, 400)
+        )
 
     def test_below_the_minimum_clamps_up(self):
         self.assertEqual(view.clamp_sidebar_width(0), 140)
