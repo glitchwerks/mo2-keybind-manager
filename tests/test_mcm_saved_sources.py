@@ -103,6 +103,10 @@ class TestSavedSourceDeclarations(unittest.TestCase):
         self.assertIsNone(row.saved_source.script_name)
         self.assertIsNone(row.saved_source.property_name)
         self.assertIsNone(row.saved_source.reset_value)
+        self.assertEqual(
+            row.saved_source.invalid_locator_fields,
+            ("sourceForm", "scriptName", "propertyName"),
+        )
 
 
 if __name__ == "__main__":

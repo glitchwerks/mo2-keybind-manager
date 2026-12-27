@@ -4,6 +4,7 @@ import tracemalloc
 import unittest
 from pathlib import Path
 from struct import pack
+from unittest.mock import patch
 
 from keybind_manager.parsers import save_keys
 from keybind_manager.parsers.ess import Reader, Save, read_save
@@ -67,6 +68,51 @@ def example_save():
 
 
 class TestPapyrusMembers(unittest.TestCase):
+    def test_static_script_forms_match_exact_names_and_retain_multiple_forms(self):
+        result = save_keys.script_static_forms(
+            example_save(), ["Leaf", "leaf", "Separate", "Base", "Missing"]
+        )
+        self.assertEqual(
+            result,
+            {
+                "Leaf": (FORM, OTHER_FORM),
+                "leaf": (FORM, OTHER_FORM),
+                "Separate": (FORM,),
+                "Base": (),
+                "Missing": (),
+            },
+        )
+
+    def test_static_script_forms_fail_closed_for_ambiguous_or_dynamic_headers(self):
+        definition = [("Leaf", "", [])]
+        for instances in (
+            [(10, "Leaf", 1), (20, "Leaf", 1), (30, "Leaf", 2)],
+            [(10, "Leaf", 1), (20, "Leaf", 0x800001)],
+            [(10, "Leaf", 1), (20, "Leaf", 0)],
+        ):
+            with self.subTest(instances=instances):
+                self.assertEqual(
+                    save_keys.script_static_forms(
+                        papyrus_save(definition, instances, []), ["Leaf"]
+                    ),
+                    {"Leaf": ()},
+                )
+        duplicate_ids = papyrus_save(
+            [*definition, ("Unrelated", "", [])], [(10, "Leaf", 1), (10, "Unrelated", 2)], []
+        )
+        self.assertEqual(save_keys.script_static_forms(duplicate_ids, ["Leaf"]), {"Leaf": ()})
+        ambiguous_name = papyrus_save([*definition, ("leaf", "", [])], [(10, "Leaf", 1)], [])
+        self.assertEqual(save_keys.script_static_forms(ambiguous_name, ["Leaf"]), {"Leaf": ()})
+
+    def test_static_script_inventory_limits_are_explicit(self):
+        with patch.object(save_keys, "_MAX_STATIC_FORMS", 1):
+            with self.assertRaisesRegex(ValueError, "inventory budget exceeded"):
+                save_keys.script_static_forms(example_save(), ["Leaf"])
+            with self.assertRaisesRegex(ValueError, "excessive static script inventory queries"):
+                save_keys.script_static_forms(example_save(), ["Leaf", "Separate"])
+        with self.assertRaises(ValueError):
+            save_keys.script_static_forms(example_save(), ["X" * 4097])
+
     def test_batched_exact_instance_and_declaring_class(self):
         expected = {
             query(): -1,

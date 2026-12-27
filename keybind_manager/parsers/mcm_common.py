@@ -48,6 +48,7 @@ class SavedValueSource:
     property_name: str | None
     reset_value: int | float | None
     declaration_path: tuple[str | int, ...]
+    invalid_locator_fields: tuple[str, ...] = ()
 
 
 @dataclass
@@ -119,6 +120,11 @@ def _saved_source(control: dict, path: tuple[str | int, ...]) -> SavedValueSourc
     default = opts.get("defaultValue")
     if type(default) is not int and not (type(default) is float and isfinite(default)):
         default = None
+    invalid_fields = tuple(
+        key
+        for key in ("sourceForm", "scriptName", "propertyName")
+        if key in opts and name(key) is None
+    )
     return SavedValueSource(
         opts["sourceType"],
         name("sourceForm"),
@@ -126,6 +132,7 @@ def _saved_source(control: dict, path: tuple[str | int, ...]) -> SavedValueSourc
         name("propertyName"),
         default,
         path,
+        invalid_fields,
     )
 
 

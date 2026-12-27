@@ -16,6 +16,8 @@ from ..vfs import Vfs, read_error
 from .ess import LIMIT, Reader, Save, read_save
 from .plugin_defaults import Rule, rules_for
 
+_MAX_STATIC_FORMS = 65_536
+
 
 @dataclass(frozen=True)
 class MemberQuery:
@@ -93,6 +95,69 @@ def _definitions(reader: Reader) -> tuple[list[bytes], dict[int, tuple[int, memo
             raise ValueError("duplicate script definition")
         definitions[name] = parent, reader.take(reader.uint() * 8)
     return strings, definitions
+
+
+def script_static_forms(save: Save, scripts: Iterable[str]) -> dict[str, tuple[int, ...]]:
+    """List exact saved script attachments to resolvable static forms.
+
+    This is a header inventory, not evidence of which instance executes a
+    call. An ambiguous script definition, repeated instance ID/form, or any
+    unresolved attachment for a requested script suppresses that script's
+    candidates so dropping a dynamic reference cannot imply uniqueness.
+    """
+    requested = {}
+    for index, script in enumerate(scripts):
+        if index >= _MAX_STATIC_FORMS or not isinstance(script, str) or not 0 < len(script) <= 4096:
+            raise ValueError("Invalid or excessive static script inventory queries")
+        requested[script] = script.encode().lower()
+    if not requested:
+        return {}
+    if len(save.papyrus) > LIMIT:
+        raise ValueError("Papyrus data exceeds the 128 MiB limit")
+    reader = Reader(save.papyrus)
+    try:
+        strings, definitions = _definitions(reader)
+        names = set(requested.values())
+        matches = defaultdict(list)
+        for script in definitions:
+            if strings[script] in names:
+                matches[strings[script]].append(script)
+        wanted = {ids[0] for ids in matches.values() if len(ids) == 1}
+        records = reader.take(reader.uint() * 20)
+    except (struct.error, IndexError) as exc:
+        raise ValueError("Invalid Papyrus instance header") from exc
+
+    forms = defaultdict(set)
+    blocked = set()
+    instances = {}
+    for eid, script, ref in struct.iter_unpack("<QI4x3sx", records):
+        if script not in wanted or script in blocked:
+            continue
+        form = save.resolve(int.from_bytes(ref, "big"))
+        if not eid or form is None or not 0 < form < 0xFF000000 or form in forms[script]:
+            blocked.add(script)
+        elif eid in instances:
+            blocked.update((script, instances[eid]))
+        else:
+            instances[eid] = script
+            forms[script].add(form)
+            if len(instances) > _MAX_STATIC_FORMS:
+                raise ValueError("Static script attachment inventory budget exceeded")
+
+    # Detect reuse of a selected ID even by an unrelated or blocked script.
+    seen = set()
+    for (eid,) in struct.iter_unpack("<Q12x", records):
+        if eid in instances:
+            if eid in seen:
+                blocked.add(instances[eid])
+            seen.add(eid)
+    result = {}
+    for name, encoded in requested.items():
+        ids = matches[encoded]
+        result[name] = (
+            tuple(sorted(forms[ids[0]])) if len(ids) == 1 and ids[0] not in blocked else ()
+        )
+    return result
 
 
 def _layouts(
