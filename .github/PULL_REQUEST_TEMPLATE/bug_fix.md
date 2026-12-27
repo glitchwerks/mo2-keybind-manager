@@ -1,8 +1,9 @@
 ## What changes for the user?
 
-Fixes #
-
-<!-- What was wrong as the user saw it? Use Refs #N if live verification or partial work remains. -->
+<!-- What was wrong as the user saw it?
+Use Fixes #N only when merging will satisfy all acceptance criteria,
+including required live verification. Use Refs #N for partial work,
+parent issues or outstanding live verification. -->
 
 ## Root cause
 

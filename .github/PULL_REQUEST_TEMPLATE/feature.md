@@ -1,8 +1,9 @@
 ## What changes for the user?
 
-Closes #
-
-<!-- Describe the user outcome. Use Refs #N for parents or partial work. -->
+<!-- Describe the user outcome.
+Use Closes #N only when merging will satisfy all acceptance criteria,
+including required live verification. Use Refs #N for partial work,
+parent issues or outstanding live verification. -->
 
 ## Changes
 

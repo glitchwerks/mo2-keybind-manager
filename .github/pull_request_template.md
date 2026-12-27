@@ -9,9 +9,9 @@ or add ?template=bug_fix.md to the compare URL.
 ## What changes for the user?
 
 <!-- Describe the problem, affected component and user impact.
-Use Closes #N for completed work and Refs #N for partial work or a parent. -->
-
-Closes #
+Link delivery issues with Closes #N only when merging will satisfy all
+acceptance criteria, including required live verification.
+Use Refs #N for partial work, parent issues or outstanding live verification. -->
 
 ## Changes
 

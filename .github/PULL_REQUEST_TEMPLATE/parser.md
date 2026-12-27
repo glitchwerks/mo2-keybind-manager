@@ -1,8 +1,8 @@
 ## What changes for the user?
 
-Closes #
-
-<!-- Use Refs #N for partial work or a parent. -->
+<!-- Use Closes #N only when merging will satisfy all acceptance criteria,
+including required live verification. Use Refs #N for partial work,
+parent issues or outstanding live verification. -->
 
 - **Mod or SKSE plugin:**
 - **Config file:** <!-- e.g. SKSE/Plugins/Example.ini -->

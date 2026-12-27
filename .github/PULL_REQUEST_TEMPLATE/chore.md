@@ -1,8 +1,9 @@
 ## What changes for the user or contributor?
 
-Closes #
-
-<!-- CI, release, refactor or docs: what changed and why. Use Refs #N for partial work or a parent. -->
+<!-- CI, release, refactor or docs: what changed and why.
+Use Closes #N only when merging will satisfy all acceptance criteria,
+including required live verification. Use Refs #N for partial work,
+parent issues or outstanding live verification. -->
 
 ## Changes
 
