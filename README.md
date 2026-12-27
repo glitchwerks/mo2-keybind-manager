@@ -329,11 +329,19 @@ and the testing instructions for automatic fixes.
 
 ### Experimental key discovery (#101)
 
-Run `python -m tools.probe_key_registrations --help` to inspect saved SKSE key
-and control subscriptions against a local MO2 profile. For a Skyrim SE 1.5.97
+Run `python -m tools.probe_cosave_records --help` to inventory all co-save
+record metadata, `python -m tools.probe_key_registrations --help` to inspect
+saved key and control subscriptions against a local MO2 profile, and
+`python -m tools.probe_discovery_coverage --help` to summarize existing local
+registration and MCM observation reports. Use
+`python -m tools.probe_pex_calls --help` to inspect typed calls in candidate
+loose Papyrus scripts, and `python -m tools.probe_pex_saved_values --help`
+to resolve typed member candidates against selected saves. For a Skyrim SE 1.5.97
 runtime experiment, build the optional KeybindDiscovery SKSE DLL with CMake
-and CommonLibSSE. Run `python -m tools.probe_mcm_keymaps --help` for the
-experimental automatic capture of registered SkyUI MCM pages and keymaps.
+and CommonLibSSE. `python -m tools.probe_passive_keybinds --help` describes
+the opt-in, fail-closed passive protocol scaffold. Live observation is gated on
+runtime compatibility. `python -m tools.probe_mcm_keymaps --help` covers the
+earlier laboratory automatic capture of registered SkyUI MCM pages and keymaps.
 The [discovery guide](docs/design/generic-key-discovery.md) covers the commands,
 private diagnostic reports and controlled runtime verification.
 

@@ -1,11 +1,176 @@
 # Generic key discovery
 
 The [#101 prototype](https://github.com/glitchwerks/mo2-keybind-manager/issues/101)
-measures how much of the unsupported plain SkyUI MCM inventory can be discovered
-from generic SKSE event registrations and rendered MCM keymaps. It pairs an
-offline co-save reader with an optional Skyrim SE 1.5.97 native SKSE companion
-for recipient resolution and automatic MCM capture. The tools produce private
-diagnostic evidence for evaluating future binding sources.
+measures generic keybind coverage from offline save and script analysis and an
+optional passive Skyrim SE 1.5.97 SKSE companion. The previously verified bulk
+MCM experiment remains a controlled diagnostic reference. The companion's
+passive development path is designed to observe naturally executed registration
+and menu events, with exact runtime compatibility and test gates. Diagnostic evidence
+retains source identities and unresolved observations for future binding
+integration.
+
+## Offline evidence and co-save inventory
+
+The [diagnostic evidence model](../../keybind_manager/discovery.py) associates
+observations only after an independently resolved action identity and a verified
+snapshot scope are established. Registration receipts and displayed MCM labels
+remain candidates. A verified configured value (including an explicit clear)
+supersedes its declaration only for the same action and scope. Contradictory
+current values remain unresolved. The production conflict calculation is
+unchanged.
+
+The [co-save inventory](../../tools/probe_cosave_records.py) enumerates each
+structurally validated plugin record's UID, tag, version, offset and length.
+It identifies core registration records and Extended Hotkey System records
+when the existing typed readers accept their schemas. Other payloads stay
+uninterpreted. Run the diagnostic tools with local paths in ignored storage:
+
+```bash
+python -m tools.probe_cosave_records '/path/to/selected-save.skse' \
+  --output dist/discovery/cosave-inventory.json
+python -m tools.probe_discovery_coverage \
+  '/path/to/registration-report.json' '/path/to/mcm-analysis.json' \
+  --inventory '/path/to/candidate-inventory.json' \
+  --output dist/discovery/evidence-summary.json
+```
+
+The second command adapts previously produced diagnostic JSON and prints only
+aggregate coverage. In the selected NAC baseline, it reproduces 49 subscription
+observations (41 valid keycodes and four named controls) and 59 MCM displays
+(30 valid visible/enabled keycodes and 29 unbound controls). There are nine
+distinct candidate providers across the two reports, all still provisional
+owner/action associations. See [#101](https://github.com/glitchwerks/mo2-keybind-manager/issues/101).
+
+On 2026-12-27 the four NAC co-saves, newest to oldest, contained the following
+validated record headers. The known classification covers the current core/EHS
+schemas; unclassified records may belong to other documented or unknown
+serialization formats and do not establish keybind counts.
+
+| Save ordinal | Total records | Known schema | Unclassified | Valid key subscriptions |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 879 | 50 | 829 | 41 |
+| 2 | 816 | 50 | 766 | 41 |
+| 3 | 696 | 49 | 647 | 39 |
+| 4 | 695 | 50 | 645 | 39 |
+
+The same four saves were read-only inputs. The private inventory contains
+record metadata and no payload, recipient handle or save identity. These
+measurements are tracked in #101. The repeating on-disk UID `EP3P` agrees with
+the [Papyrus Extender serialization UID](https://github.com/powerof3/PapyrusExtenderSSE/blob/14b76e10f56e56812ec1ec559377c1a242ad5b1c/include/Serialization/Manager.h#L10-L12),
+and UID bytes `A2104542` agree with the [PapyrusUtil UID](https://github.com/eeveelo/PapyrusUtil/blob/ff854180db67d330da34371781bcf9e6443b53c3/main.cpp#L113)
+(fetched 2026-12-27). Their record payloads remain unclassified pending
+versioned format verification. The initial typed ESS member reader expands
+the existing resolver to batched exact script/form/declaring-class integer
+member queries, including inherited fields. The production OBody rule remains
+its compatibility adapter. On the four real NAC saves, its value matched the
+previous implementation for every save. Other unresolved instance and value
+types stay explicit. See [`save_keys.py`](../../keybind_manager/parsers/save_keys.py)
+and [its tests](../../tests/test_papyrus_members.py).
+
+The typed MCM Helper declaration reader now retains `PropertyValueInt` and
+other save-backed source types, form/script/property locators and reset values,
+including controls without an explicit ID. The corrected loose NAC inventory
+read 45 winning configuration JSON files and 73 keymaps, with one previously
+unrecognized typed saved-property control. This was Quick Light's Settings
+Loader `LightKey` declaration. Its implicit configuration attachment was
+independently corroborated by the QuickLight.esp quest `aaaQLMCMQuest`
+(local FormID `00387C`) and the winning `aaaQLMCMScript.pex` auto-property
+`LightKey`, backed by `::LightKey_var` of type Int. A targeted generic member
+query returned keycode 38 in all four NAC saves. This is verified offline
+value evidence with a manually corroborated locator; automatic attachment
+discovery and production integration are subsequent steps. The earlier zero
+save-backed Helper count used the old source classification (#101). The
+[typed Helper resolver](../../keybind_manager/parsers/mcm_saved.py) accepts
+independently proven attachment and auto-property identity, validates any
+explicit form/script/property reference, and returns a typed unresolved reason
+for malformed, ambiguous or unsupported declarations. It preserves the reset
+value separately from the current saved value.
+
+## Typed loose PEX pilot
+
+The [bounded PEX reader](../../keybind_manager/parsers/pex.py) parses Skyrim
+3.2 PEX instructions and typed operands. The [keymap call-site analyzer](../../keybind_manager/parsers/pex_keymaps.py)
+identifies actual supported call sites and conservative integer expressions.
+The diagnostic CLI `python -m tools.probe_pex_calls --help` describes the
+inventory inputs and private report format.
+
+To reproduce these measurements, use the local profile and candidate inventory:
+
+```bash
+python -m tools.probe_pex_calls --modlist '/path/to/modlist.txt' \
+  --mods '/path/to/mods' --inventory '/path/to/candidate-inventory.json' \
+  --registrations-report '/path/to/registration-report.json' \
+  --output dist/discovery/pex-calls.json
+python -m tools.probe_pex_saved_values --pex-report dist/discovery/pex-calls.json \
+  '/path/to/selected-save.ess' --output dist/discovery/pex-values.json
+```
+
+Using NAC's active-mod priority as a provisional loose-file winner order
+(excluding Overwrite, unmanaged/game files and archives), the pilot parsed 953 of 959 scripts
+and reported six unsupported object-size layouts. It observed 97 keymap calls,
+161 keymap updates, 122 registration calls and 13 polling calls. Of the 97
+keymap call sites, 14 had integer-member locators, one a literal expression,
+and 82 remained unresolved. The keymap calls were in files supplied by 27
+winning candidate mods, of which 20 lacked a prior valid-key form-provider
+hint. Eight winning candidate mods had typed member locators; four lacked that
+hint. Original loose-provider associations and winning providers remain
+distinct. These are declaration/call-site measurements and do not imply that
+the associated menu runs or the key is active.
+
+A separate offline diagnostic joined those 14 typed member locators against
+matching static script instance headers in each of four existing NAC ESS
+files. Each locator had one static instance and a typed signed integer value
+in every inspected save. Four were valid keycodes, four were `0` or `-1`, and
+six were `888`, a value outside the supported key ranges that requires source
+semantics before any classification. The associations remain provisional
+until exact action, owner, context and persistence are substantiated. Compare
+these values by known controls before integration. The bounded static instance
+index and [reproducible query tool](../../tools/probe_pex_saved_values.py)
+retain unique, ambiguous and unresolved candidate status. Records of the
+read-only pilot and sanitized counts belong to #101.
+
+## Native compatibility boundary
+
+NAC uses Skyrim 1.5.97 and SKSE 2.0.20. The official 2.0.20 distribution
+was downloaded from [SKSE](https://skse.silverlock.org/) on 2026-12-27 for
+reference only. Its `skse64_1_5_97.dll` SHA-256
+`20627F8F5A16F868A0B59DF5639C5D9A7BA25D1C0AAE14B979B5A832C5BA1044`
+matches the installed NAC DLL exactly. Its matching source is available for
+local ABI research. Hook installation still requires validation of targeted
+descriptors, existing hooks, arguments, caller identity, original-call
+forwarding and a disposable fixture on the actual runtime. The passive
+companion is being developed independently of the laboratory MCM traversal.
+
+The 0.3.0 native diagnostic scaffold introduces the independent `KBM-PASSIVE1`
+request and report contract. It validates the selected ESS/co-save fingerprints
+and request metadata, consumes a request ID once per process, bounds event
+storage and separates successful load generations. A present passive request
+suspends active MCM traversal for that load, including malformed or previously
+consumed requests. Report capability statuses are explicit and the Python
+validator accepts only the supported producer contract. The originating
+request fingerprints do not independently establish which file the game loaded.
+
+The request helper requires precomputed profile, load-order and source
+fingerprints in addition to the matching save files. To inspect the contract:
+
+```bash
+python -m tools.probe_passive_keybinds --help
+python -m tools.probe_passive_keybinds request --help
+python -m tools.probe_passive_keybinds analyze --help
+```
+
+The optional request belongs at `SKSE/Plugins/KeybindDiscovery/passive-request.txt`;
+the native report path is `SKSE/Plugins/KeybindDiscovery/passive-runtime.json`.
+The 0.3.0 scaffold deliberately marks live game-memory capabilities unavailable
+until engine thread confinement is substantiated. SKSE's 2.0.20 NewGame
+notification is sent after the engine reset, so generation checks alone cannot
+prove game-memory safety. Registration and natural MCM hooks also remain
+unavailable pending independently validated ABI and forwarding fixtures.
+See [`passive_capture.cpp`](../../skse/KeybindDiscovery/src/passive_capture.cpp),
+[`passive_protocol.h`](../../skse/KeybindDiscovery/src/passive_protocol.h) and
+[`probe_passive_keybinds.py`](../../tools/probe_passive_keybinds.py).
+Native and Python protocol tests validate this scaffold without a new Skyrim
+run. A live passive trial follows the compatibility gate.
 
 ## Evidence available from the co-save
 
@@ -220,8 +385,8 @@ keycodes. See [SkyUI option data](https://github.com/schlangster/skyui/blob/8354
 and [MCM Replacer](https://github.com/IvarsLegacy/MCMReplacer/blob/main/src/mcm.cpp#L971-L1030)
 (fetched 2026-12-27).
 
-The approved goal in #101 is a single automatic dump of registered MCMs and
-their pages. A page snapshot contains its registration slot, actual menu script
+The original controlled #101 experiment requested a single automatic dump of
+registered MCMs and their pages. A page snapshot contains its registration slot, actual menu script
 and plugin identity, page index and name, keymap label, configured numeric
 value, option index, state name when available and flags. The option type comes from the
 low byte of the flags buffer; SkyUI defines keymap as type 7. The high byte
