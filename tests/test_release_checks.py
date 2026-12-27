@@ -60,6 +60,14 @@ class TestReport(unittest.TestCase):
         self.assertIn("| 27 | fail |", report)
         self.assertIn(r"expected 3 \| got 2", report)
 
+    def test_overlapping_mod_labels_block_visibility_and_its_summary(self):
+        results = {name: ("pass", "") for name in checks.TESTS}
+        results["test_release_mod_labels_clear_checkboxes"] = ("fail", "overlap")
+        report, ok = checks.report("1", "abc", results)
+        self.assertFalse(ok)
+        self.assertIn("| 12 | fail |", report)
+        self.assertIn("| 27 | fail |", report)
+
     def test_clipped_cells_block_both_affected_checks_and_summary(self):
         results = {name: ("pass", "") for name in checks.TESTS}
         results["test_release_rendered_key_cells"] = ("fail", "F11 clipped")

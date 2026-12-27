@@ -13,6 +13,7 @@ All notable changes to this project are documented here. This project adheres to
 
 ### Fixed
 
+- Mod names in the **Mods** tab now start clear of their checkboxes in MO2 (#85).
 - The Key column keeps long chords, key codes and modifier notes readable
   with the sidebar open. Narrow tables scroll horizontally when needed (#81).
 

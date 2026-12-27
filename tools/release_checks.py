@@ -20,6 +20,7 @@ TESTS = {
     "test_release_rendered_key_cells": (5, 6),
     "test_default_width_keeps_long_keys_and_readable_text_columns": (5, 6),
     "test_release_owner_across_contexts": (12, 14, 18),
+    "test_release_mod_labels_clear_checkboxes": (12,),
     "test_release_home_filters": (5, 8, 9),
     "test_summary_filter_intersects_other_filters_and_survives_rescan": (8, 9),
     "test_release_two_owners": (10, 11, 12, 13, 14, 15),
