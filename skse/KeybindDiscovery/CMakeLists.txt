@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(KeybindDiscovery VERSION 0.2.2 LANGUAGES CXX)
+project(KeybindDiscovery VERSION 0.2.3 LANGUAGES CXX)
 
 find_package(CommonLibSSE CONFIG REQUIRED)
 add_library(KeybindDiscovery SHARED src/plugin.cpp src/mcm_capture.cpp)

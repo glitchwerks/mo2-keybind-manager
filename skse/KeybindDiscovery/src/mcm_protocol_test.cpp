@@ -37,6 +37,14 @@ int main()
     Check(IsPlaceholderPage("none") && IsPlaceholderPage("NoNe") &&
           !IsPlaceholderPage("") && !IsPlaceholderPage("none other"),
           "recognize unused named-page slots like SkyUI");
+    Check(BoundedArrayLength(128, 4096), "populated Papyrus array");
+    Check(!BoundedArrayLength(0, 4096) && !BoundedArrayLength(4097, 4096),
+          "reject empty and oversized Papyrus arrays");
+    Check(AlignedPageBuffers(128, 128, 128, 128, 4096), "aligned SkyUI buffers");
+    Check(AlignedPageBuffers(128, 128, 128, std::nullopt, 4096), "optional state map");
+    Check(!AlignedPageBuffers(128, 127, 128, 128, 4096) &&
+          !AlignedPageBuffers(128, 128, 128, 1, 4096) &&
+          !AlignedPageBuffers(0, 0, 0, 0, 4096), "reject misaligned or empty buffers");
     Check(IsAuthoritativeRoster(true, 0, false, false), "stable stock roster");
     Check(!IsAuthoritativeRoster(true, 0, false, true), "busy roster is incomplete");
     Check(!IsAuthoritativeRoster(true, 1, false, false), "extra registration is incomplete");

@@ -2,19 +2,21 @@
 #include <RE/Skyrim.h>
 #include <SKSE/SKSE.h>
 #include "mcm_capture.h"
+#include <spdlog/sinks/basic_file_sink.h>
 
 #include <algorithm>
 #include <charconv>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
 #include <vector>
 
 SKSEPluginInfo(
-    .Version = { 0, 2, 2, 0 },
+    .Version = { 0, 2, 3, 0 },
     .Name = "KeybindDiscovery",
     .Author = "Keybind Manager",
     .RuntimeCompatibility = { REL::Version{ 1, 5, 97, 0 } }
@@ -23,6 +25,28 @@ SKSEPluginInfo(
 namespace {
     const std::filesystem::path directory = "Data/SKSE/Plugins/KeybindDiscovery";
     constexpr std::size_t maxHandles = 4096;
+
+    // CommonLib's logging facade uses spdlog's default logger. Install a
+    // private file sink so the long-running capture can be monitored live.
+    void InitializeLogging()
+    {
+        try {
+            const auto logs = SKSE::log::log_directory();
+            if (!logs) {
+                return;
+            }
+            std::filesystem::create_directories(*logs);
+            const auto path = *logs / "KeybindDiscovery.log";
+            auto sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(path.string(), true);
+            auto logger = std::make_shared<spdlog::logger>("KeybindDiscovery", sink);
+            logger->set_level(spdlog::level::info);
+            logger->flush_on(spdlog::level::info);
+            spdlog::set_default_logger(std::move(logger));
+            SKSE::log::info("KeybindDiscovery 0.2.3 initialized");
+        } catch (const std::exception& error) {
+            SKSE::log::error("Keybind discovery logging initialization: {}", error.what());
+        }
+    }
 
     struct Request {
         std::string digest;
@@ -201,5 +225,6 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse)
         return false;
     }
     SKSE::Init(skse);
+    InitializeLogging();
     return SKSE::GetMessagingInterface()->RegisterListener("SKSE", OnMessage);
 }

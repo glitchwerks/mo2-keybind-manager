@@ -271,6 +271,27 @@ retains incomplete roster status and records the observed manager state.
 See the [native registry reader](../../skse/KeybindDiscovery/src/mcm_capture.cpp)
 and the local NAC test observations in #101.
 
+The first 0.2.2 traversal dispatched the page callbacks but rejected populated
+option buffers. CommonLibSSE-NG 3.6.0's `RE::BSScript::Array::empty()`
+implementation returns `size() > 0`. Version 0.2.3 uses explicit bounded
+array lengths, checks aligned buffer types and lengths, and logs each completed
+menu. See the [native buffer reader](../../skse/KeybindDiscovery/src/mcm_capture.cpp)
+and the local NAC verification recorded in #101.
+
+The 0.2.3 live NAC verification on 2026-12-27 completed all 46 validated
+registrations and 237 page snapshots automatically. The report contained 59
+keymap observations across 19 menus, including 30 visible, enabled, valid
+keycodes across 13 menus and 29 unbound controls. All values were representable.
+Counts are control observations and include repeated controls on the default
+and named pages. Six of the 82 unsupported candidate mods had a loose menu
+provider match, and one had valid-key observations (Fill Her Up - OStim
+Edition v0.5.4), which also appeared in the earlier co-save registration
+measurement. The replacement manager's full roster remains unverified:
+160 attached scripts were observed, and 46 registrations were validated.
+Menu Maid 2's expanded registry is the next coverage gap. The original ESS
+and co-save fingerprints matched after the controlled exit, with four save
+files present before and after the trial (#101).
+
 ### Request and collect a bulk dump
 
 Use the same local build and temporary mod procedure as the runtime resolver.
@@ -285,8 +306,10 @@ python -m tools.probe_mcm_keymaps request '/path/to/selected-save.skse' \
    temporary MO2 mod, alongside the same DLL used for recipient resolution.
    Retain a private copy of the original request.
 2. Launch Skyrim through SKSE in the matching profile and load the selected
-   save. Leave the game in a running state with the Journal closed. The
-   traversal opens each registered configuration programmatically.
+   save. Acknowledge any startup notifications so the game can run with the
+   Journal closed. The traversal opens each registered configuration
+   programmatically. If a notification blocks the readiness window, create
+   a fresh request and reload the same save after preserving the diagnostic.
 3. Collect `SKSE/Plugins/KeybindDiscovery/mcm-runtime.json` from virtual Data.
    MO2 may write the report to Overwrite. Exit without saving and remove the
    temporary files after collecting evidence.

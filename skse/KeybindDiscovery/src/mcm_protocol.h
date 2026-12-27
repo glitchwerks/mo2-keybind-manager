@@ -78,6 +78,21 @@ namespace McmCapture
         return request;
     }
 
+    // CommonLibSSE NG 3.6.0 Array::empty() returns size() > 0. Use actual
+    // lengths when deciding whether a VM array is populated.
+    inline bool BoundedArrayLength(std::size_t length, std::size_t maximum)
+    {
+        return length != 0 && length <= maximum;
+    }
+
+    inline bool AlignedPageBuffers(std::size_t flags, std::size_t labels,
+                                   std::size_t numbers, std::optional<std::size_t> states,
+                                   std::size_t maximum)
+    {
+        return BoundedArrayLength(flags, maximum) && labels == flags &&
+            numbers == flags && (!states || *states == flags);
+    }
+
     inline bool IsAuthoritativeRoster(bool stockConsistent, std::size_t extras,
                                       bool replacementRoster, bool managerBusy)
     {

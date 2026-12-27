@@ -213,11 +213,6 @@ namespace McmCapture
             }
             return std::nullopt;
         }
-        ArrayPtr Buffer(const ObjPtr& object, const char* name)
-        {
-            return GetArray(FindVariable(object, name));
-        }
-
         bool IsScript(const Object& object, const char* name)
         {
             const RE::BSFixedString target(name);
@@ -237,7 +232,8 @@ namespace McmCapture
             std::string result = "type=" + std::to_string(
                 static_cast<unsigned>(value->GetType().GetUnmangledRawType()));
             if (auto array = GetArray(value)) {
-                result += ", size=" + std::to_string(array->size());
+                result += ", size=" + std::to_string(array->size()) + ", element_type=" +
+                    std::to_string(static_cast<unsigned>(array->type_info().GetUnmangledRawType()));
             } else if (value->IsArray()) {
                 result += ", null array";
             } else if (value->IsInt()) {
@@ -365,7 +361,7 @@ namespace McmCapture
                 }
             }
             const bool stockReadable = configs && names && configs->size() == names->size() &&
-                !configs->empty() && configs->size() <= maxMenus;
+                BoundedArrayLength(configs->size(), maxMenus);
             int occupied = 0;
             std::set<Object*> seen;
             if (stockReadable) {
@@ -493,6 +489,36 @@ namespace McmCapture
             }
         }
 
+        // Record the retrieved VM variable alongside its array and lookup
+        // method. Do not accept a value merely because its array is allocated.
+        struct OptionBuffer
+        {
+            MaybeValue value;
+            ArrayPtr array;
+            std::string lookup;
+        };
+
+        OptionBuffer ObserveBuffer(const ObjPtr& object, const char* name)
+        {
+            OptionBuffer result;
+            result.value = FindVariable(object, name, &result.lookup);
+            result.array = GetArray(result.value);
+            return result;
+        }
+
+        bool IsArrayOf(const OptionBuffer& buffer, RE::BSScript::TypeInfo::RawType arrayType,
+                       RE::BSScript::TypeInfo::RawType elementType)
+        {
+            return buffer.value && buffer.array &&
+                buffer.value->GetType().GetUnmangledRawType() == arrayType &&
+                buffer.array->type_info().GetUnmangledRawType() == elementType;
+        }
+
+        std::string DescribeBuffer(const char* name, const OptionBuffer& buffer)
+        {
+            return std::string(name) + " (" + buffer.lookup + ", " + Describe(buffer.value) + ")";
+        }
+
         // Read the SkyUI page buffers only after the Papyrus stack returned.
         void ReadPage(Scan& scan, Page& page, const ObjPtr& object)
         {
@@ -501,14 +527,26 @@ namespace McmCapture
                 Text(FindVariable(object, "_currentPage")) != page.name) {
                 throw std::runtime_error("Callback did not leave the requested page selected");
             }
-            auto flags = Buffer(object, "_optionFlagsBuf");
-            auto labels = Buffer(object, "_textBuf");
-            auto numbers = Buffer(object, "_numValueBuf");
-            auto states = Buffer(object, "_stateOptionMap");
-            if (!flags || !labels || !numbers || flags->empty() || flags->size() > maxSlots ||
-                labels->size() != flags->size() || numbers->size() != flags->size() ||
-                (states && states->size() != flags->size())) {
-                throw std::runtime_error("SkyUI option buffers unavailable or mismatched");
+            using RawType = RE::BSScript::TypeInfo::RawType;
+            auto flagsInfo = ObserveBuffer(object, "_optionFlagsBuf");
+            auto labelsInfo = ObserveBuffer(object, "_textBuf");
+            auto numbersInfo = ObserveBuffer(object, "_numValueBuf");
+            auto statesInfo = ObserveBuffer(object, "_stateOptionMap");
+            const auto& flags = flagsInfo.array;
+            const auto& labels = labelsInfo.array;
+            const auto& numbers = numbersInfo.array;
+            const auto& states = statesInfo.array;
+            if (!IsArrayOf(flagsInfo, RawType::kIntArray, RawType::kInt) ||
+                !IsArrayOf(labelsInfo, RawType::kStringArray, RawType::kString) ||
+                !IsArrayOf(numbersInfo, RawType::kFloatArray, RawType::kFloat) ||
+                (states && !IsArrayOf(statesInfo, RawType::kStringArray, RawType::kString)) ||
+                !AlignedPageBuffers(flags->size(), labels->size(), numbers->size(),
+                    states ? std::optional<std::size_t>(states->size()) : std::nullopt, maxSlots)) {
+                throw std::runtime_error("SkyUI option buffers unavailable or mismatched: " +
+                    DescribeBuffer("_optionFlagsBuf", flagsInfo) + "; " +
+                    DescribeBuffer("_textBuf", labelsInfo) + "; " +
+                    DescribeBuffer("_numValueBuf", numbersInfo) + "; " +
+                    DescribeBuffer("_stateOptionMap", statesInfo));
             }
             bool invalidKey = false;
             for (RE::BSScript::Array::size_type i = 0; i < flags->size(); ++i) {
@@ -774,6 +812,13 @@ namespace McmCapture
                     return page.status == "complete";
                 });
                 menu.status = complete ? "complete" : "partial";
+                std::size_t menuOptions = 0;
+                for (const auto& page : menu.pages) {
+                    menuOptions += page.options.size();
+                }
+                SKSE::log::info("MCM capture menu {}/{} [{}] {}: {}, {} pages, {} keymaps",
+                    scan.menuIndex + 1, scan.registry.menus.size(), menu.script, menu.name,
+                    menu.status, menu.pages.size(), menuOptions);
                 ++scan.menuIndex;
                 NextMenu(scan);
                 return;
