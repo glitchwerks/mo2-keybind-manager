@@ -1,6 +1,6 @@
 # Keybind Manager architecture
 
-This guide covers the 1.5.0 MO2 plugin (#69) and the optional 0.2.0
+This guide covers the 1.6.0 MO2 plugin (#97) and the optional 0.2.0
 Magelight viewer.
 For installation see the [README](../../README.md#install). For tests
 and releases see [Contributing](../CONTRIBUTING.md). Version sources are
