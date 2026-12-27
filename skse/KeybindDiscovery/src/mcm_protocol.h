@@ -78,6 +78,12 @@ namespace McmCapture
         return request;
     }
 
+    inline bool IsAuthoritativeRoster(bool stockConsistent, std::size_t extras,
+                                      bool replacementRoster, bool managerBusy)
+    {
+        return stockConsistent && extras == 0 && !replacementRoster && !managerBusy;
+    }
+
     inline bool IsKeyMap(std::uint32_t packed)
     {
         return (packed & 0xFF) == 7;

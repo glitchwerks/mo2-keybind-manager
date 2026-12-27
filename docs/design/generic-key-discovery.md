@@ -262,6 +262,15 @@ and preserves the observed registration ID. Its report is incomplete because
 an external native registry may contain additional menus. The private runtime
 reports and verified unchanged save fingerprints remain local (#101).
 
+The 0.2.1 retry reached the matching save and reported that the manager stayed
+in its `BUSY` state for the full readiness window. Menu Maid 2's manager
+defines a `BUSY` state with an empty cleanup implementation and rejects new
+registrations in that state. The 0.2.2 prototype can inspect a `BUSY` manager
+after its registration evidence and state remain stable. This classification
+retains incomplete roster status and records the observed manager state.
+See the [native registry reader](../../skse/KeybindDiscovery/src/mcm_capture.cpp)
+and the local NAC test observations in #101.
+
 ### Request and collect a bulk dump
 
 Use the same local build and temporary mod procedure as the runtime resolver.

@@ -37,6 +37,10 @@ int main()
     Check(IsPlaceholderPage("none") && IsPlaceholderPage("NoNe") &&
           !IsPlaceholderPage("") && !IsPlaceholderPage("none other"),
           "recognize unused named-page slots like SkyUI");
+    Check(IsAuthoritativeRoster(true, 0, false, false), "stable stock roster");
+    Check(!IsAuthoritativeRoster(true, 0, false, true), "busy roster is incomplete");
+    Check(!IsAuthoritativeRoster(true, 1, false, false), "extra registration is incomplete");
+    Check(!IsAuthoritativeRoster(true, 0, true, false), "replacement roster is incomplete");
     Menu menu;
     menu.registryIndex = 27;
     menu.registrationId = 128;
@@ -50,9 +54,10 @@ int main()
     page.options.push_back({ 5, "Setting", "$Key\n\"", -1, 4 });
     menu.pages.push_back(page);
     std::ostringstream output;
-    WriteJson(output, *request, false, "External roster unverified", { menu }, "registered_instances", "missing arrays");
+    WriteJson(output, *request, false, "External roster unverified", { menu }, "registered_instances", "manager state=BUSY; missing arrays");
     auto result = output.str();
     Check(result.find("\"roster_source\": \"registered_instances\"") != std::string::npos, "roster provenance");
+    Check(result.find("manager state=BUSY") != std::string::npos, "manager state provenance");
     Check(result.find("\"registration_id\": 128") != std::string::npos, "raw registration id");
     Check(result.find("\"complete\": false") != std::string::npos, "partial roster");
     Check(result.find("\"registry_index\": 27") != std::string::npos, "registration slot");

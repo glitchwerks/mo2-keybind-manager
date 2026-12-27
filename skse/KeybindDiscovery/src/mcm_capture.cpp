@@ -337,16 +337,19 @@ namespace McmCapture
             if (!result.manager) {
                 throw std::runtime_error("No attached MCM config manager");
             }
-            if (result.manager->currentState == "BUSY") {
-                throw std::runtime_error("MCM manager is updating");
-            }
+            // Replacement managers can retain BUSY while the Journal is closed.
+            // Do not mutate that state. A repeated, stable sample is useful as
+            // registration evidence but never proves the authoritative roster.
+            const auto managerState = CheckedText(result.manager->currentState);
+            const bool managerBusy = RE::BSFixedString(managerState) == "BUSY";
             std::string configLookup, nameLookup, countLookup;
             const auto configValue = FindVariable(result.manager, "_modConfigs", &configLookup);
             const auto nameValue = FindVariable(result.manager, "_modNames", &nameLookup);
             const auto count = FindVariable(result.manager, "_configCount", &countLookup);
             auto configs = GetArray(configValue);
             auto names = GetArray(nameValue);
-            const auto layout = "_modConfigs (" + configLookup + ", " + Describe(configValue) +
+            const auto layout = "manager state=" + (managerState.empty() ? std::string("<default>") : managerState) +
+                "; _modConfigs (" + configLookup + ", " + Describe(configValue) +
                 "), _modNames (" + nameLookup + ", " + Describe(nameValue) +
                 "), _configCount (" + countLookup + ", " + Describe(count) + ")";
             bool replacementRoster = false;
@@ -400,7 +403,10 @@ namespace McmCapture
                     AddMenu(result, candidate, DescribeMenu(candidate, 0, {}));
                 }
             }
-            if (stockConsistent && extras == 0 && !replacementRoster) {
+            if (managerState != CheckedText(result.manager->currentState)) {
+                throw std::runtime_error("MCM manager state changed during registry sample");
+            }
+            if (IsAuthoritativeRoster(stockConsistent, extras, replacementRoster, managerBusy)) {
                 result.source = "manager_arrays";
                 result.consistent = true;
                 result.detail = layout;
@@ -412,6 +418,7 @@ namespace McmCapture
                 std::to_string(candidates.size()) + ", validated registrations=" +
                 std::to_string(validated) + ", beyond usable arrays=" + std::to_string(extras) +
                 "; " + (replacementRoster ? std::string("manager exposes SyncConfigs; ") : std::string{}) +
+                (managerBusy ? std::string("manager remains BUSY; ") : std::string{}) +
                 "native or replacement manager roster is unverified";
             result.consistent = !result.menus.empty();
 
@@ -441,7 +448,7 @@ namespace McmCapture
         bool SameRegistry(const Registry& first, const Registry& second)
         {
             if (!first.consistent || !second.consistent || first.source != second.source || first.manager.get() != second.manager.get() ||
-                first.objects.size() != second.objects.size()) {
+                first.objects.size() != second.objects.size() || first.detail != second.detail) {
                 return false;
             }
             for (std::size_t i = 0; i < first.objects.size(); ++i) {
