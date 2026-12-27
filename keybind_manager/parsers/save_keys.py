@@ -1,21 +1,80 @@
-"""Read verified quest auto-properties from Skyrim SE Papyrus instances."""
+"""Read verified integer members from Skyrim SE Papyrus instances."""
 
 from __future__ import annotations
 
 import os
 import struct
 import zlib
+from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
+from enum import StrEnum
 
 from ..keycodes import is_valid_code
 from ..model import GAMEPLAY, BindStatus, Keybind, KeyChord, ParseResult, SetIn, SourceRef
 from ..vfs import Vfs, read_error
-from .ess import Reader, Save, read_save
+from .ess import LIMIT, Reader, Save, read_save
 from .plugin_defaults import Rule, rules_for
 
 
-def _slot(reader: Reader, rule: Rule) -> tuple[int, int, int]:
-    """Find the declared integer and count inherited members before it."""
+@dataclass(frozen=True)
+class MemberQuery:
+    """Exact attached script, declaring class and serialized member name.
+
+    ``form`` is a resolved, save-local full or light FormID. An auto-property
+    uses its backing member (for example ``::PresetKey_var``). The caller
+    establishes the binding semantics and the identity of the target form.
+    """
+
+    form: int
+    script: str
+    declaring_script: str
+    member: str
+
+
+class MemberIssue(StrEnum):
+    """Why an exact query could not establish a saved integer."""
+
+    MISSING_SCRIPT = "missing_script"
+    AMBIGUOUS_SCRIPT = "ambiguous_script"
+    INVALID_HIERARCHY = "invalid_hierarchy"
+    MISSING_MEMBER = "missing_member"
+    AMBIGUOUS_MEMBER = "ambiguous_member"
+    NON_INTEGER = "non_integer"
+    UNSUPPORTED_FORM = "unsupported_form"
+    MISSING_INSTANCE = "missing_instance"
+    AMBIGUOUS_INSTANCE = "ambiguous_instance"
+    MISSING_DATA = "missing_data"
+    INVALID_DATA = "invalid_data"
+    MALFORMED_SAVE = "malformed_save"
+
+
+@dataclass(frozen=True)
+class MemberResult:
+    """Raw signed integer, or an unresolved reason and diagnostic detail."""
+
+    value: int | None = None
+    reason: MemberIssue | None = None
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class _MemberSlot:
+    script: int
+    index: int
+    total: int
+
+
+@dataclass(frozen=True, slots=True)
+class _ClassLayout:
+    offset: int
+    total: int
+    enter: int
+    leave: int
+
+
+def _definitions(reader: Reader) -> tuple[list[bytes], dict[int, tuple[int, memoryview]]]:
+    """Index script definitions while retaining views of the member tables."""
     if reader.short() not in (2, 3, 4, 5, 6):
         raise ValueError("unsupported Papyrus version")
     count = reader.uint()
@@ -23,52 +82,130 @@ def _slot(reader: Reader, rule: Rule) -> tuple[int, int, int]:
         raise ValueError("unsupported Papyrus string count")
     strings = [reader.string().lower() for _ in range(count)]
     definitions = {}
-    for _ in range(reader.uint()):
+    count = reader.uint()
+    if count > len(strings):
+        raise ValueError("invalid script definition count")
+    for _ in range(count):
         name, parent = reader.uint(), reader.uint()
+        if name >= len(strings) or parent >= len(strings):
+            raise ValueError("invalid script definition name or parent index")
         if name in definitions:
             raise ValueError("duplicate script definition")
         definitions[name] = parent, reader.take(reader.uint() * 8)
-    target_script = rule.script.lower().encode()
-    names = [i for i in definitions if strings[i] == target_script]
-    if len(names) != 1:
-        raise ValueError("missing or ambiguous script definition")
-    script = current = names[0]
+    return strings, definitions
+
+
+def _layouts(
+    scripts: Iterable[int], strings: list[bytes], definitions: dict[int, tuple[int, memoryview]]
+) -> dict[int, _ClassLayout]:
+    """Index reachable ancestors once and label each valid rooted hierarchy.
+
+    Every script contributes at most one parent edge. Iterative depth-first
+    traversal assigns base-first member offsets and a half-open subtree
+    interval per class. An ancestor check is then a constant-space interval
+    comparison, even when many queries share a long inheritance chain. Missing
+    parents and cycles have no valid root, so those classes receive no layout.
+    """
     seen = set()
-    slot = None
-    total = 0
-    target = f"::{rule.prop}_var".lower().encode()
-    while strings[current]:
-        if current in seen or current not in definitions:
-            raise ValueError("invalid script hierarchy")
-        seen.add(current)
-        parent, fields = definitions[current]
-        if current == script:
-            for i, (name, kind) in enumerate(struct.iter_unpack("<II", fields)):
-                if strings[name] == target:
-                    if slot is not None or strings[kind] != b"int":
-                        raise ValueError("expected one integer auto-property")
-                    slot = i
-        elif slot is not None:
-            slot += len(fields) // 8
-        total += len(fields) // 8
-        current = parent
-    if slot is None:
-        raise ValueError("missing auto-property")
-    return script, slot, total
+    children = defaultdict(list)
+    roots = []
+    for script in scripts:
+        current = script
+        while current not in seen and current in definitions and strings[current]:
+            seen.add(current)
+            parent = definitions[current][0]
+            if strings[parent]:
+                children[parent].append(current)
+            else:
+                roots.append(current)
+            current = parent
+
+    layouts = {}
+    pending = [(root, 0, None) for root in roots]
+    ordinal = 0
+    while pending:
+        script, offset, enter = pending.pop()
+        total = offset + len(definitions[script][1]) // 8
+        if enter is not None:
+            layouts[script] = _ClassLayout(offset, total, enter, ordinal)
+        else:
+            pending.append((script, offset, ordinal))
+            ordinal += 1
+            pending.extend((child, total, None) for child in children.get(script, ()))
+    return layouts
 
 
-def _instance(reader: Reader, save: Save, script: int, form: int) -> tuple[int, int]:
-    """Match both script and attached quest, independent of file order."""
-    count = reader.uint()
-    records = reader.take(count * 20)
-    match = None
-    for eid, name, ref in struct.iter_unpack("<QI4x3sx", records):
-        if name == script and save.resolve(int.from_bytes(ref, "big")) == form:
-            if match is not None:
-                raise ValueError("ambiguous quest instance")
-            match = eid
-    if not match:
-        raise ValueError("quest instance not found")
+def _member_slots(
+    reader: Reader, queries: tuple[MemberQuery, ...], results: dict[MemberQuery, MemberResult]
+) -> dict[MemberQuery, _MemberSlot]:
+    """Index only requested declarations and resolve each exact inherited slot."""
+    strings, definitions = _definitions(reader)
+    requested = {
+        name.encode().lower()
+        for query in queries
+        for name in (query.script, query.declaring_script)
+    }
+    scripts = defaultdict(list)
+    for script in definitions:
+        name = strings[script]
+        if name in requested:
+            scripts[name].append(script)
+
+    resolved = {}
+    wanted = defaultdict(set)
+    for query in queries:
+        if not 0 < query.form < 0xFF000000:
+            results[query] = MemberResult(reason=MemberIssue.UNSUPPORTED_FORM)
+            continue
+        attached = scripts.get(query.script.encode().lower(), [])
+        declaring = scripts.get(query.declaring_script.encode().lower(), [])
+        if not attached or not declaring:
+            results[query] = MemberResult(reason=MemberIssue.MISSING_SCRIPT)
+        elif len(attached) != 1 or len(declaring) != 1:
+            results[query] = MemberResult(reason=MemberIssue.AMBIGUOUS_SCRIPT)
+        else:
+            member = query.member.encode().lower()
+            resolved[query] = attached[0], declaring[0], member
+            wanted[declaring[0]].add(member)
+
+    # A declaring class can be shared by many attached instances and queries.
+    # Inspect its table once, storing only the requested fields.
+    members = {}
+    for declaring, names in wanted.items():
+        for index, (name, kind) in enumerate(struct.iter_unpack("<II", definitions[declaring][1])):
+            member = strings[name]
+            if member in names:
+                key = declaring, member
+                if key in members:
+                    members[key] = MemberResult(reason=MemberIssue.AMBIGUOUS_MEMBER)
+                elif strings[kind] != b"int":
+                    members[key] = MemberResult(reason=MemberIssue.NON_INTEGER)
+                else:
+                    members[key] = index
+
+    layouts = _layouts((attached for attached, _, _ in resolved.values()), strings, definitions)
+    slots = {}
+    for query, (attached, declaring, member) in resolved.items():
+        layout = layouts.get(attached)
+        declaration = layouts.get(declaring)
+        field = members.get((declaring, member))
+        if (
+            layout is None
+            or declaration is None
+            or not declaration.enter <= layout.enter < declaration.leave
+        ):
+            results[query] = MemberResult(reason=MemberIssue.INVALID_HIERARCHY)
+        elif isinstance(field, MemberResult):
+            results[query] = field
+        elif field is None:
+            results[query] = MemberResult(reason=MemberIssue.MISSING_MEMBER)
+        else:
+            slots[query] = _MemberSlot(attached, declaration.offset + field, layout.total)
+    return slots
+
+
+def _skip_instance_sections(reader: Reader) -> None:
+    """Advance past the tables between instance headers and serialized members."""
     reader.take(reader.uint() * 12)  # references
     for _ in range(reader.uint()):  # arrays
         reader.take(8)
@@ -78,15 +215,56 @@ def _instance(reader: Reader, save: Save, script: int, form: int) -> tuple[int, 
         reader.take(4)
     reader.take(4)  # runtime
     reader.take(reader.uint() * 5)  # active scripts
-    return match, count
+
+
+def _instances(
+    reader: Reader,
+    save: Save,
+    slots: dict[MemberQuery, _MemberSlot],
+    results: dict[MemberQuery, MemberResult],
+) -> tuple[dict[int, list[MemberQuery]], int]:
+    """Match exact form/script pairs and reject duplicate target instance IDs."""
+    count = reader.uint()
+    records = reader.take(count * 20)
+    wanted = {(slot.script, query.form) for query, slot in slots.items()}
+    scripts = {slot.script for slot in slots.values()}
+    matches = {}
+    for eid, name, ref in struct.iter_unpack("<QI4x3sx", records):
+        if name not in scripts:
+            continue
+        identity = name, save.resolve(int.from_bytes(ref, "big"))
+        if identity in wanted:
+            matches[identity] = None if identity in matches else eid
+
+    # A repeated ID could belong to a different, unrequested form/script pair
+    # as well. Validate selected IDs in the shared bounded header view without
+    # retaining a potentially enormous index of unrelated instances.
+    selected = {eid for eid in matches.values() if eid}
+    seen = set()
+    duplicates = set()
+    for (eid,) in struct.iter_unpack("<Q12x", records):
+        if eid in selected:
+            if eid in seen:
+                duplicates.add(eid)
+            seen.add(eid)
+    instances = defaultdict(list)
+    for query, slot in slots.items():
+        identity = slot.script, query.form
+        eid = matches.get(identity)
+        if identity in matches and (eid is None or eid in duplicates):
+            results[query] = MemberResult(reason=MemberIssue.AMBIGUOUS_INSTANCE)
+        elif not eid:
+            results[query] = MemberResult(reason=MemberIssue.MISSING_INSTANCE)
+        else:
+            instances[eid].append(query)
+    _skip_instance_sections(reader)
+    return instances, count
 
 
 def _value(reader: Reader, selected: bool) -> int | None:
-    """Advance by the serialized type. Only a Papyrus Int can be a key."""
+    """Advance by the serialized type, yielding only selected integer values."""
     kind = reader.byte()
-    if selected:
-        if kind != 3:
-            raise ValueError("saved property is not an integer")
+    if selected and kind == 3:
         return int.from_bytes(reader.take(4), "little", signed=True)
     if kind in (0, 2, 3, 4, 5):
         reader.take(4)
@@ -99,26 +277,80 @@ def _value(reader: Reader, selected: bool) -> int | None:
     return None
 
 
-def saved_code(save: Save, rule: Rule) -> int:
-    """Read the matching instance data by ID and verified member index."""
-    form = save.form_id(rule.plugin, rule.local)
-    reader = Reader(save.papyrus)
-    script, slot, total = _slot(reader, rule)
-    target, count = _instance(reader, save, script, form)
-    code = None
+def _read_instance_data(
+    reader: Reader,
+    instances: dict[int, list[MemberQuery]],
+    count: int,
+    slots: dict[MemberQuery, _MemberSlot],
+    results: dict[MemberQuery, MemberResult],
+) -> None:
+    """Scan serialized instance data once, reading only verified member slots."""
+    seen = set()
     for _ in range(count):
         eid = int.from_bytes(reader.take(8), "little")
         flags = reader.byte()
         reader.take(12 if flags & 4 else 8)  # state and extra fields
         size = reader.uint()
-        if eid == target and (size != total or code is not None):
-            raise ValueError("ambiguous or inconsistent instance data")
+        queries = instances.get(eid, ())
+        targets = defaultdict(list)
+        if queries:
+            if eid in seen or size != slots[queries[0]].total:
+                for query in queries:
+                    results[query] = MemberResult(reason=MemberIssue.INVALID_DATA)
+            else:
+                for query in queries:
+                    targets[slots[query].index].append(query)
+            seen.add(eid)
         for index in range(size):
-            value = _value(reader, eid == target and index == slot)
-            if value is not None:
-                code = value
+            selected = targets.get(index, ())
+            value = _value(reader, bool(selected))
+            for query in selected:
+                results[query] = (
+                    MemberResult(value=value)
+                    if value is not None
+                    else MemberResult(reason=MemberIssue.NON_INTEGER)
+                )
+    for eid, queries in instances.items():
+        if eid not in seen:
+            for query in queries:
+                results[query] = MemberResult(reason=MemberIssue.MISSING_DATA)
+
+
+def read_int_members(save: Save, queries: Iterable[MemberQuery]) -> dict[MemberQuery, MemberResult]:
+    """Resolve a batch of exact integer members with one shared Papyrus scan.
+
+    Only static forms are supported. Unknown member values remain unresolved;
+    malformed serialized data invalidates the batch, including earlier reads.
+    Raw integers are returned without inferring their keybind semantics.
+    """
+    unique = tuple(dict.fromkeys(queries))
+    if not unique:
+        return {}
+    results = {}
+    reader = Reader(save.papyrus)
+    try:
+        if len(save.papyrus) > LIMIT:
+            raise ValueError("Papyrus data exceeds the 128 MiB limit")
+        slots = _member_slots(reader, unique, results)
+        instances, count = _instances(reader, save, slots, results)
+        _read_instance_data(reader, instances, count, slots, results)
+    except (ValueError, IndexError, struct.error) as exc:
+        return {
+            query: MemberResult(reason=MemberIssue.MALFORMED_SAVE, detail=str(exc))
+            for query in unique
+        }
+    return results
+
+
+def saved_code(save: Save, rule: Rule) -> int:
+    """Read the verified rule's auto-property and validate it as a keycode."""
+    query = MemberQuery(
+        save.form_id(rule.plugin, rule.local), rule.script, rule.script, f"::{rule.prop}_var"
+    )
+    result = read_int_members(save, [query])[query]
+    code = result.value
     if code is None:
-        raise ValueError("missing quest data")
+        raise ValueError(result.detail or str(result.reason).replace("_", " "))
     if not is_valid_code(code) and code not in (-1, 0, 255):
         raise ValueError(f"invalid saved key code {code}")
     return code
