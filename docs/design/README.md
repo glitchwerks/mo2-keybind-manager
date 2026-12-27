@@ -17,6 +17,13 @@ See `keybind_manager/plugin_tools.py:L19-L48` and `L81-L96`,
 `keybind_manager/ui/dialog.py:L47-L67`, `L526-L582` and `L1003-L1029`, and
 `keybind_manager/viewer.py:L18-L52`.
 
+The dialog starts on a dedicated scanning page with the profile and a close
+action. The first successful scan applies the restored settings, counts,
+warnings and filtered rows before presenting the main page. Initial capture
+or worker failures expose a retry on the scanning page. Subsequent rescans
+display the scan status in the table while retaining the surrounding controls
+and choices (#93).
+
 ### Capture and file priority
 
 [OrganizerVfs](../../keybind_manager/vfs.py) sorts Data file origins with
