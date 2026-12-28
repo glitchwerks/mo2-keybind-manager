@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from .pex import Operand, PexObject, PexScript
-from .pex_keymaps import _predecessors, find_keymap_calls
+from .pex_keymaps import KeymapCandidate, _predecessors, find_keymap_calls
 
 MAX_JSON_BYTES = 16 * 1024 * 1024
 
@@ -56,6 +56,7 @@ def find_jsonutil_keymaps(
     jsonutil: PexObject | None,
     *,
     ancestors: Mapping[str, PexObject] | None = None,
+    keymaps: Iterable[KeymapCandidate] | None = None,
 ) -> tuple[JsonUtilKeymap, ...]:
     """Prove direct native GetIntValue results consumed by typed MCM calls.
 
@@ -65,10 +66,10 @@ def find_jsonutil_keymaps(
     """
     if not _native_contract(jsonutil):
         return ()
+    if keymaps is None:
+        keymaps = find_keymap_calls(script, ancestors=ancestors)
     candidates = {
-        (c.script, c.function, c.state, c.offset): c
-        for c in find_keymap_calls(script, ancestors=ancestors)
-        if c.kind == "keymap"
+        (c.script, c.function, c.state, c.offset): c for c in keymaps if c.kind == "keymap"
     }
     results = []
     for obj in script.objects:

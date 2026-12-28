@@ -687,7 +687,7 @@ class KeybindDialog(QDialog):
             return
         try:
             path = self._refresh_saves()
-            snap = capture(self._vfs_source())
+            snap = capture(self._vfs_source(), include_save_sources=bool(path))
         except Exception as exc:  # noqa: BLE001 - an organizer failure must not close MO2
             self._failed(f"{type(exc).__name__}: {exc}")
             self._enable_scan_controls()

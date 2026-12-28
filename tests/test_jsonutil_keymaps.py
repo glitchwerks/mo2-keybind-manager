@@ -121,8 +121,12 @@ class TestJsonUtilKeymaps(unittest.TestCase):
         ) as root:
             layers = [("Overwrite", Path(root, "overwrite")), ("Mod", Path(root, "mod"))]
             with (
-                patch("tools.probe_jsonutil_keymaps.script_static_forms", return_value={}),
-                patch("tools.probe_jsonutil_keymaps.read_typed_members", return_value={}),
+                patch(
+                    "keybind_manager.parsers.jsonutil_values.script_static_forms", return_value={}
+                ),
+                patch(
+                    "keybind_manager.parsers.jsonutil_values.read_typed_members", return_value={}
+                ),
             ):
                 (row,) = observe([("Mod", "a" * 64, site)], None, layers)
                 with self.assertRaisesRegex(ValueError, "byte budget"):

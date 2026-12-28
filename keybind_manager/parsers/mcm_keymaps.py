@@ -25,6 +25,7 @@ from .mcm_common import (
 )
 
 KIND = "MCM keymap"
+SAVE_LIMIT_SUFFIX = " MCM keymap(s) stored in the save (GlobalValue/PropertyValue)"
 
 
 class _Value:
@@ -123,7 +124,7 @@ class McmKeymapsParser:
             result.cant_read.append(
                 CantRead(
                     mod.owner,
-                    f"{len(save)} MCM keymap(s) stored in the save (GlobalValue/PropertyValue)",
+                    f"{len(save)}{SAVE_LIMIT_SUFFIX}",
                 )
             )
         controls = [c for c in mod.keymaps if c.source == SRC_INI]

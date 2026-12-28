@@ -1,18 +1,25 @@
-"""Diagnostic resolution of MCM Helper keymaps with proven ESS property identity."""
+"""Resolve declared MCM Helper keymaps from exact ESS global and property values."""
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+import struct
+from collections import defaultdict
+from dataclasses import dataclass, replace
 from enum import StrEnum
+from math import isfinite
 
 from ..keycodes import is_unbound, is_valid_code
-from .ess import Save
-from .mcm_common import SavedValueSource
-from .save_keys import MemberIssue, MemberQuery, read_int_members
+from ..vfs import Vfs
+from .ess import LIMIT, Reader, Save
+from .mcm_common import KeymapControl, McmMod, SavedValueSource
+from .pex import PexObject
+from .pex_inventory import PexInventory
+from .save_keys import MemberIssue, MemberQuery, _definitions, read_int_members
 
 _PLUGIN = re.compile(r'[^<>:"/\\|?*\x00-\x1f]+\.es[mpl]', re.IGNORECASE)
 _LOCAL_FORM = re.compile(r"(?:0[xX])?[0-9a-fA-F]{1,6}")
+_MAX_ATTACHMENTS = 65_536
 
 
 @dataclass(frozen=True)
@@ -165,3 +172,293 @@ def read_saved_value(
             SavedPropertyIssue.INVALID_CODE, f"unsupported keycode {result.value}", query
         )
     return SavedPropertyResult(source.reset_value, result.value, query)
+
+
+@dataclass(frozen=True)
+class RecoveredMcmControl:
+    """Resolution of one declared keymap, retaining its identity even if unresolved."""
+
+    mod: McmMod
+    control: KeymapControl
+    value: int | None = None
+    form: int | None = None
+    query: MemberQuery | None = None
+    locator: str = ""
+    reason: str | None = None
+
+
+def _mcm_classes(strings: list[bytes], definitions: dict) -> set[int]:
+    """Identify saved descendants of the MCM Helper config base by exact hierarchy."""
+    bases = [name for name in definitions if strings[name] == b"mcm_configbase"]
+    if len(bases) != 1:
+        return set()
+    children = defaultdict(list)
+    for name, (parent, _) in definitions.items():
+        children[parent].append(name)
+    descendants = set()
+    pending = bases
+    while pending:
+        name = pending.pop()
+        if name not in descendants:
+            descendants.add(name)
+            pending.extend(children[name])
+    return descendants
+
+
+def _plugin_base(form: int) -> int:
+    return form & (0xFFFFF000 if form >= 0xFE000000 else 0xFF000000)
+
+
+@dataclass
+class _Attachments:
+    scripts: dict[int, list[str]]
+    menus: dict[str, list[tuple[int, str]]]
+
+
+def _attachments(save: Save, forms: set[int], folders: set[str]) -> _Attachments:
+    """Index relevant static ESS attachment headers without retaining unrelated instances."""
+    if len(save.papyrus) > LIMIT:
+        raise ValueError("Papyrus data exceeds the 128 MiB limit")
+    reader = Reader(save.papyrus)
+    originals = []
+    strings, definitions = _definitions(reader, originals)
+    descendants = _mcm_classes(strings, definitions)
+    bases = {
+        base: stem
+        for plugin, base in save.plugins.items()
+        if (stem := plugin.decode().rsplit(".", 1)[0].casefold()) in folders
+    }
+    records = reader.take(reader.uint() * 20)
+    scripts = defaultdict(list)
+    menus = defaultdict(list)
+    count = 0
+    for eid, script, ref in struct.iter_unpack("<QI4x3sx", records):
+        form = save.resolve(int.from_bytes(ref, "big"))
+        if form is None or not 0 < form < 0xFF000000:
+            continue
+        folder = bases.get(_plugin_base(form))
+        if form not in forms and folder is None:
+            continue
+        if not eid or script not in definitions:
+            raise ValueError("invalid attachment header for MCM source form")
+        count += 1
+        if count > _MAX_ATTACHMENTS:
+            raise ValueError("MCM attachment inventory budget exceeded")
+        name = originals[script].decode()
+        scripts[form].append(name)
+        if folder is not None and script in descendants:
+            menus[folder].append((form, name))
+    return _Attachments(scripts, menus)
+
+
+class _ScriptProperties:
+    """Reuse exact winning script metadata for all controls and their ancestors."""
+
+    def __init__(self, inventory: PexInventory) -> None:
+        self.inventory = inventory
+        self.objects: dict[str, PexObject | None] = {}
+
+    def hierarchy(self, script: str):
+        seen = set()
+        while script:
+            folded = script.casefold()
+            if folded in seen or len(seen) >= 128:
+                break
+            seen.add(folded)
+            if folded not in self.objects:
+                self.objects[folded] = self.inventory.find_object(script)
+            obj = self.objects[folded]
+            if obj is None:
+                break
+            yield obj
+            script = obj.parent
+
+    def is_config(self, script: str) -> bool:
+        return any(obj.name.casefold() == "mcm_configbase" for obj in self.hierarchy(script))
+
+    def query(self, form: int, script: str, property_name: str) -> MemberQuery | None:
+        for obj in self.hierarchy(script):
+            matches = [
+                prop for prop in obj.properties if prop.name.casefold() == property_name.casefold()
+            ]
+            if not matches:
+                continue
+            if len(matches) != 1:
+                return None
+            prop = matches[0]
+            if (
+                prop.type.casefold() != "int"
+                or not prop.flags & 1
+                or not prop.auto_member
+                or prop.auto_member.casefold() != f"::{prop.name}_var".casefold()
+            ):
+                return None
+            fields = [
+                field
+                for field in obj.fields
+                if field.name.casefold() == prop.auto_member.casefold()
+            ]
+            if len(fields) == 1 and fields[0].type.casefold() == "int":
+                return MemberQuery(form, script, obj.name, fields[0].name)
+            return None
+        return None
+
+
+def _resolve_form(save: Save, locator: str) -> int:
+    plugin, local = _form_parts(locator)
+    form = save.form_id(plugin, local)
+    if not 0 < form < 0xFF000000:
+        raise ValueError("MCM sourceForm is not static")
+    return form
+
+
+def _locator(save: Save, form: int) -> str:
+    base = _plugin_base(form)
+    plugins = [name.decode(errors="replace") for name, slot in save.plugins.items() if slot == base]
+    return f"{plugins[0]}|{form - base:06X}" if len(plugins) == 1 else f"0x{form:08X}"
+
+
+def _property_target(
+    item: RecoveredMcmControl,
+    source: SavedValueSource,
+    attachments: _Attachments,
+    properties: _ScriptProperties,
+) -> tuple[int, str]:
+    form = item.form
+    script = source.script_name
+    if form is None:
+        # MCM Helper ConfigStore.cpp and FormUtil.cpp identify a config by the
+        # original quest plugin's stem. ValueOptionsHandler.cpp substitutes
+        # that quest and config script when the declaration omits them.
+        menus = attachments.menus.get(item.mod.folder.casefold(), [])
+        if len(menus) != 1:
+            raise ValueError("no unique saved MCM config attachment for the exact plugin stem")
+        form, config_script = menus[0]
+        if not properties.is_config(config_script):
+            raise ValueError(
+                "saved config attachment lacks a verified winning MCM_ConfigBase hierarchy"
+            )
+        script = script or config_script
+    attached = attachments.scripts.get(form, [])
+    if script is not None:
+        attached = [name for name in attached if name.casefold() == script.casefold()]
+    # With an explicit source form and no scriptName, ScriptObject::FromForm
+    # selects a script only when exactly one is attached to that form.
+    if len(attached) != 1:
+        raise ValueError("no unique saved script attachment for the MCM source form")
+    return form, attached[0]
+
+
+def _global_value(save: Save, item: RecoveredMcmControl) -> RecoveredMcmControl:
+    raw = None if item.form is None or save.globals is None else save.globals.get(item.form)
+    if raw is None:
+        return replace(item, reason="sourceForm absent from the saved global value table")
+    if not isfinite(raw) or raw != int(raw):
+        return replace(item, reason="saved global value is not a finite integer keycode")
+    value = int(raw)
+    if not (is_valid_code(value) or is_unbound(value)):
+        return replace(item, reason=f"unsupported saved global keycode {value}")
+    return replace(item, value=value)
+
+
+def recover_mcm_saved(
+    _vfs: Vfs, inventory: PexInventory | None, mods: list[McmMod], save: Save
+) -> list[RecoveredMcmControl]:
+    """Resolve MCM Helper keymaps in one header inventory and one typed ESS read.
+
+    Explicit globals require an exact saved FormID. Properties require a
+    matching saved attachment and winning readable Int auto-property. An
+    implicit config quest requires a unique matching original plugin stem and
+    MCM_ConfigBase inheritance in the save and the winning script metadata.
+    Custom getters, unresolved forms, merged-plugin aliases and other value
+    source types remain unresolved.
+    """
+    results = []
+    pending = []
+    for mod in mods:
+        for control in mod.keymaps:
+            source = control.saved_source
+            if source is None:
+                continue
+            item = RecoveredMcmControl(mod, control, locator=source.source_form or mod.folder)
+            if source.invalid_locator_fields:
+                item = replace(
+                    item, reason=f"invalid locator: {', '.join(source.invalid_locator_fields)}"
+                )
+            elif source.source_form is not None:
+                try:
+                    item = replace(item, form=_resolve_form(save, source.source_form))
+                except ValueError as exc:
+                    item = replace(item, reason=str(exc))
+            if item.reason is None:
+                if source.source_type == "GlobalValue":
+                    item = _global_value(save, item)
+                elif source.source_type == "PropertyValueInt":
+                    pending.append(len(results))
+                else:
+                    item = replace(item, reason=f"unsupported value source {source.source_type}")
+            results.append(item)
+    if not pending:
+        return results
+    if inventory is None:
+        for index in pending:
+            results[index] = replace(results[index], reason="winning script inventory unavailable")
+        return results
+
+    try:
+        attachments = _attachments(
+            save,
+            {results[index].form for index in pending if results[index].form is not None},
+            {
+                results[index].mod.folder.casefold()
+                for index in pending
+                if results[index].form is None
+            },
+        )
+    except (UnicodeError, ValueError, struct.error, IndexError) as exc:
+        for index in pending:
+            results[index] = replace(
+                results[index], reason=f"invalid saved attachment inventory: {exc}"
+            )
+        return results
+
+    properties = _ScriptProperties(inventory)
+    queries = []
+    for index in pending:
+        item = results[index]
+        source = item.control.saved_source
+        assert source is not None
+        try:
+            if not source.property_name or not _name(source.property_name):
+                raise ValueError("missing or invalid declared propertyName")
+            form, script = _property_target(item, source, attachments, properties)
+            query = properties.query(form, script, source.property_name)
+            if query is None:
+                raise ValueError(
+                    "declared property lacks a verified winning readable Int auto-property"
+                )
+        except ValueError as exc:
+            results[index] = replace(item, reason=str(exc))
+            continue
+        results[index] = replace(
+            item,
+            form=form,
+            query=query,
+            locator=f"{_locator(save, form)} {query.script}.{query.member}",
+        )
+        queries.append((index, query))
+
+    values = read_int_members(save, (query for _, query in queries))
+    for index, query in queries:
+        result = values[query]
+        value = result.value
+        if type(value) is not int:
+            reason = str(result.reason or MemberIssue.MISSING_DATA)
+            if result.detail:
+                reason += f": {result.detail}"
+            results[index] = replace(results[index], reason=reason)
+        elif not (is_valid_code(value) or is_unbound(value)):
+            results[index] = replace(results[index], reason=f"unsupported saved keycode {value}")
+        else:
+            results[index] = replace(results[index], value=value)
+    return results
