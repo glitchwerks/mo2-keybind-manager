@@ -426,3 +426,34 @@ overlap. A marker indicates the presence of a named
 string in a script and requires inspection to establish a call, a real control
 or its active value. Archived and overridden scripts may differ from those
 observed in the loose inventory (#101).
+
+## Selected-save production scanner
+
+The production path runs only when the dialog has a selected ESS. The UI
+captures active physical Data layers and the archive manifest. The worker
+then resolves winning PEX declarations and current typed values, including
+exact saved globals, saved integer members and verified JSON stores.
+Explicit parser results take precedence. An explicit clear yields an
+unbound row. A plain MCM with recovered controls keeps its partial coverage
+limitation because other pages and computed values may remain unresolved.
+MCM Helper limitations track unresolved declared saved controls. See
+`keybind_manager/parsers/generic_saved.py`, `keybind_manager/parsers/mcm_saved.py`,
+`keybind_manager/scanner.py` and [#103](https://github.com/glitchwerks/mo2-keybind-manager/issues/103).
+
+The 2026-12-27 read-only NAC Save4 measurement used the production scanner
+with a physical profile approximation (3,896 Data layers, 590 active BSA
+archives). It recovered the following additional rows, as recorded in PR
+[#104](https://github.com/glitchwerks/mo2-keybind-manager/pull/104).
+
+| Source | Assigned | Unbound | Owners |
+| --- | ---: | ---: | ---: |
+| Papyrus keymap | 35 | 33 | 20 |
+| Papyrus JSON keymap | 1 | 4 | 1 |
+| MCM Helper saved keymap | 1 | 0 | 1 |
+| Total | 37 | 37 | 22 |
+
+The production worker scan took 27.01 seconds. The snapshot reported no
+missing paths and six candidate scripts were unreadable or unsupported.
+Twenty-one owners remained partially read. The selected ESS and SKSE co-save
+hashes were unchanged. The profile approximation is separate evidence from
+the actual MO2 dialog live verification tracked in #103.
