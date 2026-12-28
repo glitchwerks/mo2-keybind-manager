@@ -272,6 +272,74 @@ class TestPassiveReport(unittest.TestCase):
         self.assertTrue(result.events[0]["during_load"])
         self.assertFalse(result.events[1]["during_load"])
 
+    def _registry_report(self):
+        report = self._hook_report()
+        report["plugin_version"] = "0.3.2"
+        report["capabilities"].append(
+            {"name": "registration_snapshot", "status": "observed", "detail": "synthetic"}
+        )
+        report["events"].extend(
+            [
+                {
+                    "seq": 3,
+                    "kind": "registration_snapshot",
+                    "operation": "subscription",
+                    "receiver_handle": "0000000100123456",
+                    "raw_key": 38,
+                    "detail": "SKSE key registry membership at snapshot; "
+                    "recipient is current raw VM handle",
+                },
+                {
+                    "seq": 4,
+                    "kind": "registration_snapshot",
+                    "operation": "subscription",
+                    "receiver_handle": "0000000100123456",
+                    "control": "Activate",
+                    "detail": "SKSE control registry membership at snapshot; "
+                    "recipient is current raw VM handle",
+                },
+            ]
+        )
+        return report
+
+    def test_registry_snapshot_producer_accepts_raw_membership(self):
+        result = self._read_producer(self._registry_report())
+        self.assertEqual(result.plugin_version, "0.3.2")
+        self.assertEqual(result.events[2]["receiver_handle"], "0000000100123456")
+        self.assertEqual(result.events[3]["control"], "Activate")
+        self.assertFalse(result.identity_verified)
+
+    def test_registry_snapshot_rejects_invalid_membership(self):
+        for fields in (
+            {"control": "Activate"},
+            {"raw_key": None},
+            {"receiver_handle": None},
+            {"saved_handle": "0000000100123456"},
+            {"receiver_form_id": 0x123456},
+            {"caller_script": "Unverified"},
+            {"attached_script": "Unverified"},
+            {"detail": "unverified statement"},
+        ):
+            with self.subTest(fields=fields):
+                report = self._registry_report()
+                report["events"][2].update(fields)
+                with self.assertRaises(ValueError):
+                    self._read_producer(report)
+
+    def test_registry_snapshot_requires_version_capability_and_unique_rows(self):
+        for update in (
+            lambda report: report.update(plugin_version="0.3.1"),
+            lambda report: report["capabilities"].pop(),
+            lambda report: report["capabilities"][-1].update(status="unavailable"),
+            lambda report: report["events"].append(dict(report["events"][2], seq=5)),
+            lambda report: report.update(skse_version="2.0.19"),
+        ):
+            with self.subTest(update=update):
+                report = self._registry_report()
+                update(report)
+                with self.assertRaises(ValueError):
+                    self._read_producer(report)
+
     def test_registration_summary_counts_candidates_and_never_confirms_mutations(self):
         from keybind_manager.parsers.skse_registration import Registration
         from tools.probe_passive_keybinds import summarize_registration_calls

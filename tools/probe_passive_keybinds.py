@@ -31,10 +31,16 @@ CAPABILITIES = {
     "registration_hook",
     "passive_mcm",
 }
+REGISTRY_SNAPSHOT_CAPABILITY = "registration_snapshot"
+REGISTRY_SNAPSHOT_DETAILS = {
+    "raw_key": "SKSE key registry membership at snapshot; recipient is current raw VM handle",
+    "control": "SKSE control registry membership at snapshot; recipient is current raw VM handle",
+}
 KINDS = {
     "recipient": {"resolve"},
     "control_map": {"mapping"},
     "native_descriptor": {"descriptor"},
+    REGISTRY_SNAPSHOT_CAPABILITY: {"subscription"},
     "registration_change": {
         "register_key",
         "unregister_key",
@@ -58,6 +64,7 @@ EVENT_CAPABILITY = {
     "control_map": "control_map_raw",
     "native_descriptor": "registration_descriptors",
     "registration_change": "registration_hook",
+    REGISTRY_SNAPSHOT_CAPABILITY: REGISTRY_SNAPSHOT_CAPABILITY,
 }
 REGISTRATION_FUNCTIONS = dict(
     zip(
@@ -225,15 +232,16 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict:
     return value
 
 
-def _capabilities(rows: Any) -> dict[str, dict]:
-    if not isinstance(rows, list) or len(rows) != len(CAPABILITIES):
+def _capabilities(rows: Any, version: str) -> dict[str, dict]:
+    expected = CAPABILITIES | {REGISTRY_SNAPSHOT_CAPABILITY} if version == "0.3.2" else CAPABILITIES
+    if not isinstance(rows, list) or len(rows) != len(expected):
         raise ValueError("Invalid passive capability list")
     result = {}
     for row in rows:
         if (
             not isinstance(row, dict)
             or not isinstance(row.get("name"), str)
-            or row["name"] not in CAPABILITIES
+            or row["name"] not in expected
             or row["name"] in result
             or row.get("status") not in ("observed", "partial", "unavailable")
             or not isinstance(row.get("detail"), str)
@@ -285,6 +293,19 @@ def _event(row: Any, sequence: int, expected_handles: set[int]) -> None:
         or row.get("function") not in DESCRIPTOR_FUNCTIONS
     ):
         raise ValueError("Unexpected native descriptor")
+    if kind == REGISTRY_SNAPSHOT_CAPABILITY:
+        fields = [field for field in REGISTRY_SNAPSHOT_DETAILS if row.get(field) is not None]
+        if (
+            len(fields) != 1
+            or row.get("receiver_handle") is None
+            or row.get("detail") != REGISTRY_SNAPSHOT_DETAILS[fields[0]]
+            or any(
+                row.get(field) is not None
+                for field in ("saved_handle", *STRING_FIELDS, *NUMERIC_FIELDS, *BOOL_FIELDS)
+                if field not in ("raw_key", "control", "detail")
+            )
+        ):
+            raise ValueError("Invalid or unproven registry snapshot membership")
     if kind == "registration_change":
         if operation in ("register_key", "unregister_key"):
             valid = row.get("raw_key") is not None and row.get("control") is None
@@ -379,7 +400,7 @@ def _read_snapshot_report(path: Path, expected: PassiveRequest) -> PassiveReport
         if not isinstance(data.get(field), str) or not re.fullmatch(r"\d+\.\d+\.\d+", data[field]):
             raise ValueError("Invalid passive build identity")
     version = data["plugin_version"]
-    if version not in ("0.3.0", "0.3.1"):
+    if version not in ("0.3.0", "0.3.1", "0.3.2"):
         raise ValueError("Unsupported passive snapshot capability contract")
     if (
         type(data.get("loaded")) is not bool
@@ -387,19 +408,19 @@ def _read_snapshot_report(path: Path, expected: PassiveRequest) -> PassiveReport
         or not _int(data.get("dropped_events"), 0, 0xFFFFFFFFFFFFFFFF)
     ):
         raise ValueError("Invalid passive completion metadata")
-    capabilities = _capabilities(data.get("capabilities"))
+    capabilities = _capabilities(data.get("capabilities"), version)
     if version == "0.3.0" and any(
         capabilities[name]["status"] != "unavailable"
         for name in ("registration_hook", "passive_mcm")
     ):
         raise ValueError("Passive snapshot 0.3.0 cannot observe registration or MCM calls")
-    if version == "0.3.1":
+    if version in ("0.3.1", "0.3.2"):
         if any(
             capabilities[name]["status"] != "unavailable"
             for name in ("recipient_snapshot", "control_map_raw", "passive_mcm")
         ):
             raise ValueError(
-                "Passive hook 0.3.1 cannot observe runtime memory snapshots or MCM calls"
+                "Passive hook producer cannot observe recipient/control-map snapshots or MCM calls"
             )
         if capabilities["registration_hook"]["status"] == "observed" and data["dropped_events"]:
             raise ValueError("Observed registration hook cannot have dropped events")
@@ -410,7 +431,12 @@ def _read_snapshot_report(path: Path, expected: PassiveRequest) -> PassiveReport
             raise ValueError("Observed registration hook requires the complete callback inventory")
         if any(
             capabilities[name]["status"] != "unavailable"
-            for name in ("registration_hook", "registration_descriptors")
+            for name in (
+                "registration_hook",
+                "registration_descriptors",
+                REGISTRY_SNAPSHOT_CAPABILITY,
+            )
+            if name in capabilities
         ) and (data["runtime"] != "1.5.97" or data["skse_version"] != "2.0.20"):
             raise ValueError("Unvalidated passive hook runtime")
     if capabilities["control_map_raw"]["status"] == "observed":
@@ -434,11 +460,18 @@ def _read_snapshot_report(path: Path, expected: PassiveRequest) -> PassiveReport
     receivers: dict[int, str | None] = {}
     descriptors: set[tuple[str, str]] = set()
     verified_descriptors: set[tuple[str, str]] = set()
+    memberships: set[tuple[str, int | str]] = set()
     for sequence, event in enumerate(events, 1):
         _event(event, sequence, expected_handles)
         capability = EVENT_CAPABILITY.get(event["kind"])
-        if capability is None or capabilities[capability]["status"] == "unavailable":
+        if capability not in capabilities or capabilities[capability]["status"] == "unavailable":
             raise ValueError("Passive event without a supported snapshot capability")
+        if event["kind"] == REGISTRY_SNAPSHOT_CAPABILITY:
+            value = event.get("raw_key")
+            identity = (event["receiver_handle"], event["control"] if value is None else value)
+            if identity in memberships:
+                raise ValueError("Duplicate passive registry snapshot membership")
+            memberships.add(identity)
         if event["kind"] == "recipient":
             handle = int(event["saved_handle"], 16)
             receiver = event.get("receiver_handle")
@@ -457,7 +490,7 @@ def _read_snapshot_report(path: Path, expected: PassiveRequest) -> PassiveReport
                 "status"
             ] == "observed" and not _descriptor_matches(event, version):
                 raise ValueError("Observed descriptor inventory contains a mismatched signature")
-    if version == "0.3.1" and any(
+    if version in ("0.3.1", "0.3.2") and any(
         (event["declaring_script"], event["function"]) in descriptors - verified_descriptors
         for event in events
         if event["kind"] == "registration_change"
@@ -488,7 +521,7 @@ def _read_snapshot_report(path: Path, expected: PassiveRequest) -> PassiveReport
 
 
 def read_passive_report(path: Path, expected: PassiveRequest) -> PassiveReport:
-    """Validate the unavailable-only 0.3.0 or registration-hook 0.3.1 producer."""
+    """Validate versioned passive observation reports and their expected scope."""
     report = _read_snapshot_report(path, expected)
     if report.plugin_version == "0.3.0" and (
         report.events or any(row["status"] != "unavailable" for row in report.capabilities)

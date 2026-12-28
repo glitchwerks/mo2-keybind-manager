@@ -15,4 +15,7 @@ namespace PassiveCapture::RegistrationHooks
 
     void Initialize(const SKSE::LoadInterface& skse, bool optedIn) noexcept;
     Inventory Snapshot();
+    // Exact release module base, available only after the version/file hash
+    // gate. The static registries remain resident for the process lifetime.
+    std::uintptr_t VerifiedModule() noexcept;
 }

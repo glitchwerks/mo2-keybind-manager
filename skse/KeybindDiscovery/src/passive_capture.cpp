@@ -1,5 +1,6 @@
 #include "passive_capture.h"
 #include "registration_hooks.h"
+#include "registration_snapshot.h"
 
 #include <RE/Skyrim.h>
 #include <Windows.h>
@@ -29,9 +30,9 @@ namespace PassiveCapture
         // NewGame_Internal. Until main-thread confinement of that game
         // operation is independently verified, its notification and our own
         // boundary guard cannot rule out an off-thread VM reset during reads.
-        // Only bootstrap descriptor metadata and naturally invoked native
-        // callback arguments are sampled by 0.3.1. The read-only game
-        // snapshots below remain gated until the transition is proven.
+        // VM/ControlMap snapshots below remain gated until the transition is
+        // proven. The static SKSE registration tables use their own native
+        // locks and only expose owned key/control and handle bytes.
 
         std::optional<Request> ReadRequest()
         {
@@ -218,7 +219,7 @@ namespace PassiveCapture
             }
         }
 
-        void Collect(std::uint64_t generation)
+        void Collect(std::uint64_t generation, std::optional<std::uint64_t> ageMilliseconds)
         {
             auto session = lifecycle->Snapshot(generation);
             if (!session) return;
@@ -243,8 +244,11 @@ namespace PassiveCapture
                 {"recipient_snapshot", "unavailable", unavailableReason},
                 {"control_map_raw", "unavailable", unavailableReason},
             };
-            // One worker snapshots only owned data, never VM or ControlMap
-            // memory, and atomically publishes the latest selected generation.
+            // The static registry locks protect this copy independently of
+            // VM reset. No VM or engine pointers are dereferenced by it.
+            if (!lifecycle->IsCurrent(generation)) return;
+            caps.push_back(RegistrySnapshot::Capture(*session, ageMilliseconds));
+            // Discard a superseded generation, including its registry rows.
             if (!lifecycle->IsCurrent(generation)) return;
             WriteReport(*session, caps);
             SKSE::log::info("Passive keybind observation: {} records, {} dropped", session->Events().size(), session->Dropped());
@@ -253,6 +257,16 @@ namespace PassiveCapture
         class ReportWorker
         {
         public:
+            void Begin(std::uint64_t generation, bool loaded)
+            {
+                {
+                    std::lock_guard lock(mutex_);
+                    refresh_.Begin(generation, RefreshSchedule::Clock::now(), loaded);
+                    if (!pending_ || generation > *pending_) pending_ = generation;
+                }
+                wake_.notify_one();
+            }
+
             void Request(std::uint64_t generation)
             {
                 {
@@ -266,18 +280,32 @@ namespace PassiveCapture
             {
                 for (;;) {
                     std::uint64_t generation;
+                    std::optional<std::uint64_t> ageMilliseconds;
                     {
                         std::unique_lock lock(mutex_);
-                        wake_.wait(lock, [&] { return pending_.has_value(); });
-                        // Coalesce new invocations for one second. The
-                        // fixed deadline also guarantees progress during
-                        // a burst of registration callbacks.
-                        wake_.wait_for(lock, std::chrono::seconds(1), [] { return false; });
-                        generation = *pending_;
-                        pending_.reset();
+                        for (;;) {
+                            if (pending_) {
+                                // Coalesce calls for one second, with a
+                                // fixed deadline during a burst of callbacks.
+                                wake_.wait_for(lock, std::chrono::seconds(1), [] { return false; });
+                                generation = *pending_;
+                                pending_.reset();
+                                if (auto due = refresh_.TakeDue(RefreshSchedule::Clock::now()); due && *due > generation) {
+                                    generation = *due;
+                                }
+                                break;
+                            }
+                            if (auto due = refresh_.TakeDue(RefreshSchedule::Clock::now())) {
+                                generation = *due;
+                                break;
+                            }
+                            if (auto deadline = refresh_.Next()) wake_.wait_until(lock, *deadline);
+                            else wake_.wait(lock);
+                        }
+                        ageMilliseconds = refresh_.Age(generation, RefreshSchedule::Clock::now());
                     }
                     try {
-                        Collect(generation);
+                        Collect(generation, ageMilliseconds);
                     } catch (const std::exception& error) {
                         SKSE::log::error("Passive keybind report: {}", error.what());
                     }
@@ -288,6 +316,7 @@ namespace PassiveCapture
             std::mutex mutex_;
             std::condition_variable wake_;
             std::optional<std::uint64_t> pending_;
+            RefreshSchedule refresh_;
         };
 
         std::atomic<ReportWorker*> worker{};
@@ -400,7 +429,7 @@ namespace PassiveCapture
                 const auto load = lifecycle->FinishLoad(message->data != nullptr, GetCurrentThreadId(), hooks.descriptors);
                 if (load.generation) {
                     const auto generation = *load.generation;
-                    StartWorker()->Request(generation);
+                    StartWorker()->Begin(generation, message->data != nullptr);
                 }
                 return load.suppressMcm;
             }

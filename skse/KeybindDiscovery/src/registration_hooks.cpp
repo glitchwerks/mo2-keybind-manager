@@ -75,6 +75,7 @@ namespace PassiveCapture::RegistrationHooks
 
         std::array<std::atomic<void*>, specs.size()> originals{};
         HMODULE skseModule{};
+        std::atomic<std::uintptr_t> verifiedModule{};
         std::mutex inventoryMutex;
         Inventory inventory;
 
@@ -419,6 +420,7 @@ namespace PassiveCapture::RegistrationHooks
                 inventory.detail = "Unvalidated SKSE module or version";
                 return;
             }
+            verifiedModule.store(reinterpret_cast<std::uintptr_t>(skseModule), std::memory_order_release);
             const auto* raw = static_cast<const SKSE::detail::SKSEPapyrusInterface*>(
                 skse.QueryInterface(SKSE::LoadInterface::kPapyrus));
             if (!Region(raw, sizeof(*raw), readable, skseModule) || raw->interfaceVersion != 1 ||
@@ -449,5 +451,10 @@ namespace PassiveCapture::RegistrationHooks
     {
         std::lock_guard lock(inventoryMutex);
         return inventory;
+    }
+
+    std::uintptr_t VerifiedModule() noexcept
+    {
+        return verifiedModule.load(std::memory_order_acquire);
     }
 }

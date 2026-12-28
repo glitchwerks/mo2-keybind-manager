@@ -316,6 +316,46 @@ profile-input hashes matched the before manifest. The NAC profile and Nolvus
 launcher selection were restored. See #101 and draft PR #102 for the sanitized
 live checkpoint; the request, runtime JSON, log and audit remain private.
 
+### Direct runtime subscription snapshot (0.3.2)
+
+SKSE's `RegisterForKey` and `RegisterForControl` implementations share two
+native registration tables across Form, Alias and ActiveMagicEffect. The
+exact 2.0.20 DLL identified above references the key registry at module RVA
+`0x134FA0` and the control registry at `0x134FB8`. The released binary's
+KEYR/CTLR serializer calls at `0x19400` and `0x19421` independently identify
+the same tables. Each holder has a native `SimpleLock` and an ordered map
+of key/control to a set of VM handles. The source `BSFixedString` comparator
+orders interned string pointers, matching the native control dispatcher.
+
+The 0.3.2 companion samples each table under its existing nonblocking lock,
+with bounded tree traversal, checked memory reads, a time limit, and copied
+scalar memberships. It invokes no input events or Papyrus callbacks and reads
+no VM or ControlMap objects. The report worker replaces the previous snapshot
+on the next callback-driven publication or at the scheduled 5-, 20- and
+45-second refreshes after successful load. Each table is sampled separately.
+An unavailable or partial table retains its status and cannot establish absence.
+The `registration_snapshot` capability and `subscription` events contain
+current raw VM handles and either a raw numeric key or a named control.
+
+Compare a private runtime report against the same selected ESS/co-save, prior
+passive request/report and candidate inventory with:
+
+```bash
+python -m tools.probe_registry_snapshot --help
+```
+
+The comparison separates exact raw membership overlap, provisional low-32-bit
+FormID/key overlap, distinct key codes, and candidate form-origin hints. The
+selected save's plugin-slot table is used only for provisional attribution;
+actual caller/attached-script identity and configured action semantics remain
+unverified. A complete table snapshot identifies current subscriptions. Each
+subscription still needs action attribution before it can count as a binding.
+
+See [`registration_snapshot.cpp`](../../skse/KeybindDiscovery/src/registration_snapshot.cpp),
+[`registration_snapshot_reader.h`](../../skse/KeybindDiscovery/src/registration_snapshot_reader.h),
+[`probe_registry_snapshot.py`](../../tools/probe_registry_snapshot.py), and
+[SKSE event registration](https://github.com/ianpatt/skse64/blob/master/skse64/PapyrusEvents.h).
+
 ## Evidence available from the co-save
 
 SKSE stores the registered key and control event listeners by recipient VM

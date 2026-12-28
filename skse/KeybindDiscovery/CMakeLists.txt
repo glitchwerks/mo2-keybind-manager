@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.21)
-project(KeybindDiscovery VERSION 0.3.1 LANGUAGES CXX)
+project(KeybindDiscovery VERSION 0.3.2 LANGUAGES CXX)
 
 find_package(CommonLibSSE CONFIG REQUIRED)
-add_library(KeybindDiscovery SHARED src/plugin.cpp src/mcm_capture.cpp src/passive_capture.cpp src/registration_hooks.cpp)
+add_library(KeybindDiscovery SHARED src/plugin.cpp src/mcm_capture.cpp src/passive_capture.cpp src/registration_hooks.cpp src/registration_snapshot.cpp)
 target_compile_features(KeybindDiscovery PRIVATE cxx_std_23)
 target_link_libraries(KeybindDiscovery PRIVATE CommonLibSSE::CommonLibSSE bcrypt)
 
@@ -14,4 +14,7 @@ if(BUILD_TESTING)
     add_executable(passive_protocol_test src/passive_protocol_test.cpp)
     target_compile_features(passive_protocol_test PRIVATE cxx_std_23)
     add_test(NAME passive_protocol COMMAND passive_protocol_test)
+    add_executable(registration_snapshot_test src/registration_snapshot_test.cpp)
+    target_compile_features(registration_snapshot_test PRIVATE cxx_std_23)
+    add_test(NAME registration_snapshot COMMAND registration_snapshot_test)
 endif()

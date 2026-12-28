@@ -3,7 +3,9 @@
 #include "mcm_protocol.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
+#include <chrono>
 #include <cstdint>
 #include <mutex>
 #include <set>
@@ -62,11 +64,11 @@ namespace PassiveCapture
         return input.eof() ? std::optional{ std::move(request) } : std::nullopt;
     }
 
-    enum class Kind { registration_change, recipient, control_map, native_descriptor };
+    enum class Kind { registration_change, recipient, control_map, native_descriptor, registration_snapshot };
     enum class Operation {
         register_key, unregister_key, unregister_all_keys,
         register_control, unregister_control, unregister_all_controls,
-        resolve, mapping, descriptor
+        resolve, mapping, descriptor, subscription
     };
 
     struct Event
@@ -118,6 +120,51 @@ namespace PassiveCapture
     {
         std::uint64_t generation;
         bool duringLoad;
+    };
+
+    // One immediate report plus three bounded refreshes capture restored and
+    // settled registry membership even when no callback triggers another write.
+    // The report worker owns this timer under its own scheduling mutex.
+    class RefreshSchedule
+    {
+    public:
+        using Clock = std::chrono::steady_clock;
+
+        void Begin(std::uint64_t generation, Clock::time_point now, bool loaded) noexcept
+        {
+            generation_ = loaded ? std::optional{generation} : std::nullopt;
+            started_ = now;
+            next_ = 0;
+        }
+
+        std::optional<Clock::time_point> Next() const noexcept
+        {
+            if (!generation_ || next_ == delays.size()) return std::nullopt;
+            return started_ + delays[next_];
+        }
+
+        std::optional<std::uint64_t> TakeDue(Clock::time_point now) noexcept
+        {
+            std::optional<std::uint64_t> result;
+            while (auto deadline = Next()) {
+                if (now < *deadline) break;
+                ++next_;
+                result = generation_;
+            }
+            return result;
+        }
+
+        std::optional<std::uint64_t> Age(std::uint64_t generation, Clock::time_point now) const noexcept
+        {
+            if (generation_ != generation || now < started_) return std::nullopt;
+            return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now - started_).count());
+        }
+
+    private:
+        static constexpr std::array delays{std::chrono::seconds(5), std::chrono::seconds(20), std::chrono::seconds(45)};
+        std::optional<std::uint64_t> generation_;
+        Clock::time_point started_{};
+        std::size_t next_{};
     };
 
     // The lifecycle serializes session changes and callback publication.
@@ -364,6 +411,7 @@ namespace PassiveCapture
         case Kind::recipient: return "recipient";
         case Kind::control_map: return "control_map";
         case Kind::native_descriptor: return "native_descriptor";
+        case Kind::registration_snapshot: return "registration_snapshot";
         }
         return "unknown";
     }
@@ -380,6 +428,7 @@ namespace PassiveCapture
         case Operation::resolve: return "resolve";
         case Operation::mapping: return "mapping";
         case Operation::descriptor: return "descriptor";
+        case Operation::subscription: return "subscription";
         }
         return "unknown";
     }
@@ -431,7 +480,7 @@ namespace PassiveCapture
         out << ", \"cosave_sha256\": "; McmCapture::String(out, request->cosaveDigest);
         out << ", \"identity_verified\": false},\n  \"runtime\": "; McmCapture::String(out, runtime);
         out << ",\n  \"skse_version\": "; McmCapture::String(out, skseVersion);
-        out << ",\n  \"plugin_version\": \"0.3.1\",\n  \"loaded\": " << (session.Loaded() ? "true" : "false");
+        out << ",\n  \"plugin_version\": \"0.3.2\",\n  \"loaded\": " << (session.Loaded() ? "true" : "false");
         out << ",\n  \"complete\": " << (complete ? "true" : "false");
         out << ",\n  \"dropped_events\": " << session.Dropped() << ",\n  \"capabilities\": [";
         bool first = true;

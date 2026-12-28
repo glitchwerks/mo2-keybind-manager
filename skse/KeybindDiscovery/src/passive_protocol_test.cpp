@@ -146,7 +146,7 @@ int main()
           complete->Events()[2].event.duringLoad == true, "retain entry phase");
     std::ostringstream invocations;
     WriteJson(invocations, *complete, "1.5.97", "2.0.20", {});
-    Check(invocations.str().find("\"plugin_version\": \"0.3.1\"") != std::string::npos, "hook build contract");
+    Check(invocations.str().find("\"plugin_version\": \"0.3.2\"") != std::string::npos, "hook build contract");
     Check(invocations.str().find("\"raw_key\": 4294967295") != std::string::npos, "preserve unsigned raw key bits");
     Check(invocations.str().find("\"receiver_form_id\": 305419896") != std::string::npos,
           "preserve actual form ID separately from handle");
@@ -244,4 +244,36 @@ int main()
         Check(reserved.Publish(reservedGeneration, descriptor), "retain every descriptor after full call buffer");
     }
     Check(reserved.Events().size() == 20 && reserved.Dropped() == 1, "record capacity and dropped invocations");
+
+    // A registry snapshot describes membership, rather than an attempted
+    // registration. The snapshot is appended to a copy of the session.
+    auto report = metadata.Snapshot(metadataGeneration);
+    Event member{Kind::registration_snapshot, Operation::subscription};
+    member.rawKey = 42;
+    member.receiver = 0x4321;
+    Check(report && report->Publish(metadataGeneration, member), "append an owned membership row");
+    std::ostringstream membership;
+    WriteJson(membership, *report, "1.5.97", "2.0.20", {
+        {"registration_snapshot", "observed", "both maps sampled"},
+    });
+    Check(membership.str().find("\"kind\": \"registration_snapshot\"") != std::string::npos &&
+          membership.str().find("\"operation\": \"subscription\"") != std::string::npos,
+          "registry membership has distinct wire semantics");
+    Check(metadata.Snapshot(metadataGeneration)->Events().size() == 1,
+          "membership rows do not accumulate in the underlying lifecycle");
+
+    // Refresh the sampled registry after the load even if no script calls
+    // one of the hooked registration APIs. A newer load replaces its timer.
+    RefreshSchedule timer;
+    const auto now = RefreshSchedule::Clock::time_point{};
+    timer.Begin(1, now, true);
+    Check(!timer.TakeDue(now + std::chrono::seconds(4)), "do not refresh before deadline");
+    Check(timer.TakeDue(now + std::chrono::seconds(5)) == 1, "first delayed refresh");
+    Check(!timer.TakeDue(now + std::chrono::seconds(6)), "one refresh per deadline");
+    timer.Begin(2, now + std::chrono::seconds(10), true);
+    Check(timer.TakeDue(now + std::chrono::seconds(15)) == 2, "new generation replaces scheduled refresh");
+    Check(timer.TakeDue(now + std::chrono::seconds(55)) == 2 && !timer.Next(),
+          "coalesce missed deadlines and exhaust bounded refresh schedule");
+    timer.Begin(3, now, false);
+    Check(!timer.Next() && !timer.Age(3, now), "failed load has no refresh timer");
 }
