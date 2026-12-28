@@ -1,0 +1,572 @@
+"""Typed call-site evidence is conservative about targets and reaching values."""
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from keybind_manager.parsers.pex import parse_pex
+from keybind_manager.parsers.pex_keymaps import find_keymap_calls
+from tests.test_pex import PexFixture, be, sample_file
+from tools.probe_pex_calls import _output_path, scan_loose_candidates
+
+
+class KeymapFixture(PexFixture):
+    def keymap(self, key, *, method="AddKeyMapOption", label="Toggle"):
+        return self.call(
+            23,
+            [self.ident(method), self.ident("self"), self.ident("dst")],
+            [self.text(label), key, self.integer(0)],
+        )
+
+    def assign(self, name, value):
+        return b"\x0d" + self.ident(name) + value
+
+    def jump(self, delta):
+        return b"\x14" + self.integer(delta)
+
+    def jump_if(self, delta):
+        return b"\x15" + self.ident("cond") + self.integer(delta)
+
+    def getter(self, name, code, *, locals_=()):
+        return (
+            self.ref(name)
+            + self.ref("Int")
+            + self.ref("")
+            + be("IB", 0, 1)
+            + self.function(name, code, return_type="Int", locals_=locals_)[2:]
+        )
+
+    def script(self, instructions, *, fields=(), parent="SKI_ConfigBase", functions=()):
+        func = self.function(
+            "OnPageReset", instructions, params=(("cond", "Bool"),), locals_=(("temp", "Int"),)
+        )
+        obj = self.object([("", [func]), *functions], parent=parent, fields=fields)
+        return parse_pex(self.file([obj]))
+
+
+class TestPexKeymaps(unittest.TestCase):
+    def test_direct_field_proves_locator_not_current_value(self):
+        (candidate,) = find_keymap_calls(parse_pex(sample_file()))
+        self.assertEqual(candidate.kind, "keymap")
+        self.assertEqual((candidate.script, candidate.callee_class), ("Sample", "SKI_ConfigBase"))
+        self.assertEqual(candidate.label, "Toggle")
+        self.assertEqual(candidate.key_expression.kind, "member")
+        self.assertEqual(candidate.key_expression.member, "::SomeKey_var")
+        self.assertEqual(candidate.key_expression.declaring_script, "Sample")
+        self.assertIsNone(candidate.key_expression.value)
+
+    def test_literal_and_unique_local_assignment(self):
+        f = KeymapFixture()
+        instructions = [
+            f.keymap(f.integer(30)),
+            f.assign("temp", f.integer(42)),
+            f.keymap(f.ident("temp")),
+        ]
+        direct, assigned = find_keymap_calls(f.script(instructions))
+        self.assertEqual(direct.key_expression.value, 30)
+        self.assertEqual(assigned.key_expression.value, 42)
+
+    def test_identity_cast_and_read_only_operands_preserve_reaching_value(self):
+        f = KeymapFixture()
+        instructions = [
+            f.assign("temp", f.integer(42)),
+            b"\x0f" + f.ident("condition") + f.ident("temp") + f.integer(0),
+            b"\x1d" + f.ident("OtherProperty") + f.ident("self") + f.ident("temp"),
+            b"\x0e" + f.ident("temp") + f.ident("temp"),
+            f.keymap(f.ident("temp")),
+        ]
+        expression = find_keymap_calls(f.script(instructions))[0].key_expression
+        self.assertEqual((expression.kind, expression.value), ("literal", 42))
+
+    def test_exact_global_get_value_int_recovers_reference_member(self):
+        f = KeymapFixture()
+        code = [
+            f.call(23, [f.ident("GetValueInt"), f.ident("source"), f.ident("temp")], []),
+            f.keymap(f.ident("temp")),
+        ]
+        expression = find_keymap_calls(
+            f.script(code, fields=[f.field("source", "GlobalVariable", b"\x00")])
+        )[0].key_expression
+        self.assertEqual(expression.kind, "global_member")
+        self.assertEqual(
+            (expression.type, expression.declaring_script, expression.member),
+            ("int", "Sample", "source"),
+        )
+        self.assertIsNone(expression.value)
+
+    def test_global_float_get_value_then_int_cast_recovers_reference_member(self):
+        f = KeymapFixture()
+        code = [
+            f.call(23, [f.ident("GetValue"), f.ident("source"), f.ident("raw")], []),
+            b"\x0e" + f.ident("temp") + f.ident("raw"),
+            f.keymap(f.ident("temp")),
+        ]
+        fn = f.function("OnPageReset", code, locals_=[("raw", "Float"), ("temp", "Int")])
+        obj = f.object([("", [fn])], fields=[f.field("source", "GlobalVariable", b"\x00")])
+        expression = find_keymap_calls(parse_pex(f.file([obj])))[0].key_expression
+        self.assertEqual(
+            (expression.kind, expression.type, expression.member),
+            ("global_member", "int", "source"),
+        )
+
+    def test_custom_get_value_int_does_not_become_a_global(self):
+        f = KeymapFixture()
+        code = [
+            f.call(23, [f.ident("GetValueInt"), f.ident("source"), f.ident("temp")], []),
+            f.keymap(f.ident("temp")),
+        ]
+        expression = find_keymap_calls(
+            f.script(code, fields=[f.field("source", "Unrelated", b"\x00")])
+        )[0].key_expression
+        self.assertEqual(expression.kind, "unknown")
+        self.assertEqual(expression.reason, "unresolved CALLMETHOD Unrelated.GetValueInt")
+
+    def test_custom_native_api_retains_static_call_target_as_unresolved(self):
+        f = KeymapFixture()
+        code = [
+            f.call(25, [f.ident("CustomApi"), f.ident("GetKey"), f.ident("temp")], []),
+            f.keymap(f.ident("temp")),
+        ]
+        expression = find_keymap_calls(f.script(code))[0].key_expression
+        self.assertEqual(expression.kind, "unknown")
+        self.assertEqual(expression.reason, "unresolved CALLSTATIC CustomApi.GetKey")
+
+    def test_false_string_marker_and_unrelated_receiver_excluded(self):
+        f = KeymapFixture()
+        f.ref("AddKeyMapOption")
+        self.assertEqual(find_keymap_calls(f.script([b"\x1a\x00"])), ())
+        f = KeymapFixture()
+        self.assertEqual(
+            find_keymap_calls(f.script([f.keymap(f.integer(30))], parent="Unrelated")), ()
+        )
+
+    def test_static_class_and_papyrus_receiver_verified(self):
+        f = KeymapFixture()
+        code = [
+            f.call(
+                25, [f.ident("Input"), f.ident("IsKeyPressed"), f.ident("dst")], [f.integer(32)]
+            ),
+            f.call(
+                25, [f.ident("Unrelated"), f.ident("IsKeyPressed"), f.ident("dst")], [f.integer(29)]
+            ),
+            f.call(24, [f.ident("RegisterForKey"), f.ident("dst")], [f.integer(33)]),
+            f.call(
+                25, [f.ident("Input"), f.ident("GetNthKeyPressed"), f.ident("dst")], [f.integer(2)]
+            ),
+        ]
+        polling, registration, nth = find_keymap_calls(f.script(code, parent="Quest"))
+        self.assertEqual(
+            (polling.callee_class, polling.kind, polling.key_expression.value),
+            ("Input", "poll", 32),
+        )
+        self.assertEqual(
+            (registration.callee_class, registration.kind, registration.key_expression.value),
+            ("Form", "registration", 33),
+        )
+        self.assertEqual(nth.kind, "poll")
+        self.assertEqual(nth.key_expression.kind, "unknown")
+
+    def test_keymap_state_token_and_update_arguments(self):
+        f = KeymapFixture()
+        code = [
+            f.call(
+                23,
+                [f.ident("AddKeyMapOptionST"), f.ident("self"), f.ident("dst")],
+                [f.text("OptionState"), f.text("$Label"), f.integer(30), f.integer(0)],
+            ),
+            f.call(
+                23,
+                [f.ident("SetKeyMapOptionValueST"), f.ident("self"), f.ident("dst")],
+                [f.integer(31), f.boolean(False), f.text("OptionState")],
+            ),
+        ]
+        declaration, update = find_keymap_calls(f.script(code))
+        self.assertEqual((declaration.state_token, declaration.label), ("OptionState", "$Label"))
+        self.assertEqual(
+            (update.kind, update.state_token, update.key_expression.value),
+            ("keymap_update", "OptionState", 31),
+        )
+
+    def test_branch_equal_and_conflicting_values(self):
+        for alternative, expected in ((30, 30), (32, None)):
+            f = KeymapFixture()
+            instructions = [
+                f.jump_if(3),
+                f.assign("temp", f.integer(30)),
+                f.jump(2),
+                f.assign("temp", f.integer(alternative)),
+                f.keymap(f.ident("temp")),
+            ]
+            (candidate,) = find_keymap_calls(f.script(instructions))
+            self.assertEqual(candidate.key_expression.value, expected)
+            if expected is None:
+                self.assertEqual(candidate.key_expression.kind, "unknown")
+
+    def test_unassigned_branch_call_return_and_budget_are_unresolved(self):
+        f = KeymapFixture()
+        instructions = [
+            f.jump_if(2),
+            f.assign("temp", f.integer(30)),
+            f.keymap(f.ident("temp")),
+            f.call(23, [f.ident("CalculateKey"), f.ident("self"), f.ident("temp")], []),
+            f.keymap(f.ident("temp")),
+        ]
+        candidates = find_keymap_calls(f.script(instructions))
+        self.assertTrue(all(candidate.key_expression.kind == "unknown" for candidate in candidates))
+        with patch("keybind_manager.parsers.pex_keymaps.MAX_DEF_USE_STATES", 1):
+            candidates = find_keymap_calls(f.script(instructions))
+            self.assertTrue(
+                all(candidate.key_expression.kind == "unknown" for candidate in candidates)
+            )
+
+    def test_malformed_jump_graph_rejects_call_analysis(self):
+        f = KeymapFixture()
+        script = f.script([f.jump(20), f.keymap(f.integer(30))])
+        from keybind_manager.parsers.pex import PexError
+
+        with self.assertRaises(PexError):
+            find_keymap_calls(script)
+
+    def test_metadata_budget_fails_closed(self):
+        from keybind_manager.parsers.pex import PexError
+
+        with patch("keybind_manager.parsers.pex_keymaps.MAX_METADATA_WORK", 1):
+            with self.assertRaises(PexError):
+                find_keymap_calls(parse_pex(sample_file()))
+
+    def test_shadowed_state_method_not_attributed_to_skyui(self):
+        f = KeymapFixture()
+        override = f.function("AddKeyMapOption", [])
+        script = f.script([f.keymap(f.integer(30))], functions=(("Alternate", [override]),))
+        self.assertEqual(find_keymap_calls(script), ())
+        f = KeymapFixture()
+        call = f.call(
+            24,
+            [f.ident("AddKeyMapOption"), f.ident("dst")],
+            [f.text("Base"), f.integer(31), f.integer(0)],
+        )
+        override = f.function("AddKeyMapOption", [])
+        script = f.script([call], functions=(("Alternate", [override]),))
+        self.assertEqual(find_keymap_calls(script)[0].key_expression.value, 31)
+
+    def test_inherited_auto_property_getter_resolves_exact_declaring_member(self):
+        ancestor = PexFixture()
+        base = parse_pex(
+            ancestor.file(
+                [
+                    ancestor.object(
+                        [],
+                        name="Intermediate",
+                        fields=[ancestor.field("::Key_var", "Int", ancestor.integer(-1))],
+                        properties=[ancestor.property("Key", "Int", "::Key_var")],
+                    )
+                ]
+            )
+        ).objects[0]
+        f = KeymapFixture()
+        property_get = b"\x1c" + f.ident("Key") + f.ident("self") + f.ident("temp")
+        script = f.script([property_get, f.keymap(f.ident("temp"))], parent="Intermediate")
+        self.assertFalse(find_keymap_calls(script))
+        (candidate,) = find_keymap_calls(script, ancestors={"Intermediate": base})
+        self.assertEqual(candidate.key_expression.kind, "member")
+        self.assertEqual(candidate.key_expression.declaring_script, "Intermediate")
+        self.assertEqual(candidate.key_expression.member, "::Key_var")
+
+    def test_typed_cross_script_auto_property_resolves_reference_and_member(self):
+        target = PexFixture()
+        target_object = parse_pex(
+            target.file(
+                [
+                    target.object(
+                        [],
+                        name="Controller",
+                        parent="Quest",
+                        fields=[target.field("::Key_var", "Int", target.integer(-1))],
+                        properties=[target.property("Key", "Int", "::Key_var")],
+                    )
+                ]
+            )
+        ).objects[0]
+        f = KeymapFixture()
+        get = b"\x1c" + f.ident("Key") + f.ident("controller") + f.ident("temp")
+        script = f.script(
+            [get, f.keymap(f.ident("temp"))],
+            fields=[f.field("controller", "Controller", b"\x00")],
+        )
+        self.assertEqual(find_keymap_calls(script)[0].key_expression.kind, "unknown")
+        expression = find_keymap_calls(script, ancestors={"Controller": target_object})[
+            0
+        ].key_expression
+        self.assertEqual(expression.kind, "reference_member")
+        self.assertEqual(expression.receiver_script, "Controller")
+        self.assertEqual(expression.receiver_declaring_script, "Sample")
+        self.assertEqual(expression.receiver_member, "controller")
+        self.assertEqual(expression.declaring_script, "Controller")
+        self.assertEqual(expression.member, "::Key_var")
+
+    def test_pure_custom_getter_returning_member_resolves_reference(self):
+        target = KeymapFixture()
+        getter = target.getter("Key", [b"\x1a" + target.ident("hidden")])
+        target_obj = target.object(
+            [],
+            name="Controller",
+            parent="Quest",
+            fields=[target.field("hidden", "Int", target.integer(-1))],
+            properties=[getter],
+        )
+        target_obj = parse_pex(target.file([target_obj])).objects[0]
+        f = KeymapFixture()
+        read = b"\x1c" + f.ident("Key") + f.ident("controller") + f.ident("temp")
+        script = f.script(
+            [read, f.keymap(f.ident("temp"))], fields=[f.field("controller", "Controller", b"\x00")]
+        )
+        expression = find_keymap_calls(script, ancestors={"Controller": target_obj})[
+            0
+        ].key_expression
+        self.assertEqual(expression.kind, "reference_member")
+        self.assertEqual((expression.member, expression.receiver_member), ("hidden", "controller"))
+
+    def test_custom_getter_returning_global_property_cast_resolves_reference(self):
+        target = KeymapFixture()
+        code = [
+            b"\x1c" + target.ident("value") + target.ident("source") + target.ident("raw"),
+            b"\x0e" + target.ident("result") + target.ident("raw"),
+            b"\x1a" + target.ident("result"),
+        ]
+        getter = target.getter("Key", code, locals_=[("raw", "Float"), ("result", "Int")])
+        target_obj = target.object(
+            [],
+            name="Controller",
+            parent="Quest",
+            fields=[target.field("source", "GlobalVariable", b"\x00")],
+            properties=[getter],
+        )
+        target_obj = parse_pex(target.file([target_obj])).objects[0]
+        f = KeymapFixture()
+        read = b"\x1c" + f.ident("Key") + f.ident("controller") + f.ident("temp")
+        script = f.script(
+            [read, f.keymap(f.ident("temp"))], fields=[f.field("controller", "Controller", b"\x00")]
+        )
+        expression = find_keymap_calls(script, ancestors={"Controller": target_obj})[
+            0
+        ].key_expression
+        self.assertEqual(expression.kind, "reference_global_member")
+        self.assertEqual((expression.declaring_script, expression.member), ("Controller", "source"))
+        self.assertEqual(
+            (expression.receiver_script, expression.receiver_member), ("Controller", "controller")
+        )
+
+    def test_custom_getter_with_state_write_stays_unresolved(self):
+        target = KeymapFixture()
+        code = [target.assign("hidden", target.integer(42)), b"\x1a" + target.ident("hidden")]
+        getter = target.getter("Key", code)
+        target_obj = target.object(
+            [],
+            name="Controller",
+            parent="Quest",
+            fields=[target.field("hidden", "Int", target.integer(-1))],
+            properties=[getter],
+        )
+        target_obj = parse_pex(target.file([target_obj])).objects[0]
+        f = KeymapFixture()
+        read = b"\x1c" + f.ident("Key") + f.ident("controller") + f.ident("temp")
+        script = f.script(
+            [read, f.keymap(f.ident("temp"))], fields=[f.field("controller", "Controller", b"\x00")]
+        )
+        expression = find_keymap_calls(script, ancestors={"Controller": target_obj})[
+            0
+        ].key_expression
+        self.assertEqual(expression.kind, "unknown")
+
+    def test_cross_receiver_local_with_conflicting_assignments_stays_unresolved(self):
+        target = PexFixture()
+        target_object = parse_pex(
+            target.file(
+                [
+                    target.object(
+                        [],
+                        name="Controller",
+                        parent="Quest",
+                        fields=[target.field("::Key_var", "Int", target.integer(-1))],
+                        properties=[target.property("Key", "Int", "::Key_var")],
+                    )
+                ]
+            )
+        ).objects[0]
+        f = KeymapFixture()
+        get = b"\x1c" + f.ident("Key") + f.ident("receiver") + f.ident("temp")
+        code = [
+            f.jump_if(3),
+            f.assign("receiver", f.ident("first")),
+            f.jump(2),
+            f.assign("receiver", f.ident("second")),
+            get,
+            f.keymap(f.ident("temp")),
+        ]
+        func = f.function(
+            "OnPageReset",
+            code,
+            params=(("cond", "Bool"),),
+            locals_=(("receiver", "Controller"), ("temp", "Int")),
+        )
+        script = parse_pex(
+            f.file(
+                [
+                    f.object(
+                        [("", [func])],
+                        fields=[
+                            f.field("first", "Controller", b"\x00"),
+                            f.field("second", "Controller", b"\x00"),
+                        ],
+                    )
+                ]
+            )
+        )
+        expression = find_keymap_calls(script, ancestors={"Controller": target_object})[
+            0
+        ].key_expression
+        self.assertEqual(expression.kind, "unknown")
+
+    def test_int_array_key_requires_typed_member_and_literal_index(self):
+        f = KeymapFixture()
+        get = b"\x20" + f.ident("temp") + f.ident("keys") + f.integer(2)
+        script = f.script(
+            [get, f.keymap(f.ident("temp"))], fields=[f.field("keys", "Int[]", b"\x00")]
+        )
+        expression = find_keymap_calls(script)[0].key_expression
+        self.assertEqual(expression.kind, "array_member")
+        self.assertEqual((expression.member, expression.array_index), ("keys", 2))
+        f = KeymapFixture()
+        get = b"\x20" + f.ident("temp") + f.ident("keys") + f.ident("index")
+        script = f.script(
+            [get, f.keymap(f.ident("temp"))],
+            fields=[f.field("keys", "Int[]", b"\x00"), f.field("index", "Int", f.integer(2))],
+        )
+        self.assertEqual(find_keymap_calls(script)[0].key_expression.kind, "unknown")
+
+    def test_unreachable_call_and_wrong_signature_are_not_classified(self):
+        f = KeymapFixture()
+        wrong = f.call(23, [f.ident("AddKeyMapOption"), f.ident("self"), f.ident("dst")], [])
+        script = f.script([f.jump(2), f.keymap(f.integer(33)), wrong])
+        self.assertFalse(find_keymap_calls(script))
+
+    def test_duplicate_local_declarations_cannot_fall_back_to_member(self):
+        f = KeymapFixture()
+        function = f.function(
+            "Run",
+            [f.keymap(f.ident("temp"))],
+            locals_=(("temp", "Int"), ("temp", "Int")),
+        )
+        script = parse_pex(
+            f.file([f.object([("", [function])], fields=[f.field("temp", "Int", f.integer(32))])])
+        )
+        (candidate,) = find_keymap_calls(script)
+        self.assertEqual(candidate.key_expression.kind, "unknown")
+
+
+class TestLoosePexPilot(unittest.TestCase):
+    def test_cross_reference_loads_exact_winning_target_script(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            mods = base / "mods"
+            for name in ("Interface", "Controller Patch", "Controller Original"):
+                (mods / name / "Scripts").mkdir(parents=True)
+            f = KeymapFixture()
+            get = b"\x1c" + f.ident("Key") + f.ident("controller") + f.ident("temp")
+            fn = f.function(
+                "OnPageReset", [get, f.keymap(f.ident("temp"))], locals_=(("temp", "Int"),)
+            )
+            data = f.file(
+                [f.object([("", [fn])], fields=[f.field("controller", "Controller", b"\x00")])]
+            )
+            (mods / "Interface" / "Scripts" / "Sample.pex").write_bytes(data)
+            for name, member in (
+                ("Controller Patch", "CurrentKey"),
+                ("Controller Original", "OldKey"),
+            ):
+                target = PexFixture()
+                data = target.file(
+                    [
+                        target.object(
+                            [],
+                            name="Controller",
+                            parent="Quest",
+                            fields=[target.field(member, "Int", target.integer(-1))],
+                            properties=[target.property("Key", "Int", member)],
+                        )
+                    ]
+                )
+                (mods / name / "Scripts" / "Controller.pex").write_bytes(data)
+            modlist = base / "modlist.txt"
+            modlist.write_text(
+                "+Interface\n+Controller Patch\n+Controller Original\n", encoding="utf-8"
+            )
+            (site,) = scan_loose_candidates(modlist, mods, {"Interface"})["sites"]
+            self.assertEqual(site["key_expression"]["kind"], "reference_member")
+            self.assertEqual(site["key_expression"]["member"], "CurrentKey")
+            self.assertEqual(site["receiver_winning_provider"], "Controller Patch")
+
+    def test_output_rejects_mod_sources_and_existing_aliases(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            mods = base / "mods"
+            mods.mkdir()
+            source = mods / "sample.pex"
+            source.write_bytes(sample_file())
+            with self.assertRaises(ValueError):
+                _output_path(source, mods)
+            with self.assertRaises(ValueError):
+                _output_path(mods / "new.json", mods)
+            existing = base / "old.json"
+            existing.write_text("unrelated")
+            with self.assertRaises(ValueError):
+                _output_path(existing, mods)
+            alias = base / "alias.json"
+            try:
+                os.link(source, alias)
+            except OSError:
+                pass
+            else:
+                with self.assertRaises(ValueError):
+                    _output_path(alias, mods)
+            symlink = base / "symlink.json"
+            try:
+                symlink.symlink_to(source)
+            except OSError:
+                pass
+            else:
+                with self.assertRaises(ValueError):
+                    _output_path(symlink, mods)
+            self.assertEqual(_output_path(base / "new.json", mods), (base / "new.json").resolve())
+            self.assertEqual(source.read_bytes(), sample_file())
+
+    def test_loose_winner_precedence_and_original_association_kept_separate(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            mods = base / "mods"
+            for name in ("Override", "Original"):
+                scripts = mods / name / "Scripts"
+                scripts.mkdir(parents=True)
+                if name == "Override":
+                    data = sample_file()
+                else:
+                    f = PexFixture()
+                    data = f.file([f.object([], name="Sample")])
+                (scripts / "Sample.pex").write_bytes(data)
+            modlist = base / "modlist.txt"
+            modlist.write_text("+Override\n+Original\n", encoding="utf-8")
+            report = scan_loose_candidates(modlist, mods, {"Original"})
+            summary = report["summary"]
+            self.assertEqual(summary["candidate_scripts"], 1)
+            self.assertEqual(summary["parsed_scripts"], 1)
+            self.assertEqual(summary["winning_provider_outside_candidate_origins"], 1)
+            self.assertEqual(summary["calls_by_kind"], {"keymap": 1})
+            self.assertEqual(summary["original_candidate_associations_by_kind"], {"keymap": 1})
+            self.assertEqual(summary["winning_candidate_mods_by_kind"], {})
+            (site,) = report["sites"]
+            self.assertEqual(site["winning_provider"], "Override")
+            self.assertEqual(site["original_candidates"], ["Original"])
+            self.assertEqual(site["key_expression"]["member"], "::SomeKey_var")

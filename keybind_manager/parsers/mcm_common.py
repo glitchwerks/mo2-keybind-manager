@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from math import isfinite
 
 from ..model import ParseResult, SourceRef
 from ..textlines import IniEntry, JsonError, ini_lookup, load_json, scan_ini
@@ -28,6 +29,26 @@ SETTINGS_ROOT = "MCM/Settings"
 SRC_INI = "ini"  # ModSetting* source: key lives in an INI
 SRC_HOTKEY = "hotkey"  # no source: key registered in keybinds.json
 SRC_SAVE = "save"  # GlobalValue / PropertyValue: key lives in the save
+SAVE_SOURCE_TYPES = {
+    "GlobalValue",
+    "PropertyValue",
+    "PropertyValueInt",
+    "PropertyValueBool",
+    "PropertyValueFloat",
+}
+
+
+@dataclass(frozen=True)
+class SavedValueSource:
+    """An explicitly declared MCM Helper value locator; not a resolved binding."""
+
+    source_type: str
+    source_form: str | None
+    script_name: str | None
+    property_name: str | None
+    reset_value: int | float | None
+    declaration_path: tuple[str | int, ...]
+    invalid_locator_fields: tuple[str, ...] = ()
 
 
 @dataclass
@@ -36,6 +57,7 @@ class KeymapControl:
     text: str
     source: str  # SRC_INI, SRC_HOTKEY or SRC_SAVE
     line: int | None  # line of the control's "id" in config.json
+    saved_source: SavedValueSource | None = None
 
 
 @dataclass
@@ -77,9 +99,41 @@ def _source_kind(control: dict) -> str | None:
         return None
     if source.startswith("ModSetting"):
         return SRC_INI
-    if source in ("GlobalValue", "PropertyValue"):
+    if source in SAVE_SOURCE_TYPES:
         return SRC_SAVE
     return SRC_HOTKEY
+
+
+def _saved_source(control: dict, path: tuple[str | int, ...]) -> SavedValueSource:
+    """Preserve explicit form/property references for typed offline resolution.
+
+    A missing identifier remains missing: MCM Helper may resolve it using the
+    actual attached config instance, which is not known from this file alone.
+    The declared reset value is separate from the current value in a save.
+    """
+    opts = control["valueOptions"]
+
+    def name(key: str) -> str | None:
+        value = opts.get(key)
+        return value if isinstance(value, str) and value.strip() else None
+
+    default = opts.get("defaultValue")
+    if type(default) is not int and not (type(default) is float and isfinite(default)):
+        default = None
+    invalid_fields = tuple(
+        key
+        for key in ("sourceForm", "scriptName", "propertyName")
+        if key in opts and name(key) is None
+    )
+    return SavedValueSource(
+        opts["sourceType"],
+        name("sourceForm"),
+        name("scriptName"),
+        name("propertyName"),
+        default,
+        path,
+        invalid_fields,
+    )
 
 
 def _translations(vfs: Vfs, names: list[str], result: ParseResult) -> dict[str, str]:
@@ -145,13 +199,24 @@ def load_mcm_mods(vfs: Vfs, result: ParseResult) -> list[McmMod]:
                         )
                         continue
                     if not isinstance(cid, str) or not cid:
-                        if kind != SRC_HOTKEY:
+                        if kind == SRC_SAVE:
+                            # The property/global is the source; an id is optional.
+                            cid = ""
+                        elif kind != SRC_HOTKEY:
                             result.warnings.append(f"{owner}: keymap control without an id")
-                        continue
+                            continue
+                        else:
+                            continue
                     pos = doc.key_positions.get(path + ("id",))
+                    if pos is None and kind == SRC_SAVE:
+                        pos = doc.key_positions.get(path + ("valueOptions", "sourceType"))
                     mod.keymaps.append(
                         KeymapControl(
-                            cid, str(control.get("text") or cid), kind, pos.line if pos else None
+                            cid,
+                            str(control.get("text") or cid),
+                            kind,
+                            pos.line if pos else None,
+                            _saved_source(control, path) if kind == SRC_SAVE else None,
                         )
                     )
         mod.translations = _translations(vfs, list(dict.fromkeys([folder, mod_name])), result)

@@ -289,8 +289,9 @@ and context rules to the resulting rows before user overrides and conflict
 checks. Add synthetic cases to `tests/test_hotkey_handlers.py`.
 
 For SKSE co-saves, use `iter_records` in `keybind_manager/parsers/skse_cosave.py`.
-Pass the plugin ID in on-disk byte order, its expected record count and a
-label for diagnostics. Consume the entire iterator before reporting bindings.
+Pass the plugin ID in on-disk byte order, a label for diagnostics and an exact
+record count when the source has a fixed count. Consume the entire iterator
+before reporting bindings.
 The reader checks container boundaries and skips other plugins. Keep record
 tags, supported versions and payload validation in the mod handler.
 
@@ -325,6 +326,26 @@ Install the pinned Ruff development tool with
 `python -m ruff check .` and `python -m ruff format --check .` before pushing.
 See the [Python standards](docs/CONTRIBUTING.md#python-standards) for conventions
 and the testing instructions for automatic fixes.
+
+### Offline keybind discovery (#103)
+
+Run `python -m tools.probe_cosave_records --help` to inventory all co-save
+record metadata, `python -m tools.probe_key_registrations --help` to inspect
+saved key and control subscriptions against a local MO2 profile, and
+`python -m tools.probe_discovery_coverage --help` to summarize existing local
+registration and MCM observation reports. Use
+`python -m tools.probe_pex_calls --help` to inspect typed calls in candidate
+loose Papyrus scripts, and `python -m tools.probe_pex_saved_values --help`
+to resolve typed member, reference and indexed array candidates against selected saves.
+`python -m tools.probe_pex_coverage --help` compares candidate-level results.
+`python -m tools.probe_jsonutil_keymaps --help` measures typed external JSON controls.
+The PEX diagnostic also accepts a profile archive list and actual game Data
+folder for unique BSA script lookup. `python -m tools.probe_global_keymaps --help`
+resolves typed Papyrus globals from the selected saves, and
+`python -m tools.probe_papyrus_gap_coverage --help` combines the scoped offline
+evidence, including unresolved controls and named saved key values.
+The [offline discovery guide](docs/design/generic-key-discovery.md) covers
+the commands, evidence limits and private diagnostic reports.
 
 ### Testing dialog interactions
 

@@ -115,6 +115,7 @@ class Save:
     plugins: dict[bytes, int]
     forms: memoryview
     papyrus: memoryview
+    globals: dict[int, float] | None = None
 
     def form_id(self, plugin: str, local: int) -> int:
         """Resolve a local FormID using the save's full or light index."""
@@ -126,9 +127,16 @@ class Save:
         return base | local
 
     def resolve(self, ref: int) -> int | None:
-        """Quest references index the saved FormID array from one."""
+        """Resolve static RefIDs from the save-local FormID table or slot zero.
+
+        The two high bits distinguish a table index (00), a default
+        Skyrim.esm FormID (01), a dynamically created reference (10), and an
+        invalid reference (11). The latter two cannot identify a static form.
+        """
         if 0 < ref < 0x400000 and ref * 4 <= len(self.forms):
             return struct.unpack_from("<I", self.forms, (ref - 1) * 4)[0]
+        if 0x400000 < ref < 0x800000 and self.plugins.get(b"skyrim.esm") == 0:
+            return ref & 0x3FFFFF
         return None
 
 
@@ -152,8 +160,57 @@ def _plugins(src: Reader, version: int) -> dict[bytes, int]:
     return names
 
 
-def read_save(path: str) -> Save:
-    """Locate global data record 1001 in an SE/AE version 12 ESS."""
+def _global_values(block: memoryview, save: Save) -> dict[int, float]:
+    """Read GlobalData type 3's VSVal count and exact RefID/Float values.
+
+    Layout cross-checked against FallrimTools GlobalVariableTable.java,
+    GlobalVariable.java and VSVal.java. Only static form IDs are returned.
+    """
+    reader = Reader(block)
+    first = reader.byte()
+    size_tag = first & 3
+    if size_tag == 3:
+        raise ValueError("unsupported global table count encoding")
+    count = int.from_bytes(bytes((first,)) + reader.take(size_tag).tobytes(), "little") >> 2
+    if count > 250_000 or len(block) - reader.pos != 7 * count:
+        raise ValueError("invalid global variable table size")
+    result = {}
+    for _ in range(count):
+        form = save.resolve(int.from_bytes(reader.take(3), "big"))
+        (value,) = struct.unpack("<f", reader.take(4))
+        if form is None or not 0 < form < 0xFF000000:
+            continue
+        if form in result:
+            raise ValueError("duplicate static global variable")
+        result[form] = value
+    return result
+
+
+def _saved_globals(
+    body: Reader, locations: tuple[int, ...], offset: int, save: Save
+) -> dict[int, float] | None:
+    """Locate GlobalData type 3 in the validated table-1 record sequence."""
+    start = locations[2] - offset
+    end = locations[3] - offset
+    count = locations[6]
+    if not body.pos <= start <= end <= locations[5] - offset or count > 250_000:
+        raise ValueError("invalid global data table 1")
+    table = Reader(body.data[start:end])
+    result = None
+    for _ in range(count):
+        tag = table.uint()
+        block = table.take(table.uint())
+        if tag == 3:
+            if result is not None:
+                raise ValueError("duplicate global variable table")
+            result = _global_values(block, save)
+    if table.pos != len(table.data):
+        raise ValueError("invalid global data table 1 length")
+    return result
+
+
+def read_save(path: str, *, include_globals: bool = False) -> Save:
+    """Locate Papyrus state, and optionally saved GLOB values, in a version 12 ESS."""
     with open(path, "rb") as fp:
         data = fp.read(LIMIT + 1)
     if len(data) > LIMIT:
@@ -185,5 +242,8 @@ def read_save(path: str) -> Save:
         tag = table.uint()
         block = table.take(table.uint())
         if tag == 1001:
-            return Save(plugins, forms, block)
+            save = Save(plugins, forms, block)
+            if include_globals:
+                save.globals = _saved_globals(body, locations, offset, save)
+            return save
     raise ValueError("no Papyrus data in save")
