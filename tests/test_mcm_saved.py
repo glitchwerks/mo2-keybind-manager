@@ -1,9 +1,11 @@
 """Resolve declared MCM keymaps only from independently proven properties."""
 
 import unittest
+from unittest.mock import Mock
 
 from keybind_manager.parsers import mcm_saved
-from keybind_manager.parsers.mcm_common import SavedValueSource
+from keybind_manager.parsers.mcm_common import SRC_SAVE, KeymapControl, McmMod, SavedValueSource
+from keybind_manager.parsers.pex import Operand, PexField, PexObject, PexProperty
 from keybind_manager.parsers.save_keys import MemberIssue, MemberQuery
 
 from .test_papyrus_members import FORM, OTHER_FORM, example_save, papyrus_save
@@ -178,3 +180,151 @@ class TestMcmSavedProperty(unittest.TestCase):
         )
         self.assertEqual(other.reason, mcm_saved.SavedPropertyIssue.INVALID_FORM)
         self.assertIsNone(other.value)
+
+
+def script_object(name, parent="", property_name=""):
+    properties = ()
+    fields = ()
+    if property_name:
+        member = f"::{property_name}_var"
+        properties = (PexProperty(property_name, "Int", 7, member),)
+        fields = (PexField(member, "Int", Operand("int", 0)),)
+    return PexObject(name, parent, "", fields, properties, (), ())
+
+
+def inventory(*objects):
+    result = Mock()
+    lookup = {obj.name.casefold(): obj for obj in objects}
+    result.find_object.side_effect = lambda script: lookup.get(script.casefold())
+    return result
+
+
+def mod(*sources, folder="Example"):
+    return McmMod(
+        folder,
+        "Config owner",
+        f"MCM/Config/{folder}/config.json",
+        [KeymapControl("", "Action", SRC_SAVE, 3, declaration) for declaration in sources],
+    )
+
+
+class TestMcmSavedRecovery(unittest.TestCase):
+    def test_explicit_globals_require_finite_integral_saved_keycodes(self):
+        declaration = source(source_type="GlobalValue", script_name=None, property_name=None)
+        example = mod(declaration)
+        for raw, expected in (
+            (38.0, 38),
+            (0.0, 0),
+            (-1.0, -1),
+            (38.5, None),
+            (888.0, None),
+            (float("nan"), None),
+        ):
+            with self.subTest(raw=raw):
+                saved = save()
+                saved.globals = {FORM: raw}
+                (item,) = mcm_saved.recover_mcm_saved(None, inventory(), [example], saved)
+                self.assertIs(item.mod, example)
+                self.assertIs(item.control, example.keymaps[0])
+                self.assertEqual(item.form, FORM)
+                self.assertEqual(item.value, expected)
+                self.assertEqual(item.reason is None, expected is not None)
+        saved.globals = {}
+        (item,) = mcm_saved.recover_mcm_saved(None, inventory(), [example], saved)
+        self.assertIn("absent", item.reason)
+        saved.globals = {FORM: 38.0}
+        global_item, property_item = mcm_saved.recover_mcm_saved(
+            None, None, [mod(declaration, source())], saved
+        )
+        self.assertEqual(global_item.value, 38)
+        self.assertIsNone(property_item.value)
+        self.assertIn("inventory unavailable", property_item.reason)
+
+    def test_explicit_property_requires_exact_attachment_and_declaring_class(self):
+        pex = inventory(
+            script_object("Base", property_name="Key"),
+            script_object("Middle", "Base"),
+            script_object("Leaf", "Middle"),
+        )
+        example = mod(source(), source(script_name=None), source(script_name="Absent"))
+        good, ambiguous, missing = mcm_saved.recover_mcm_saved(None, pex, [example], save())
+        self.assertEqual(good.value, 21)
+        self.assertEqual(good.query, MemberQuery(FORM, "Leaf", "Base", "::Key_var"))
+        self.assertIn("example.esp|000D6A", good.locator)
+        self.assertIsNone(good.reason)
+        for item in (ambiguous, missing):
+            self.assertIsNone(item.value)
+            self.assertIn("unique saved script attachment", item.reason)
+        saved = papyrus_save(
+            [("Leaf", "", [("::Key_var", "Int")])],
+            [(10, "Leaf", 1)],
+            [(10, [(3, 25)])],
+        )
+        saved.plugins = {b"example.esp": 0x01000000}
+        (item,) = mcm_saved.recover_mcm_saved(
+            None,
+            inventory(script_object("Leaf", property_name="Key")),
+            [mod(source(script_name=None))],
+            saved,
+        )
+        self.assertEqual(item.value, 25)
+
+    def test_implicit_config_uses_exact_origin_plugin_stem_and_class(self):
+        saved = papyrus_save(
+            [
+                ("MCM_ConfigBase", "", []),
+                ("ConfigScript", "MCM_ConfigBase", [("::Key_var", "Int")]),
+                ("Unrelated", "", [("::Key_var", "Int")]),
+            ],
+            [(10, "ConfigScript", 1), (20, "ConfigScript", 2), (30, "Unrelated", 1)],
+            [(10, [(3, 38)]), (20, [(3, 39)]), (30, [(3, 99)])],
+        )
+        saved.plugins = {b"example.esp": 0x01000000, b"other.esl": 0xFE002000}
+        pex = inventory(
+            script_object("MCM_ConfigBase"), script_object("ConfigScript", "MCM_ConfigBase", "Key")
+        )
+        declaration = source(source_form=None, script_name=None)
+        example = mod(declaration, folder="EXAMPLE")
+        (item,) = mcm_saved.recover_mcm_saved(None, pex, [example], saved)
+        self.assertEqual(item.value, 38)
+        self.assertEqual(item.query, MemberQuery(FORM, "ConfigScript", "ConfigScript", "::Key_var"))
+        other = mod(declaration, folder="other")
+        (item,) = mcm_saved.recover_mcm_saved(None, pex, [other], saved)
+        self.assertEqual(item.form, OTHER_FORM)
+        self.assertEqual(item.value, 39)
+        absent = mod(declaration, folder="Config owner")
+        (item,) = mcm_saved.recover_mcm_saved(None, pex, [absent], saved)
+        self.assertIsNone(item.value)
+        self.assertIn("exact plugin stem", item.reason)
+        # A stale saved MCM hierarchy cannot establish the winning declaration.
+        pex = inventory(script_object("ConfigScript", "", "Key"))
+        (item,) = mcm_saved.recover_mcm_saved(None, pex, [example], saved)
+        self.assertIsNone(item.value)
+        self.assertIn("MCM_ConfigBase hierarchy", item.reason)
+
+    def test_ambiguous_implicit_configs_and_unproven_auto_properties_are_unresolved(self):
+        definitions = [
+            ("MCM_ConfigBase", "", []),
+            ("ConfigScript", "MCM_ConfigBase", [("::Key_var", "Int")]),
+        ]
+        saved = papyrus_save(
+            definitions,
+            [(10, "ConfigScript", 1), (20, "ConfigScript", 2)],
+            [(10, [(3, 38)]), (20, [(3, 39)])],
+            forms=(FORM, FORM + 1),
+        )
+        saved.plugins = {b"example.esp": 0x01000000}
+        pex = inventory(
+            script_object("MCM_ConfigBase"), script_object("ConfigScript", "MCM_ConfigBase", "Key")
+        )
+        example = mod(source(source_form=None, script_name=None))
+        (item,) = mcm_saved.recover_mcm_saved(None, pex, [example], saved)
+        self.assertIsNone(item.value)
+        self.assertIn("unique saved MCM config attachment", item.reason)
+        explicit = mod(source(script_name="ConfigScript"))
+        unaudited = inventory(
+            script_object("ConfigScript", "MCM_ConfigBase"), script_object("MCM_ConfigBase")
+        )
+        (item,) = mcm_saved.recover_mcm_saved(None, unaudited, [explicit], saved)
+        self.assertIsNone(item.value)
+        self.assertIn("Int auto-property", item.reason)

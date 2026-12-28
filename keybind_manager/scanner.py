@@ -14,6 +14,8 @@ from . import conflicts, handlers
 from .keycodes import chord_label
 from .model import BindStatus, Keybind, ScanResult, SetIn, Severity
 from .parsers import PARSERS, save_bound
+from .parsers.generic_saved import HELPER_KIND, scan_generic_saved
+from .parsers.mcm_keymaps import SAVE_LIMIT_SUFFIX
 from .parsers.save_keys import SaveKeysParser
 from .vfs import read_error
 
@@ -62,7 +64,8 @@ def apply_contexts(b, rules):
 def scan(
     vfs, parsers=None, frameworks=None, contexts=None, *, save_path: str = "", profile: str = ""
 ) -> ScanResult:
-    parsers = PARSERS if parsers is None else parsers
+    generic_sources = parsers is None
+    parsers = PARSERS if generic_sources else parsers
     binds, warnings, cant_read = [], [], []
     enabled = handlers.active(vfs, warnings)
     if save_path:
@@ -81,8 +84,57 @@ def scan(
         binds.extend(result.binds)
         cant_read.extend(result.cant_read)
     if save_path:
+        # Preserve established explicit save rules' existing precedence. The
+        # generic path cannot claim all controls in a plain MCM are resolved.
         known = {b.mod for b in binds if b.source.set_in is SetIn.SAVE}
         cant_read = [c for c in cant_read if c.mod not in known or c.reason != save_bound.REASON]
+        if generic_sources:
+            candidates = {c.mod for c in cant_read if c.reason == save_bound.REASON}
+            try:
+                generic = scan_generic_saved(vfs, save_path, profile, candidates, binds)
+            except Exception as exc:  # noqa: BLE001 - an optional source must not sink the scan
+                warnings.append(
+                    f"Generic saved keymaps: failed ({type(exc).__name__}: {read_error(exc)})"
+                )
+            else:
+                binds.extend(generic.result.binds)
+                warnings.extend(generic.result.warnings)
+                if generic.result.binds:
+                    unavailable = (
+                        f"{os.path.basename(save_path)}: no supported save-bound mods enabled"
+                    )
+                    warnings = [w for w in warnings if w != unavailable]
+                cant_read = [
+                    dataclasses.replace(
+                        c,
+                        reason=(
+                            f"plain SkyUI MCM: {generic.recovered_plain[c.mod]} saved keymap(s) recovered; "
+                            "other controls are not verified"
+                        ),
+                        partial=True,
+                    )
+                    if c.reason == save_bound.REASON and c.mod in generic.recovered_plain
+                    else c
+                    for c in cant_read
+                ]
+                helper_owners = {
+                    b.mod for b in generic.result.binds if b.source.kind == HELPER_KIND
+                }
+                updated = []
+                for c in cant_read:
+                    if c.mod not in helper_owners or not c.reason.endswith(SAVE_LIMIT_SUFFIX):
+                        updated.append(c)
+                        continue
+                    remaining = generic.helper_remaining.get(c.mod, 0)
+                    if remaining:
+                        partial = dataclasses.replace(
+                            c,
+                            reason=f"{remaining} MCM Helper save-bound keymap(s) remain unresolved",
+                            partial=True,
+                        )
+                        if partial not in updated:
+                            updated.append(partial)
+                cant_read = updated
     # Even an excluded handler owner can change another mod's control map.
     # Apply the same exclusions and context rules to all resulting rows.
     effective = handlers.apply(enabled, binds, warnings, cant_read, save_path, profile)
@@ -289,5 +341,8 @@ def to_json(result: ScanResult) -> dict:
             for f in result.findings
         ],
         "warnings": result.warnings,
-        "cant_read": [{"mod": c.mod, "reason": c.reason} for c in result.cant_read],
+        "cant_read": [
+            {"mod": c.mod, "reason": c.reason, **({"partial": True} if c.partial else {})}
+            for c in result.cant_read
+        ],
     }

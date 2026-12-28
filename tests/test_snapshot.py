@@ -84,6 +84,54 @@ class TestSnapshot(unittest.TestCase):
             self.assertEqual(len(result.warnings), 1)
             self.assertIn("find(Textures, *.dds)", result.warnings[0])
 
+    def test_save_source_lookups_never_call_organizer_after_capture(self):
+        files = {
+            "archives.txt": "A.bsa\n",
+            "mods/Mod/A.bsa": "",
+            "mods/Mod/SKSE/Plugins/StorageUtilData/keys.json": "{}",
+            "overwrite/skse/plugins/storageutildata/KEYS.JSON": "{}",
+        }
+        with TempTree(files) as root:
+            wrapped = CountingVfs(DirVfs(root))
+            snap = capture(wrapped, include_save_sources=True)
+            wrapped.closed = True
+            calls = wrapped.calls
+            self.assertEqual([c.origin for c in snap.archive_files()], ["Mod"])
+            self.assertEqual(
+                [c.origin for c in snap.data_file("SKSE/Plugins/StorageUtilData/keys.json")],
+                ["Overwrite", "Mod"],
+            )
+            self.assertEqual(wrapped.calls, calls)
+            self.assertFalse(snap.misses)
+
+    def test_uncaptured_save_sources_fail_closed_and_are_misses(self):
+        with TempTree({"mods/Mod/keys.json": "{}"}) as root:
+            wrapped = CountingVfs(DirVfs(root))
+            snap = capture(wrapped)
+            wrapped.closed = True
+            with self.assertRaisesRegex(ValueError, "not captured"):
+                snap.data_file("keys.json")
+            with self.assertRaisesRegex(ValueError, "not captured"):
+                snap.archive_names()
+            self.assertEqual(snap.misses, {"data_layers()", "archive_names()"})
+
+    def test_missing_archive_does_not_mask_loose_data(self):
+        files = {"archives.txt": "Missing.bsa\n", "mods/Mod/keys.json": "{}"}
+        with TempTree(files) as root:
+            snap = capture(DirVfs(root), include_save_sources=True)
+            with self.assertRaisesRegex(ValueError, "missing archives"):
+                snap.archive_files()
+            self.assertEqual(snap.data_file("keys.json")[0].origin, "Mod")
+            self.assertFalse(snap.misses)
+
+    def test_invalid_manifest_error_is_retained_without_masking_loose_data(self):
+        with TempTree({"archives.txt": "../Invalid.bsa\n", "mods/Mod/keys.json": "{}"}) as root:
+            snap = capture(DirVfs(root), include_save_sources=True)
+            with self.assertRaisesRegex(ValueError, "Invalid"):
+                snap.archive_files()
+            self.assertEqual(snap.data_file("keys.json")[0].origin, "Mod")
+            self.assertFalse(snap.misses)
+
 
 if __name__ == "__main__":
     unittest.main()

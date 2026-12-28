@@ -131,7 +131,9 @@ Overwrite or the plugin itself.
 | Plugin default | Enabled ESP, ESM and ESL quest records | OBody NG's Presets list key, including changes from patches |
 | Save game | Selected Skyrim SE/AE `.ess` | OBody NG's Presets list key for the selected character |
 | Extended Hotkey System (EHS) | Matching `.skse` co-save beside the selected `.ess` | Saved keyboard and mouse Favorites for normal and vampire forms |
-| Can't read | Other plain SkyUI MCMs and `GlobalValue` or `PropertyValue` keymaps | check these keys in game |
+| Papyrus MCM keymaps | Winning loose or archived `.pex`, selected `.ess`, and verified `JsonUtil` stores | named keymaps with a uniquely resolved current integer value |
+| MCM Helper saved keymaps | `config.json`, selected `.ess` and winning script metadata | exact saved globals and verified integer auto-properties |
+| Can't read | Remaining plain SkyUI MCMs and unsupported save-bound keymaps | partially read mods retain their unresolved coverage warning |
 
 **Vanilla controls** appear under the provider of the winning `controlmap.txt`.
 Each copy replaces the whole map. A value of `0xff` leaves that device unbound,
@@ -181,6 +183,15 @@ The setting starts off and is remembered when you close the dialog. A saved
 key always takes precedence, even when it matches the default. **Unbound**
 suppresses the default entirely.
 The mod can still appear under **Known limits** when the saved key is unknown.
+
+Selecting a save also discovers named SkyUI keymap controls from compiled
+Papyrus scripts and reads their uniquely identified saved integer values,
+globals or exact declared JSON stores. MCM Helper's saved global and integer
+auto-property controls use their declared locator. These rows show their
+source and declaration in the details pane. Mods with further possible
+controls remain under **Known limits** as partially read. Script conditions,
+modifiers, ambiguous attachments and custom computed values can require
+in-game verification. No native companion is required.
 
 Select the row to see the declaring plugin, quest, script property and winning
 file. You can show a binary plugin or save in its folder or copy its path.

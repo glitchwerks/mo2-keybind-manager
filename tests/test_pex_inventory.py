@@ -9,7 +9,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from keybind_manager.parsers.pex import Instruction, Operand, PexFunction, PexObject, TypedName
-from tests.test_pex import sample_file
+from keybind_manager.parsers.pex_inventory import build_vfs_inventory, scan_vfs_candidates
+from keybind_manager.vfs import FileCopy
+from tests.test_bsa_scripts import archive
+from tests.test_pex import PexFixture, sample_file
+from tests.test_pex_keymaps import KeymapFixture
 from tools.probe_pex_calls import (
     _compact_function,
     _index_archives,
@@ -97,3 +101,136 @@ class TestPexInventory(unittest.TestCase):
             self.assertNotIn("duplicate.pex", winners)
             self.assertEqual(result["unresolved_archive_candidate_script_names"], 1)
             self.assertEqual(files["loose.pex"], {"Candidate"})
+
+
+class _CapturedVfs:
+    """Captured physical Data layers, deliberately without organizer calls."""
+
+    def __init__(self, layers, archives=(), missing_archives=False):
+        self.layers = layers
+        self.archives = archives
+        self.missing_archives = missing_archives
+
+    def data_layers(self):
+        return self.layers
+
+    def archive_files(self):
+        if self.missing_archives:
+            raise ValueError("Incomplete archive list")
+        return list(self.archives)
+
+
+class TestVfsPexInventory(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+
+    def loose(self, provider, name, payload):
+        scripts = self.root / provider / "Scripts"
+        scripts.mkdir(parents=True, exist_ok=True)
+        (scripts / name).write_bytes(payload)
+        return FileCopy(str(scripts.parent), provider)
+
+    def archived(self, provider, name, scripts):
+        path = self.root / provider / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(archive([(b"Scripts", [(key, value, 0) for key, value in scripts])]))
+        return FileCopy(str(path), provider)
+
+    def test_unique_original_owner_kept_with_exact_loose_winner(self):
+        base = self.loose("Original", "Sample.pex", sample_file())
+        patch = self.loose("Patch", "Sample.pex", sample_file())
+        vfs = _CapturedVfs([patch, base])
+        (site,) = scan_vfs_candidates(vfs, {"Original"})["sites"]
+        self.assertEqual(site["owner"], "Original")
+        self.assertEqual(site["winning_provider"], "Patch")
+        (site,) = scan_vfs_candidates(vfs, {"Patch", "Original"})["sites"]
+        self.assertIsNone(site["owner"])
+        self.assertEqual(site["original_candidates"], ["Original", "Patch"])
+        # A malformed winner never exposes the valid script below it.
+        Path(patch.real_path, "Scripts", "Sample.pex").write_bytes(b"invalid")
+        report = scan_vfs_candidates(vfs, {"Original"})
+        self.assertFalse(report["sites"])
+        self.assertEqual(report["summary"]["parse_failures"], 1)
+
+    def test_archive_only_names_require_complete_unique_inventory(self):
+        first = self.archived("Archive", "only.bsa", [(b"Sample.pex", sample_file())])
+        report = scan_vfs_candidates(_CapturedVfs([], [first]), {"Archive"})
+        (site,) = report["sites"]
+        self.assertEqual(
+            (site["owner"], site["winning_provider"], site["archive_file"]),
+            ("Archive", "Archive", "only.bsa"),
+        )
+        second = self.archived("Other", "other.bsa", [(b"Sample.pex", sample_file())])
+        report = scan_vfs_candidates(_CapturedVfs([], [first, second]), {"Archive"})
+        self.assertFalse(report["sites"])
+        self.assertEqual(report["summary"]["archive_scope"]["ambiguous_archive_script_names"], 1)
+        loose = self.loose("Patch", "Sample.pex", sample_file())
+        (site,) = scan_vfs_candidates(_CapturedVfs([loose], [first, second]), {"Archive"})["sites"]
+        self.assertEqual(
+            (site["owner"], site["winning_provider"], site["archive_file"]),
+            ("Archive", "Patch", None),
+        )
+
+    def test_shared_catalog_exposes_only_exact_winning_class_declaration(self):
+        first = self.archived("Archive", "only.bsa", [(b"Sample.pex", sample_file())])
+        inventory = build_vfs_inventory(_CapturedVfs([], [first]), set())
+        obj = inventory.find_object("sAmPlE")
+        self.assertEqual(obj.properties[0].auto_member, "::SomeKey_var")
+        self.assertFalse(inventory.scan()["sites"])
+        self.assertIsNone(inventory.find_object("absent"))
+        patch = self.loose("Patch", "Sample.pex", b"invalid")
+        inventory = build_vfs_inventory(_CapturedVfs([patch], [first]), set())
+        self.assertIsNone(inventory.find_object("Sample"))
+
+    def test_missing_archive_scope_preserves_loose_results(self):
+        layer = self.loose("Loose", "Sample.pex", sample_file())
+        report = scan_vfs_candidates(_CapturedVfs([layer], missing_archives=True), {"Loose"})
+        self.assertEqual(report["sites"][0]["owner"], "Loose")
+        self.assertFalse(report["summary"]["archive_scope"]["complete"])
+        self.assertTrue(
+            any("archive inventory incomplete" in warning for warning in report["warnings"])
+        )
+
+    def test_incomplete_loose_layer_cannot_attest_ownership(self):
+        valid = self.loose("Original", "Sample.pex", sample_file())
+        missing = FileCopy(str(self.root / "missing"), "Missing Mod")
+        report = scan_vfs_candidates(_CapturedVfs([missing, valid]), {"Original"})
+        self.assertIsNone(report["sites"][0]["owner"])
+        self.assertEqual(report["summary"]["loose_directory_read_failures"], 1)
+
+    def test_jsonutil_evidence_reuses_exact_winning_catalog_and_callsite(self):
+        f = KeymapFixture()
+        lookup = f.call(
+            25,
+            [f.ident("JsonUtil"), f.ident("GetIntValue"), f.ident("temp")],
+            [f.text("Settings"), f.text("key"), f.integer(-1)],
+        )
+        fn = f.function(
+            "OnPageReset", [lookup, f.keymap(f.ident("temp"))], locals_=[("temp", "Int")]
+        )
+        layer = self.loose("Menu", "Sample.pex", f.file([f.object([("", [fn])])]))
+        api = PexFixture()
+        func = api.function(
+            "GetIntValue",
+            [],
+            flags=3,
+            return_type="Int",
+            params=[("file", "String"), ("key", "String"), ("missing", "Int")],
+        )
+        provider = self.loose(
+            "API", "JsonUtil.pex", api.file([api.object([("", [func])], name="JsonUtil")])
+        )
+        report = scan_vfs_candidates(_CapturedVfs([provider, layer]), {"Menu"})
+        (typed,) = report["sites"]
+        (json_site,) = report["jsonutil_sites"]
+        self.assertEqual(typed["instruction_offset"], json_site["offset"])
+        self.assertEqual(json_site["owner"], "Menu")
+        self.assertEqual(json_site["script_filename"], "sample.pex")
+        self.assertEqual(json_site["filename"], "Settings")
+        self.assertEqual(json_site["jsonutil_provider"], "API")
+        Path(provider.real_path, "Scripts", "JsonUtil.pex").write_bytes(b"invalid")
+        report = scan_vfs_candidates(_CapturedVfs([provider, layer]), {"Menu"})
+        self.assertEqual(report["sites"][0]["owner"], "Menu")
+        self.assertFalse(report["jsonutil_sites"])

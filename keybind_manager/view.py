@@ -910,7 +910,11 @@ def detail(b: Keybind, result: ScanResult) -> Detail:
         grid.insert(4, ("Profile", src.origin))
     layers = [
         f"{r.origin} · {r.set_in.value}"
-        + (f" · {r.vfs_path}" if r.set_in is SetIn.PLUGIN_DEFAULT else "")
+        + (
+            f" · {r.vfs_path}"
+            if r.set_in in (SetIn.PLUGIN_DEFAULT, SetIn.SCRIPT_DECLARATION)
+            else ""
+        )
         + (f" · {r.raw_value}" if r.raw_value else "")
         + (f" · line {r.line}" if r.line else "")
         for r in b.layers
@@ -1043,9 +1047,8 @@ def group_label(g: ModGroup) -> str:
 
 
 LIMITS = (
-    "Select a save to read supported SkyUI MCM keys and Extended Hotkey System "
-    "Favorites. Other keys in save games "
-    "may be unavailable, including MCM Helper GlobalValue keymaps. "
+    "Select a save to read supported SkyUI and MCM Helper keys and Extended Hotkey System "
+    "Favorites. Some mods have additional controls that cannot be verified from their files. "
     "Plugin defaults are excluded from confirmed conflicts. Mod hotkeys are treated as "
     "Gameplay context. Left and right Shift/Ctrl/Alt are separate keys."
 )
@@ -1054,8 +1057,12 @@ LIMITS = (
 def footer_text(result: ScanResult) -> str:
     """The footer's one line; footer_details has the rest."""
     parts = ["Some saved keys may be unavailable"]
-    if result.cant_read:
-        parts.append(f"{_plural(len(result.cant_read), 'mod')} can't be read")
+    unavailable = sum(not c.partial for c in result.cant_read)
+    partial = sum(c.partial for c in result.cant_read)
+    if unavailable:
+        parts.append(f"{_plural(unavailable, 'mod')} can't be read")
+    if partial:
+        parts.append(f"{_plural(partial, 'mod')} partially read")
     if result.skipped:
         parts.append(f"{_plural(sum(result.skipped.values()), 'library bind')} skipped")
     return ". ".join(parts) + "."
@@ -1065,12 +1072,13 @@ def footer_details(result: ScanResult) -> str:
     """The Known limits note, then every mod this scan skipped or could not read."""
     parts = [LIMITS]
     if result.cant_read:
-        by_reason: dict[str, list[str]] = {}
+        by_reason: dict[tuple[bool, str], list[str]] = {}
         for c in result.cant_read:
-            by_reason.setdefault(c.reason, []).append(c.mod)
-        for reason, mods in by_reason.items():
+            by_reason.setdefault((c.partial, c.reason), []).append(c.mod)
+        for (partial, reason), mods in by_reason.items():
+            heading = "Partially read" if partial else "Can't read"
             parts.append(
-                f"Can't read ({len(mods)}), {reason}:\n" + "\n".join(f"• {m}" for m in mods)
+                f"{heading} ({len(mods)}), {reason}:\n" + "\n".join(f"• {m}" for m in mods)
             )
     if result.skipped:
         parts.append(
