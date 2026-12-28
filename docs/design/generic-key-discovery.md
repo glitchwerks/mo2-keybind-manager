@@ -356,6 +356,48 @@ See [`registration_snapshot.cpp`](../../skse/KeybindDiscovery/src/registration_s
 [`probe_registry_snapshot.py`](../../tools/probe_registry_snapshot.py), and
 [SKSE event registration](https://github.com/ianpatt/skse64/blob/master/skse64/PapyrusEvents.h).
 
+#### Live NAC result (2026-12-27)
+
+The exact 0.3.2 Debug DLL ran in the existing NAC profile. The same four
+save pairs and four profile inputs matched the earlier 0.3.1 trial before
+launch. All 18 registration hooks installed, the newest save loaded once,
+and both registration tables were fully observed. The samples at 20.367
+and 45 seconds after successful load contain identical event records.
+
+| Measure | Selected co-save | Live registry |
+| --- | ---: | ---: |
+| Raw numeric key memberships | 45 | 45 |
+| Valid numeric key memberships | 41 | 41 |
+| Named-control memberships | 4 | 4 |
+| Distinct recipient handles | 31 | 31 |
+| Distinct valid numeric keys | 37 | 36 |
+| Provisional candidate form-origin providers | 9 | 9 |
+
+Forty-seven of 49 raw memberships overlapped, including 39 of 41 valid
+numeric key memberships. Two saved valid memberships were absent from the
+runtime sample and two current memberships were absent from the co-save.
+The latter matched the two prior hook hints, Complete Crafting Overhaul
+Remastered `F` and Additional Attack `LAlt`. All 19 prior FormID/key
+registration-attempt pairs had matching current low-32-bit membership
+hints. The report had 111 forwarded registration operations and no dropped
+events. Those checks establish a stronger current-subscription measurement.
+
+The snapshot added four candidate origin hints compared with the five from
+the passive hook report alone. All nine snapshot hints were already in the
+co-save inventory. The combined discovery evidence stayed at 11 of 82
+candidate mods, with zero new candidate providers beyond existing offline
+and passive-hook evidence. These are provisional provider hints, with unique
+configured action coverage still subject to script/action attribution.
+
+The archived request and 45-second report passed the new comparator. The
+native build passed three CTest targets, the Python suite passed 1,058 tests,
+the viewer passed eleven tests, and Ruff lint and format passed. The game
+exited without a new save, and a subsequent launch was closed at its main
+menu. The test DLL, request and report were removed from MO2 after
+preserving the evidence. All eight save-file and four profile-input hashes
+matched the before manifest, and NAC remained selected. The raw reports
+and associated provider names remain private.
+
 ## Evidence available from the co-save
 
 SKSE stores the registered key and control event listeners by recipient VM
