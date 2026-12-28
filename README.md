@@ -343,9 +343,11 @@ For a Skyrim SE 1.5.97
 runtime experiment, build the optional KeybindDiscovery SKSE DLL with CMake
 and CommonLibSSE. `python -m tools.probe_passive_keybinds --help` describes
 the opt-in passive registration observer and report validation. Stage the matching
-request before launch; the experimental 0.3.2 DLL requires exact SKSE 2.0.20
+request before launch; the experimental 0.3.3 DLL requires exact SKSE 2.0.20
 compatibility and controlled live verification. `python -m tools.probe_registry_snapshot --help`
 compares direct runtime subscriptions with the selected co-save and previous passive report.
+`python -m tools.probe_runtime_capture --help` compares engine control mappings,
+sampled Papyrus input queries and native listener ownership hints.
 `python -m tools.probe_mcm_keymaps --help` covers the
 earlier laboratory automatic capture of registered SkyUI MCM pages and keymaps.
 The [discovery guide](docs/design/generic-key-discovery.md) covers the commands,

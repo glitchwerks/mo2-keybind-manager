@@ -398,6 +398,110 @@ preserving the evidence. All eight save-file and four profile-input hashes
 matched the before manifest, and NAC remained selected. The raw reports
 and associated provider names remain private.
 
+### Engine map, Papyrus queries and native listeners (0.3.3)
+
+Three independent read-only or observational paths complement the shared SKSE
+subscription tables. A selected successful load schedules an SKSE task. The
+task verifies Skyrim's exact SE `Main` singleton and two vtable pointers,
+checks its stored thread against the game window's owning thread/process, and
+confirms the generation and exact SKSE module align. The NAC trials established
+that queued tasks can execute on different worker threads from each other and
+the game window. Each snapshot therefore uses its own copy protections.
+It rejects reset, shutdown and unstable Main identities. It copies the two engine
+snapshots and schedules a report. A second task is queued at the 20-second
+refresh, with the same checks. The worker publishes the latest owned snapshot,
+with no borrowed engine pointers. SKSE 2.0.20 `Hooks_Threads.cpp` dispatches the
+queued task after releasing its queue lock. This remains a controlled
+single-existing-save experiment.
+
+* The `control_map_raw` capability copies all valid raw rows from the 17 SE
+  contexts and three device arrays. Matching SKSE source and DLL disassembly
+  identify Skyrim's singleton RVA `0x02EC5BD0`, also resolved by Address
+  Library ID 514705. The reader performs two full bounded read-only passes and
+  compares each device's array header, raw data and copied names. It
+  rejects unstable state, bounds its time and row count, and preserves raw
+  keys, modifiers, context/device identities and mapping flags. Linked target,
+  active context stack, enabled flags and gamepad family remain unverified.
+* The `native_listener_snapshot` capability copies the active input event sink
+  list under the engine's native nonblocking lock. Address Library ID 516574
+  and the matching SDK identify input device manager RVA `0x02F257A8`.
+  Direct lock access requires the dispatcher to reside in writable committed
+  image memory belonging to SkyrimSE.exe, verified on the live NAC process.
+  Listener vtable/handler addresses are used only during attribution. The
+  report retains the listener index, sanitized module basename when known,
+  and owner-evidence status. An input listener is evidence of input handling
+  capability. Each accepted key still requires a separate value source.
+* The `input_query` capability observes the exact SKSE 2.0.20 static Input
+  natives `IsKeyPressed`, `GetMappedKey` and `GetMappedControl`. At bootstrap,
+  a bounded nonblocking lookup of the existing VM type table can locate an
+  unlinked Input class without forcing it to link. The SDK
+  descriptors' short callbacks are validated and each original forwards once.
+  A per-descriptor native Run shadow preserves the original vtable entries
+  and RTTI locator and records synchronous executing-frame context using
+  thread-local storage. Caller attribution requires the matching native
+  descriptor, stack top and ID, and same-stack previous ScriptFunction frame.
+  Missing or invalid callers remain unresolved. The sampler deduplicates up
+  to 512 observations per load and admits at most 128 samples/second/API,
+  reporting throttled, contended and unavailable values separately. Numeric
+  key arguments/results supply query evidence. Action meaning requires
+  additional attribution.
+
+The Python evidence readers understand the 0.3.3 version while preserving
+the three earlier producer contracts. The comparison tool uses the released
+controlmap parser and the active loose MO2 file providers. It counts base-key
+matches per named context, action and device, compares caller-attributed
+numeric query hints against the existing candidate union, and counts native
+listener owner hints separately. Gamepad normalization uses XInput-mask
+candidates, and raw linked/modifier values are retained for later comparison.
+The comparison also reports whether apparent runtime-only mappings already
+have the same action, device and key in another offline context.
+
+```bash
+python -m tools.probe_runtime_capture --help
+```
+
+See [`control_map_snapshot.cpp`](../../skse/KeybindDiscovery/src/control_map_snapshot.cpp),
+[`native_listener_snapshot.cpp`](../../skse/KeybindDiscovery/src/native_listener_snapshot.cpp),
+[`input_query_hooks.cpp`](../../skse/KeybindDiscovery/src/input_query_hooks.cpp),
+[`passive_capture.cpp`](../../skse/KeybindDiscovery/src/passive_capture.cpp), and
+[`probe_runtime_capture.py`](../../tools/probe_runtime_capture.py).
+
+#### Controlled NAC result
+
+The third 0.3.3 trial (Skyrim SE 1.5.97, SKSE 2.0.20, same selected save
+as the 0.3.2 baseline) reached the 45-second refresh with all three new
+capabilities observed, 18 registration callbacks and three query callbacks
+installed, 110 registration attempts, 49 registry memberships and zero
+dropped events. Two earlier trials stopped the engine snapshots at the
+thread identity gate and found the Input class unavailable. The final build
+uses the independently validated window identity, read/lock protections
+and existing unlinked type lookup described above.
+
+| Capture | Live measurement | Incremental key evidence |
+| --- | --- | --- |
+| Engine map | 332 raw rows; 254 distinct valid named mappings; 62 linked rows | 229 context/action/device/key matches with 257 offline mappings. The remaining 25 live mappings all match offline action/device/key values in another context. |
+| Papyrus Input | Two valid `GetMappedKey` results; both caller-attributed | Two engine control lookups; zero new candidate providers with key-value evidence. |
+| Native listeners | 48 active sinks, 42 distinct modules, 39 active loose mod provider hints | Four previously unaccounted-for candidate providers have listener ownership hints. Their key values remain unknown. |
+
+The engine difference is concentrated in context index 16. The winning text
+file includes an AE Creations Menu block before Favor; SE exposes the former
+block's values under its Favor index. All 25 apparent additions share their
+action/device/key with the offline Creations Menu entries. This is a
+context-label/layout discrepancy and establishes zero additional base-key
+values. The three remaining offline rows in that context have no valid
+matching live mapping. Context interpretation, linked values and gamepad
+normalization still require care. The comparator uses the released
+[`SE_CONTEXTS`](../../keybind_manager/parsers/controlmap.py) ordering.
+
+The existing candidate-provider value-evidence union remained 11 of 82
+(13.4%). The four separate native capability hints bring the known
+provider evidence of either kind to 15 of 82 (18.3%) for this trial. The
+live report does not establish four new configured hotkeys. No MCM pages
+were driven. All eight save/co-save hashes and four profile input hashes
+matched their before manifests after exit. The diagnostic DLL and request
+were removed, and NAC remained active. The raw evidence and provider names
+remain local.
+
 ## Evidence available from the co-save
 
 SKSE stores the registered key and control event listeners by recipient VM

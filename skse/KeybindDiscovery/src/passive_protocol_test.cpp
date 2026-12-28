@@ -1,4 +1,5 @@
 #include "passive_protocol.h"
+#include "engine_task_identity.h"
 #include "registration_observer.h"
 
 #include <array>
@@ -146,7 +147,7 @@ int main()
           complete->Events()[2].event.duringLoad == true, "retain entry phase");
     std::ostringstream invocations;
     WriteJson(invocations, *complete, "1.5.97", "2.0.20", {});
-    Check(invocations.str().find("\"plugin_version\": \"0.3.2\"") != std::string::npos, "hook build contract");
+    Check(invocations.str().find("\"plugin_version\": \"0.3.3\"") != std::string::npos, "hook build contract");
     Check(invocations.str().find("\"raw_key\": 4294967295") != std::string::npos, "preserve unsigned raw key bits");
     Check(invocations.str().find("\"receiver_form_id\": 305419896") != std::string::npos,
           "preserve actual form ID separately from handle");
@@ -261,6 +262,33 @@ int main()
           "registry membership has distinct wire semantics");
     Check(metadata.Snapshot(metadataGeneration)->Events().size() == 1,
           "membership rows do not accumulate in the underlying lifecycle");
+    EngineTaskIdentity mainThread{1, 2, 42, {}};
+    Check(mainThread.MatchesGameWindow(42, 42, 10, 10) &&
+          mainThread.MatchesGameWindow(41, 42, 10, 10), "corroborate game identity from a queued worker task");
+    Check(!mainThread.MatchesGameWindow(41, 43, 10, 10) &&
+          !mainThread.MatchesGameWindow(0, 42, 10, 10) &&
+          !mainThread.MatchesGameWindow(42, 42, 10, 11), "reject incorrect or absent window identity");
+    auto resetting = mainThread;
+    resetting.flags[1] = 1;
+    Check(!resetting.MatchesGameWindow(42, 42, 10, 10), "reject engine reset boundary");
+    auto changed = mainThread;
+    changed.window = 3;
+    Check(!mainThread.SameIdentity(changed), "reject replacement Main identity");
+    Event query{Kind::input_query, Operation::query};
+    query.rawKey = 33;
+    query.declaringScript = "Input";
+    query.function = "IsKeyPressed";
+    Check(report->Publish(metadataGeneration, query), "append input query evidence");
+    Event listener{Kind::native_listener, Operation::listener};
+    listener.nativeModule = "Example.dll";
+    listener.listenerIndex = 0;
+    Check(report->Publish(metadataGeneration, listener), "append native listener evidence");
+    std::ostringstream runtimeEvidence;
+    WriteJson(runtimeEvidence, *report, "1.5.97", "2.0.20", {});
+    Check(runtimeEvidence.str().find("\"kind\": \"input_query\"") != std::string::npos &&
+          runtimeEvidence.str().find("\"native_module\": \"Example.dll\"") != std::string::npos &&
+          runtimeEvidence.str().find("\"listener_index\": 0") != std::string::npos,
+          "runtime observations have distinct wire semantics");
 
     // Refresh the sampled registry after the load even if no script calls
     // one of the hooked registration APIs. A newer load replaces its timer.

@@ -1,6 +1,7 @@
 #include "registration_hooks.h"
 #include "passive_capture.h"
 #include "registration_observer.h"
+#include "input_query_hooks.h"
 
 #include <RE/Skyrim.h>
 #include <Windows.h>
@@ -407,6 +408,7 @@ namespace PassiveCapture::RegistrationHooks
             }
             SKSE::log::info("Passive SKSE bootstrap: {}/{} registration callbacks installed",
                 inventory.installed, specs.size());
+            InputQueryHooks::Install(vm, reinterpret_cast<std::uintptr_t>(skseModule));
             return true;
         }
     }

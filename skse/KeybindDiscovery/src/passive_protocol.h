@@ -64,11 +64,12 @@ namespace PassiveCapture
         return input.eof() ? std::optional{ std::move(request) } : std::nullopt;
     }
 
-    enum class Kind { registration_change, recipient, control_map, native_descriptor, registration_snapshot };
+    enum class Kind { registration_change, recipient, control_map, native_descriptor, registration_snapshot,
+        input_query, native_listener };
     enum class Operation {
         register_key, unregister_key, unregister_all_keys,
         register_control, unregister_control, unregister_all_controls,
-        resolve, mapping, descriptor, subscription
+        resolve, mapping, descriptor, subscription, query, listener
     };
 
     struct Event
@@ -100,6 +101,9 @@ namespace PassiveCapture
         std::optional<std::uint32_t> parameterCount;
         std::optional<std::uint32_t> parameterType;
         std::optional<std::uint32_t> returnType;
+        std::optional<std::uint32_t> queryDevice;
+        std::optional<std::string> nativeModule;
+        std::optional<std::uint32_t> listenerIndex;
         std::optional<std::string> detail;
     };
 
@@ -275,7 +279,7 @@ namespace PassiveCapture
             auto size = [](const std::optional<std::string>& field) { return field ? field->size() : 0; };
             const auto textLength = size(event.attachedScript) + size(event.callerScript) +
                 size(event.callerFunction) + size(event.control) + size(event.declaringScript) +
-                size(event.function) + size(event.detail);
+                size(event.function) + size(event.nativeModule) + size(event.detail);
             if (events_.size() == capacity_ || textLength > maxEventText) {
                 ++dropped_;
                 return false;
@@ -412,6 +416,8 @@ namespace PassiveCapture
         case Kind::control_map: return "control_map";
         case Kind::native_descriptor: return "native_descriptor";
         case Kind::registration_snapshot: return "registration_snapshot";
+        case Kind::input_query: return "input_query";
+        case Kind::native_listener: return "native_listener";
         }
         return "unknown";
     }
@@ -429,6 +435,8 @@ namespace PassiveCapture
         case Operation::mapping: return "mapping";
         case Operation::descriptor: return "descriptor";
         case Operation::subscription: return "subscription";
+        case Operation::query: return "query";
+        case Operation::listener: return "listener";
         }
         return "unknown";
     }
@@ -480,7 +488,7 @@ namespace PassiveCapture
         out << ", \"cosave_sha256\": "; McmCapture::String(out, request->cosaveDigest);
         out << ", \"identity_verified\": false},\n  \"runtime\": "; McmCapture::String(out, runtime);
         out << ",\n  \"skse_version\": "; McmCapture::String(out, skseVersion);
-        out << ",\n  \"plugin_version\": \"0.3.2\",\n  \"loaded\": " << (session.Loaded() ? "true" : "false");
+        out << ",\n  \"plugin_version\": \"0.3.3\",\n  \"loaded\": " << (session.Loaded() ? "true" : "false");
         out << ",\n  \"complete\": " << (complete ? "true" : "false");
         out << ",\n  \"dropped_events\": " << session.Dropped() << ",\n  \"capabilities\": [";
         bool first = true;
@@ -525,6 +533,9 @@ namespace PassiveCapture
             out << ", \"parameter_count\": "; Number(out, event.parameterCount);
             out << ", \"parameter_type\": "; Number(out, event.parameterType);
             out << ", \"return_type\": "; Number(out, event.returnType);
+            out << ", \"query_device\": "; Number(out, event.queryDevice);
+            out << ", \"native_module\": "; McmCapture::NullableString(out, event.nativeModule);
+            out << ", \"listener_index\": "; Number(out, event.listenerIndex);
             out << ", \"detail\": "; McmCapture::NullableString(out, event.detail);
             out << '}';
         }

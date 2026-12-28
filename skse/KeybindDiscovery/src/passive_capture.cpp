@@ -1,6 +1,10 @@
 #include "passive_capture.h"
 #include "registration_hooks.h"
 #include "registration_snapshot.h"
+#include "control_map_snapshot.h"
+#include "native_listener_snapshot.h"
+#include "input_query_hooks.h"
+#include "engine_task_identity.h"
 
 #include <RE/Skyrim.h>
 #include <Windows.h>
@@ -11,6 +15,7 @@
 #include <condition_variable>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <random>
 #include <sstream>
@@ -30,9 +35,11 @@ namespace PassiveCapture
         // NewGame_Internal. Until main-thread confinement of that game
         // operation is independently verified, its notification and our own
         // boundary guard cannot rule out an off-thread VM reset during reads.
-        // VM/ControlMap snapshots below remain gated until the transition is
-        // proven. The static SKSE registration tables use their own native
-        // locks and only expose owned key/control and handle bytes.
+        // The controlled existing-save experiment confines engine snapshots
+        // to verified SKSE tasks with a stable Main window identity, bounded
+        // repeated reads and the static dispatcher lock. VM
+        // recipient resolution remains gated. The worker reads only copied
+        // engine observations and the separately locked SKSE registries.
 
         std::optional<Request> ReadRequest()
         {
@@ -134,62 +141,171 @@ namespace PassiveCapture
                 "Requested saved handles resolved to attached script hints; caller/registration ownership unverified"};
         }
 
-        [[maybe_unused]] Capability SnapshotControls(Session& active)
+        struct EngineSnapshot
         {
-            const auto* map = RE::ControlMap::GetSingleton();
-            if (!map) {
-                return {"control_map_raw", "unavailable", "ControlMap singleton missing"};
+            std::uint64_t generation{};
+            bool refreshQueued{};
+            std::vector<Event> rows;
+            Capability controls{"control_map_raw", "unavailable", "Waiting for verified engine task"};
+            Capability listeners{"native_listener_snapshot", "unavailable", "Waiting for verified engine task"};
+        };
+
+        std::mutex engineSnapshotMutex;
+        EngineSnapshot engineSnapshot;
+
+        void ScheduleIfCurrent(std::uint64_t generation);
+
+        std::optional<EngineTaskIdentity> GameTaskIdentity(std::string* failure = nullptr)
+        {
+            // Exact 1.5.97 installed Address Library ID 516943 -> RVA 0x02F26BF8.
+            // Hooks_Threads.cpp dispatches queued tasks from the engine update
+            // callsites; LoadGame_Hook notification can run on a different thread.
+            if (failure) *failure = "Exact game task runtime or Main layout unavailable";
+            if (!RegistrationHooks::VerifiedModule() || REL::Module::get().version() != REL::Version{1, 5, 97, 0})
+                return std::nullopt;
+            static_assert(offsetof(RE::Main, quitGame) == 0x10);
+            static_assert(offsetof(RE::Main, wnd) == 0x18);
+            static_assert(offsetof(RE::Main, threadID) == 0x28);
+            const auto module = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+            const REL::Relocation<std::uintptr_t> singleton{RE::Offset::Main::Singleton};
+            const REL::Relocation<std::uintptr_t> primaryTable{RE::VTABLE_Main[0]};
+            const REL::Relocation<std::uintptr_t> secondaryTable{RE::VTABLE_Main[1]};
+            if (!module || singleton.address() != module + 0x02F26BF8 ||
+                primaryTable.address() != module + 0x164C650 || secondaryTable.address() != module + 0x164C668)
+                return std::nullopt;
+            const auto read = [](std::uintptr_t address, void* destination, std::size_t size) {
+                SIZE_T copied{};
+                return address && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(address),
+                    destination, size, &copied) && copied == size;
+            };
+            EngineTaskIdentity first, after;
+            const auto sample = [&](EngineTaskIdentity& value) {
+                std::array<std::uintptr_t, 2> tables{};
+                return read(singleton.address(), &value.main, sizeof(value.main)) && value.main &&
+                    value.main <= (std::numeric_limits<std::uintptr_t>::max)() - 0x28 &&
+                    read(value.main, tables.data(), sizeof(tables)) &&
+                    tables[0] == primaryTable.address() && tables[1] == secondaryTable.address() &&
+                    read(value.main + 0x10, value.flags.data(), value.flags.size()) &&
+                    read(value.main + 0x18, &value.window, sizeof(value.window)) &&
+                    read(value.main + 0x28, &value.thread, sizeof(value.thread));
+            };
+            if (!sample(first)) return std::nullopt;
+            DWORD process{};
+            const auto windowThread = GetWindowThreadProcessId(reinterpret_cast<HWND>(first.window), &process);
+            const auto thread = GetCurrentThreadId();
+            const auto self = GetCurrentProcessId();
+            if (!first.MatchesGameWindow(thread, windowThread, self, process) || !sample(after) ||
+                !first.SameIdentity(after) || !after.MatchesGameWindow(thread, windowThread, self, process)) {
+                if (failure) *failure = "Main identity gate mismatch: task=" + std::to_string(thread) +
+                    "; stored=" + std::to_string(first.thread) + "; window=" + std::to_string(windowThread) +
+                    "; window_process_matches=" + (self == process ? "true" : "false") +
+                    "; transition_flags=" + std::to_string(first.flags[0]) + std::to_string(first.flags[1]) +
+                    std::to_string(first.flags[2]) + std::to_string(first.flags[5]);
+                return std::nullopt;
             }
-            // This CommonLib build includes AE and VR. The SE 1.5.97
-            // layout has 17 context pointers and three documented device
-            // arrays (SKSE 2.0.20 GameInput.h InputManager). AE
-            // adds a marketplace context; later fields shift. Read only
-            // the common prefix and report SE raw context/device indices.
-            constexpr std::uint32_t seContextCount = 17;
-            constexpr std::uint32_t seDeviceCount = 3;
-            static_assert(RE::UserEvents::INPUT_CONTEXT_ID::kTotal >= seContextCount);
-            bool partial = false;
-            for (std::uint32_t context = 0; context < seContextCount; ++context) {
-                const auto* data = map->controlMap[context];
-                if (!data) continue;
-                for (std::uint32_t device = 0; device < seDeviceCount; ++device) {
-                    const auto& entries = data->deviceMappings[device];
-                    if (entries.size() > maxEvents || entries.size() > entries.capacity() ||
-                        (entries.size() && !entries.data())) {
-                        partial = true;
-                        continue;
+            return after;
+        }
+
+        void CaptureEngineSnapshot(std::uint64_t generation) noexcept
+        {
+            try {
+                auto session = lifecycle->Snapshot(generation);
+                if (!session || !session->Loaded()) return;
+                EngineSnapshot result;
+                result.generation = generation;
+                const auto thread = GameTaskIdentity(&result.controls.detail);
+                if (!thread) {
+                    result.listeners.detail = result.controls.detail;
+                } else {
+                    // The native modules never retain borrowed engine pointers.
+                    // An independent failure in one snapshot cannot suppress the other.
+                    try {
+                        result.controls = ControlMapSnapshot::Capture(*session);
+                    } catch (...) {
+                        result.controls.detail = "Engine control-map snapshot failed";
                     }
-                    for (std::uint32_t i = 0; i < entries.size(); ++i) {
-                        if (active.Events().size() >= maxEvents) {
-                            partial = true;
-                            break;
+                    const auto between = GameTaskIdentity();
+                    if (!lifecycle->IsCurrent(generation) || !between || !thread->SameIdentity(*between)) return;
+                    try {
+                        result.listeners = NativeListenerSnapshot::Capture(*session);
+                    } catch (...) {
+                        result.listeners.detail = "Native listener snapshot failed";
+                    }
+                    const auto after = GameTaskIdentity();
+                    if (!lifecycle->IsCurrent(generation) || !after || !thread->SameIdentity(*after)) return;
+                    for (const auto& row : session->Events()) {
+                        if ((row.event.kind == Kind::control_map && result.controls.status != "unavailable") ||
+                            (row.event.kind == Kind::native_listener && result.listeners.status != "unavailable")) {
+                            result.rows.push_back(row.event);
                         }
-                        const auto& entry = entries[i];
-                        auto name = CopyText(entry.eventID.c_str());
-                        if (!name) {
-                            partial = true;
-                            continue;
-                        }
-                        Event row{Kind::control_map, Operation::mapping};
-                        row.control = std::move(name);
-                        row.context = context;
-                        row.device = device;
-                        row.rawKey = entry.inputKey;
-                        row.rawModifier = entry.modifier;
-                        row.indexInContext = entry.indexInContext;
-                        row.remappable = entry.remappable;
-                        row.linked = entry.linked;
-                        row.groupFlags = entry.userEventGroupFlag.underlying();
-                        if (!active.Publish(active.Generation(), row)) partial = true;
+                    }
+                }
+                if (!lifecycle->IsCurrent(generation)) return;
+                {
+                    std::lock_guard lock(engineSnapshotMutex);
+                    if (engineSnapshot.generation != generation) return;
+                    result.refreshQueued = engineSnapshot.refreshQueued;
+                    engineSnapshot = std::move(result);
+                }
+                ScheduleIfCurrent(generation);
+            } catch (...) {
+                SKSE::log::error("Passive engine snapshot task failed");
+            }
+        }
+
+        void QueueEngineSnapshot(std::uint64_t generation, bool refresh)
+        {
+            if (!lifecycle->IsCurrent(generation)) return;
+            const auto* tasks = SKSE::GetTaskInterface();
+            {
+                std::lock_guard lock(engineSnapshotMutex);
+                if (engineSnapshot.generation > generation) return;
+                if (engineSnapshot.generation != generation) {
+                    engineSnapshot = EngineSnapshot{};
+                    engineSnapshot.generation = generation;
+                }
+                if (refresh) {
+                    if (engineSnapshot.refreshQueued) return;
+                    engineSnapshot.refreshQueued = true;
+                }
+                if (!tasks) {
+                    engineSnapshot.controls.detail = "SKSE task interface unavailable";
+                    engineSnapshot.listeners.detail = engineSnapshot.controls.detail;
+                    return;
+                }
+                if (!RegistrationHooks::VerifiedModule()) {
+                    engineSnapshot.controls.detail = "Unvalidated SKSE release module";
+                    engineSnapshot.listeners.detail = engineSnapshot.controls.detail;
+                    return;
+                }
+            }
+            tasks->AddTask([generation] { CaptureEngineSnapshot(generation); });
+        }
+
+        void AppendEngineSnapshot(Session& session, std::vector<Capability>& capabilities)
+        {
+            EngineSnapshot result;
+            {
+                std::lock_guard lock(engineSnapshotMutex);
+                if (engineSnapshot.generation == session.Generation() && session.Loaded()) {
+                    result = engineSnapshot;
+                }
+            }
+            if (!session.Loaded()) {
+                result.controls.detail = "Save load failed";
+                result.listeners.detail = result.controls.detail;
+            }
+            for (const auto& row : result.rows) {
+                auto& capability = row.kind == Kind::control_map ? result.controls : result.listeners;
+                if (session.Events().size() >= maxEvents || !session.Publish(session.Generation(), row)) {
+                    capability.status = "partial";
+                    if (!capability.detail.ends_with("; report capacity or text bound")) {
+                        capability.detail += "; report capacity or text bound";
                     }
                 }
             }
-            // Even complete enumeration is provisional until compared
-            // against the same runtime's actual controls. Gamepad mapping
-            // and enabled/context-stack fields require separate layout proof.
-            return {"control_map_raw", "partial", partial ?
-                "Bounded raw snapshot; some entries unavailable; live normalization and layout comparison pending" :
-                "Raw mappings captured; linked targets, enabled flags, context stack and gamepad type unverified"};
+            capabilities.push_back(std::move(result.controls));
+            capabilities.push_back(std::move(result.listeners));
         }
 
         void WriteReport(const Session& active, const std::vector<Capability>& capabilities)
@@ -242,12 +358,26 @@ namespace PassiveCapture
                 {"registration_descriptors", descriptors == 18 ? "observed" : hasDescriptors ? "partial" : "unavailable",
                     session->Loaded() ? hooks.detail : "Save load failed"},
                 {"recipient_snapshot", "unavailable", unavailableReason},
-                {"control_map_raw", "unavailable", unavailableReason},
             };
             // The static registry locks protect this copy independently of
             // VM reset. No VM or engine pointers are dereferenced by it.
             if (!lifecycle->IsCurrent(generation)) return;
             caps.push_back(RegistrySnapshot::Capture(*session, ageMilliseconds));
+            if (session->Loaded() && ageMilliseconds && *ageMilliseconds >= 20000) {
+                QueueEngineSnapshot(generation, true);
+            }
+            AppendEngineSnapshot(*session, caps);
+            const auto queryRows = std::count_if(session->Events().begin(), session->Events().end(), [](const auto& row) {
+                return row.event.kind == Kind::input_query;
+            });
+            caps.push_back(session->Loaded() ? InputQueryHooks::Snapshot(queryRows) :
+                Capability{"input_query", "unavailable", "Save load failed"});
+            if (session->Dropped()) {
+                for (auto& capability : caps) {
+                    if ((capability.name == "registration_hook" || capability.name == "input_query") &&
+                        capability.status == "observed") capability.status = "partial";
+                }
+            }
             // Discard a superseded generation, including its registry rows.
             if (!lifecycle->IsCurrent(generation)) return;
             WriteReport(*session, caps);
@@ -407,7 +537,9 @@ namespace PassiveCapture
                 // dispatch until explicit absence of a passive file is known.
                 const auto generation = [&]() {
                     std::lock_guard publication(publicationBoundary);
-                    return lifecycle->BeginLoad();
+                    const auto next = lifecycle->BeginLoad();
+                    InputQueryHooks::BeginLoad(next);
+                    return next;
                 }();
                 const auto path = directory / "passive-request.txt";
                 const bool present = std::filesystem::symlink_status(path).type() !=
@@ -419,7 +551,7 @@ namespace PassiveCapture
             }
             case SKSE::MessagingInterface::kNewGame: {
                 std::lock_guard publication(publicationBoundary);
-                lifecycle->BeginLoad();
+                InputQueryHooks::BeginLoad(lifecycle->BeginLoad());
                 return true;
             }
             case SKSE::MessagingInterface::kPostLoadGame: {
@@ -430,6 +562,7 @@ namespace PassiveCapture
                 if (load.generation) {
                     const auto generation = *load.generation;
                     StartWorker()->Begin(generation, message->data != nullptr);
+                    if (message->data) QueueEngineSnapshot(generation, false);
                 }
                 return load.suppressMcm;
             }

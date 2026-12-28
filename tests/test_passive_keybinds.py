@@ -340,6 +340,96 @@ class TestPassiveReport(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self._read_producer(report)
 
+    def _runtime_capture_report(self):
+        report = self._registry_report()
+        report["plugin_version"] = "0.3.3"
+        next(cap for cap in report["capabilities"] if cap["name"] == "control_map_raw")[
+            "status"
+        ] = "observed"
+        report["capabilities"].extend(
+            {"name": name, "status": "observed", "detail": "synthetic test"}
+            for name in ("input_query", "native_listener_snapshot")
+        )
+        report["events"].extend(
+            [
+                {
+                    "seq": 5,
+                    "kind": "control_map",
+                    "operation": "mapping",
+                    "control": "Activate",
+                    "context": 0,
+                    "device": 0,
+                    "raw_key": 18,
+                    "raw_modifier": 0,
+                    "index_in_context": 0,
+                    "remappable": True,
+                    "linked": False,
+                    "group_flags": 4,
+                },
+                {
+                    "seq": 6,
+                    "kind": "input_query",
+                    "operation": "query",
+                    "declaring_script": "Input",
+                    "function": "IsKeyPressed",
+                    "raw_key": 33,
+                    "caller_script": "Example",
+                    "caller_function": "Update",
+                    "during_load": False,
+                    "detail": "key_poll_argument",
+                },
+                {
+                    "seq": 7,
+                    "kind": "native_listener",
+                    "operation": "listener",
+                    "native_module": "Example.dll",
+                    "listener_index": 0,
+                    "detail": "vtable image owner; input filter unknown",
+                },
+            ]
+        )
+        return report
+
+    def test_three_runtime_capture_points_have_distinct_evidence(self):
+        result = self._read_producer(self._runtime_capture_report())
+        self.assertFalse(result.complete)
+        self.assertEqual(result.events[-2]["caller_script"], "Example")
+        self.assertEqual(result.events[-1]["native_module"], "Example.dll")
+
+    def test_runtime_capture_rejects_misleading_or_legacy_observations(self):
+        for update in (
+            lambda report: report.update(plugin_version="0.3.2"),
+            lambda report: report["events"][-1].update(native_module="C:/Private/Example.dll"),
+            lambda report: report["events"][-1].update(raw_key=33),
+            lambda report: report["events"][-2].update(caller_function=None),
+            lambda report: report["events"][-2].update(query_device=0),
+            lambda report: report["events"].append(dict(report["events"][-1], seq=8)),
+            lambda report: report["events"][-1].update(listener_index=1),
+            lambda report: report["events"][-1].update(
+                native_module=None,
+                detail="listener vtable image has no attributable module; owner unknown",
+            ),
+            lambda report: report["events"][-3].update(raw_modifier=None),
+        ):
+            with self.subTest(update=update):
+                report = self._runtime_capture_report()
+                update(report)
+                with self.assertRaises(ValueError):
+                    self._read_producer(report)
+
+    def test_mapped_key_query_preserves_device_and_unbound_result(self):
+        report = self._runtime_capture_report()
+        report["events"][-2].update(
+            function="GetMappedKey",
+            control="Activate",
+            raw_key=0xFFFFFFFF,
+            query_device=0xFF,
+            detail="mapped_key_result",
+        )
+        result = self._read_producer(report)
+        self.assertEqual(result.events[-2]["raw_key"], 0xFFFFFFFF)
+        self.assertEqual(result.events[-2]["query_device"], 0xFF)
+
     def test_registration_summary_counts_candidates_and_never_confirms_mutations(self):
         from keybind_manager.parsers.skse_registration import Registration
         from tools.probe_passive_keybinds import summarize_registration_calls

@@ -32,6 +32,18 @@ CAPABILITIES = {
     "passive_mcm",
 }
 REGISTRY_SNAPSHOT_CAPABILITY = "registration_snapshot"
+INPUT_QUERY_CAPABILITY = "input_query"
+NATIVE_LISTENER_CAPABILITY = "native_listener_snapshot"
+INPUT_QUERY_DETAILS = {
+    "IsKeyPressed": "key_poll_argument",
+    "GetMappedKey": "mapped_key_result",
+    "GetMappedControl": "mapped_control_result",
+}
+NATIVE_LISTENER_DETAILS = {
+    "vtable image owner; input filter unknown",
+    "listener vtable or handler unreadable; owner unknown",
+    "listener vtable image has no attributable module; owner unknown",
+}
 REGISTRY_SNAPSHOT_DETAILS = {
     "raw_key": "SKSE key registry membership at snapshot; recipient is current raw VM handle",
     "control": "SKSE control registry membership at snapshot; recipient is current raw VM handle",
@@ -41,6 +53,8 @@ KINDS = {
     "control_map": {"mapping"},
     "native_descriptor": {"descriptor"},
     REGISTRY_SNAPSHOT_CAPABILITY: {"subscription"},
+    "input_query": {"query"},
+    "native_listener": {"listener"},
     "registration_change": {
         "register_key",
         "unregister_key",
@@ -65,6 +79,8 @@ EVENT_CAPABILITY = {
     "native_descriptor": "registration_descriptors",
     "registration_change": "registration_hook",
     REGISTRY_SNAPSHOT_CAPABILITY: REGISTRY_SNAPSHOT_CAPABILITY,
+    "input_query": INPUT_QUERY_CAPABILITY,
+    "native_listener": NATIVE_LISTENER_CAPABILITY,
 }
 REGISTRATION_FUNCTIONS = dict(
     zip(
@@ -86,6 +102,7 @@ STRING_FIELDS = (
     "control",
     "declaring_script",
     "function",
+    "native_module",
     "detail",
 )
 NUMERIC_FIELDS = {
@@ -100,6 +117,8 @@ NUMERIC_FIELDS = {
     "return_type": (0, 16),
     "receiver_form_id": (0, 0xFFFFFFFF),
     "receiver_alias_id": (0, 0xFFFFFFFF),
+    "query_device": (0, 0xFFFFFFFF),
+    "listener_index": (0, 255),
 }
 BOOL_FIELDS = ("remappable", "linked", "native", "is_static", "receiver_present", "during_load")
 
@@ -233,7 +252,11 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict:
 
 
 def _capabilities(rows: Any, version: str) -> dict[str, dict]:
-    expected = CAPABILITIES | {REGISTRY_SNAPSHOT_CAPABILITY} if version == "0.3.2" else CAPABILITIES
+    expected = set(CAPABILITIES)
+    if version in ("0.3.2", "0.3.3"):
+        expected.add(REGISTRY_SNAPSHOT_CAPABILITY)
+    if version == "0.3.3":
+        expected.update((INPUT_QUERY_CAPABILITY, NATIVE_LISTENER_CAPABILITY))
     if not isinstance(rows, list) or len(rows) != len(expected):
         raise ValueError("Invalid passive capability list")
     result = {}
@@ -276,6 +299,83 @@ def _event(row: Any, sequence: int, expected_handles: set[int]) -> None:
         if row.get(field) is not None and type(row[field]) is not bool:
             raise ValueError("Invalid passive event flag")
     kind, operation = row["kind"], row["operation"]
+    if kind != "native_listener" and any(
+        row.get(field) is not None for field in ("native_module", "listener_index")
+    ):
+        raise ValueError("Native listener fields on another observation")
+    if kind != "input_query" and row.get("query_device") is not None:
+        raise ValueError("Query device on a non-query observation")
+    if kind == "native_listener":
+        module = row.get("native_module")
+        owner = row.get("detail") == "vtable image owner; input filter unknown"
+        if (
+            row.get("listener_index") is None
+            or row.get("detail") not in NATIVE_LISTENER_DETAILS
+            or owner != bool(module)
+            or (
+                module is not None
+                and (
+                    not module
+                    or "/" in module
+                    or "\\" in module
+                    or ":" in module
+                    or len(module.encode("utf-8", errors="surrogatepass")) > 255
+                    or any(
+                        ord(char) < 32 or ord(char) == 127 or 0xD800 <= ord(char) <= 0xDFFF
+                        for char in module
+                    )
+                )
+            )
+            or any(
+                row.get(field) is not None
+                for field in (
+                    "saved_handle",
+                    "receiver_handle",
+                    *STRING_FIELDS,
+                    *NUMERIC_FIELDS,
+                    *BOOL_FIELDS,
+                )
+                if field not in ("native_module", "listener_index", "detail")
+            )
+        ):
+            raise ValueError("Invalid native listener ownership evidence")
+    if kind == "input_query":
+        function = row.get("function")
+        if (
+            row.get("declaring_script") != "Input"
+            or function not in INPUT_QUERY_DETAILS
+            or row.get("raw_key") is None
+            or (function == "IsKeyPressed" and row.get("control") is not None)
+            or (function != "IsKeyPressed" and row.get("control") is None)
+            or (function == "GetMappedKey") != (row.get("query_device") is not None)
+            or (row.get("caller_script") is None) != (row.get("caller_function") is None)
+            or any(row.get(field) == "" for field in ("caller_script", "caller_function"))
+            or type(row.get("during_load")) is not bool
+            or row.get("detail") != INPUT_QUERY_DETAILS.get(function)
+            or any(
+                row.get(field) is not None
+                for field in (
+                    "saved_handle",
+                    "receiver_handle",
+                    *STRING_FIELDS,
+                    *NUMERIC_FIELDS,
+                    *BOOL_FIELDS,
+                )
+                if field
+                not in (
+                    "declaring_script",
+                    "function",
+                    "raw_key",
+                    "control",
+                    "query_device",
+                    "caller_script",
+                    "caller_function",
+                    "during_load",
+                    "detail",
+                )
+            )
+        ):
+            raise ValueError("Invalid Papyrus input query evidence")
     if kind == "recipient":
         saved = row.get("saved_handle")
         if saved is None or int(saved, 16) not in expected_handles:
@@ -400,7 +500,7 @@ def _read_snapshot_report(path: Path, expected: PassiveRequest) -> PassiveReport
         if not isinstance(data.get(field), str) or not re.fullmatch(r"\d+\.\d+\.\d+", data[field]):
             raise ValueError("Invalid passive build identity")
     version = data["plugin_version"]
-    if version not in ("0.3.0", "0.3.1", "0.3.2"):
+    if version not in ("0.3.0", "0.3.1", "0.3.2", "0.3.3"):
         raise ValueError("Unsupported passive snapshot capability contract")
     if (
         type(data.get("loaded")) is not bool
@@ -414,11 +514,11 @@ def _read_snapshot_report(path: Path, expected: PassiveRequest) -> PassiveReport
         for name in ("registration_hook", "passive_mcm")
     ):
         raise ValueError("Passive snapshot 0.3.0 cannot observe registration or MCM calls")
-    if version in ("0.3.1", "0.3.2"):
-        if any(
-            capabilities[name]["status"] != "unavailable"
-            for name in ("recipient_snapshot", "control_map_raw", "passive_mcm")
-        ):
+    if version in ("0.3.1", "0.3.2", "0.3.3"):
+        gated = ("recipient_snapshot", "passive_mcm")
+        if version != "0.3.3":
+            gated += ("control_map_raw",)
+        if any(capabilities[name]["status"] != "unavailable" for name in gated):
             raise ValueError(
                 "Passive hook producer cannot observe recipient/control-map snapshots or MCM calls"
             )
@@ -435,11 +535,14 @@ def _read_snapshot_report(path: Path, expected: PassiveRequest) -> PassiveReport
                 "registration_hook",
                 "registration_descriptors",
                 REGISTRY_SNAPSHOT_CAPABILITY,
+                INPUT_QUERY_CAPABILITY,
+                NATIVE_LISTENER_CAPABILITY,
+                "control_map_raw",
             )
             if name in capabilities
         ) and (data["runtime"] != "1.5.97" or data["skse_version"] != "2.0.20"):
             raise ValueError("Unvalidated passive hook runtime")
-    if capabilities["control_map_raw"]["status"] == "observed":
+    if version != "0.3.3" and capabilities["control_map_raw"]["status"] == "observed":
         raise ValueError("Passive snapshot 0.3.0 reports only provisional control-map mappings")
     if not data["loaded"] and any(row["status"] != "unavailable" for row in capabilities.values()):
         raise ValueError("Failed load cannot observe runtime capabilities")
@@ -461,8 +564,37 @@ def _read_snapshot_report(path: Path, expected: PassiveRequest) -> PassiveReport
     descriptors: set[tuple[str, str]] = set()
     verified_descriptors: set[tuple[str, str]] = set()
     memberships: set[tuple[str, int | str]] = set()
+    listener_indices: set[int] = set()
+    query_identities: set[tuple] = set()
     for sequence, event in enumerate(events, 1):
         _event(event, sequence, expected_handles)
+        if (
+            version == "0.3.3"
+            and event["kind"] == "control_map"
+            and (
+                any(
+                    event.get(field) is None
+                    for field in (
+                        "raw_modifier",
+                        "index_in_context",
+                        "remappable",
+                        "linked",
+                        "group_flags",
+                    )
+                )
+                or any(
+                    event.get(field) is not None
+                    for field in (
+                        "saved_handle",
+                        "receiver_handle",
+                        "caller_script",
+                        "caller_function",
+                        "attached_script",
+                    )
+                )
+            )
+        ):
+            raise ValueError("Incomplete or misattributed engine control-map evidence")
         capability = EVENT_CAPABILITY.get(event["kind"])
         if capability not in capabilities or capabilities[capability]["status"] == "unavailable":
             raise ValueError("Passive event without a supported snapshot capability")
@@ -472,6 +604,26 @@ def _read_snapshot_report(path: Path, expected: PassiveRequest) -> PassiveReport
             if identity in memberships:
                 raise ValueError("Duplicate passive registry snapshot membership")
             memberships.add(identity)
+        if event["kind"] == "native_listener":
+            index = event["listener_index"]
+            if index in listener_indices:
+                raise ValueError("Duplicate native listener index")
+            listener_indices.add(index)
+        if event["kind"] == "input_query":
+            identity = tuple(
+                event.get(field)
+                for field in (
+                    "function",
+                    "raw_key",
+                    "control",
+                    "query_device",
+                    "caller_script",
+                    "caller_function",
+                )
+            )
+            if identity in query_identities:
+                raise ValueError("Duplicate input query observation")
+            query_identities.add(identity)
         if event["kind"] == "recipient":
             handle = int(event["saved_handle"], 16)
             receiver = event.get("receiver_handle")
@@ -490,7 +642,7 @@ def _read_snapshot_report(path: Path, expected: PassiveRequest) -> PassiveReport
                 "status"
             ] == "observed" and not _descriptor_matches(event, version):
                 raise ValueError("Observed descriptor inventory contains a mismatched signature")
-    if version in ("0.3.1", "0.3.2") and any(
+    if version in ("0.3.1", "0.3.2", "0.3.3") and any(
         (event["declaring_script"], event["function"]) in descriptors - verified_descriptors
         for event in events
         if event["kind"] == "registration_change"
@@ -505,6 +657,11 @@ def _read_snapshot_report(path: Path, expected: PassiveRequest) -> PassiveReport
         and seen_handles != expected_handles
     ):
         raise ValueError("Incomplete observed recipient inventory")
+    if version == "0.3.3" and capabilities[NATIVE_LISTENER_CAPABILITY]["status"] == "observed":
+        if listener_indices != set(range(len(listener_indices))) or any(
+            not event.get("native_module") for event in events if event["kind"] == "native_listener"
+        ):
+            raise ValueError("Incomplete observed native listener inventory")
     return PassiveReport(
         data["session_id"],
         data["load_generation"],
