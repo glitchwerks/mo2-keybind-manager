@@ -339,6 +339,11 @@ loose Papyrus scripts, and `python -m tools.probe_pex_saved_values --help`
 to resolve typed member, reference and indexed array candidates against selected saves.
 `python -m tools.probe_pex_coverage --help` compares candidate-level results.
 `python -m tools.probe_jsonutil_keymaps --help` measures typed external JSON controls.
+The PEX diagnostic also accepts a profile archive list and actual game Data
+folder for unique BSA script lookup. `python -m tools.probe_global_keymaps --help`
+resolves typed Papyrus globals from the selected saves, and
+`python -m tools.probe_papyrus_gap_coverage --help` combines the scoped offline
+evidence, including unresolved controls and named saved key values.
 For a Skyrim SE 1.5.97
 runtime experiment, build the optional KeybindDiscovery SKSE DLL with CMake
 and CommonLibSSE. `python -m tools.probe_passive_keybinds --help` describes

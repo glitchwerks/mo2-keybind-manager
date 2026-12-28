@@ -1,4 +1,4 @@
-"""Correlate typed PEX keymap member candidates with saved integer observations."""
+"""Correlate typed PEX keymap and key-use candidates with integer observations."""
 
 from __future__ import annotations
 
@@ -32,24 +32,77 @@ def _digest(path: Path, limit: int) -> str:
     raise ValueError("Diagnostic input exceeds size limit")
 
 
-def _member_sites(report: dict) -> list[tuple[int, dict]]:
-    """Select only verified typed member expressions from the PEX pilot schema."""
+def _report_sites(report: dict) -> list[dict]:
     sites = report.get("sites")
     if type(report.get("schema")) is not int or report["schema"] != 1:
         raise ValueError("Unsupported typed PEX report schema")
     if not isinstance(sites, list) or len(sites) > _MAX_SITES:
         raise ValueError("Invalid or excessive typed PEX report sites")
-    selected = []
-    for index, site in enumerate(sites):
+    for site in sites:
         if not isinstance(site, dict) or not isinstance(site.get("key_expression"), dict):
             raise ValueError("Invalid typed PEX report site")
+    return sites
+
+
+def _int_expression(expression: dict) -> bool:
+    value_type = expression.get("type")
+    return isinstance(value_type, str) and value_type.casefold() == "int"
+
+
+def _member_expression(expression: dict) -> bool:
+    return _int_expression(expression) and expression.get("kind") in (
+        "member",
+        "reference_member",
+        "array_member",
+    )
+
+
+def _member_sites(report: dict) -> list[tuple[int, dict]]:
+    """Preserve schema 1's original typed keymap member observation scope."""
+    return [
+        (index, site)
+        for index, site in enumerate(_report_sites(report))
+        if site.get("kind") == "keymap" and _member_expression(site["key_expression"])
+    ]
+
+
+def _call_sites(report: dict) -> list[tuple[int, dict]]:
+    """Select key registrations, individual key polls and MCM value writes.
+
+    The input report established the framework's typed call target. Exclude
+    unregister, whole-state, ordinal and named-control queries, which do not
+    have a numeric registered or tested key as their argument. Literal keymap
+    declarations are retained separately from save-backed observations.
+    """
+    selected = []
+    for index, site in enumerate(_report_sites(report)):
+        method = site.get("method")
+        owner = site.get("callee_class")
+        if not isinstance(method, str) or not isinstance(owner, str):
+            continue
+        method = method.casefold()
+        owner = owner.casefold()
+        kind = site.get("kind")
         expression = site["key_expression"]
-        value_type = expression.get("type")
         if (
-            site.get("kind") == "keymap"
-            and expression.get("kind") in ("member", "reference_member", "array_member")
-            and isinstance(value_type, str)
-            and value_type.casefold() == "int"
+            (
+                kind == "registration"
+                and owner in ("form", "alias", "activemagiceffect")
+                and method == "registerforkey"
+            )
+            or (kind == "poll" and owner == "input" and method == "iskeypressed")
+            or (
+                kind == "keymap_update"
+                and owner == "ski_configbase"
+                and method in ("setkeymapoptionvalue", "setkeymapoptionvaluest")
+            )
+            or (
+                kind == "keymap"
+                and owner == "ski_configbase"
+                and method in ("addkeymapoption", "addkeymapoptionst")
+                and expression.get("kind") == "literal"
+                and _int_expression(expression)
+            )
         ):
             selected.append((index, site))
     return selected
@@ -66,12 +119,16 @@ def analyze_saved_values(report: dict, save: Save) -> dict:
     value observation. It establishes neither the active executed call site
     nor binding action identity, conditions, modifiers or conflict eligibility.
     """
-    selected = _member_sites(report)
+    keymaps = _member_sites(report)
+    calls = _call_sites(report)
+    selected = keymaps + calls
     locators = {}
     references = {}
     arrays = {}
     for index, site in selected:
         expression = site["key_expression"]
+        if not _member_expression(expression):
+            continue
         locator = site.get("script"), expression.get("declaring_script"), expression.get("member")
         if not all(_valid_locator(name) for name in locator):
             continue
@@ -116,13 +173,28 @@ def analyze_saved_values(report: dict, save: Save) -> dict:
     values = read_typed_members(save, queries.values())
 
     observations = []
+    call_observations = []
     statuses = Counter()
     unknown = Counter()
-    for index, _ in selected:
+    call_statuses = Counter()
+    call_unknown = Counter()
+    keymap_indexes = {index for index, _ in keymaps}
+    for index, site in selected:
         locator = locators.get(index)
         query = queries.get(index)
         reference_query = reference_queries.get(index)
         row = {"site_index": index, "raw_value": None}
+        expression = site["key_expression"]
+        member = _member_expression(expression)
+        literal = _int_expression(expression) and expression.get("kind") == "literal"
+        is_call = index not in keymap_indexes
+        if is_call:
+            row.update(
+                kind=site["kind"],
+                method=site["method"],
+                value_source="literal" if literal else "ess_member" if member else "unresolved",
+                confirmed_action=False,
+            )
         if index in arrays:
             row["array_index"] = arrays[index]
         if reference_query is not None:
@@ -130,7 +202,15 @@ def analyze_saved_values(report: dict, save: Save) -> dict:
             row["source_save_local_form"] = f"{reference_query.form:08X}"
             if reference_result.reference is not None:
                 row["reference_instance_id"] = f"{reference_result.reference.instance_id:016X}"
-        if locator is None:
+        if not member:
+            if literal and type(expression.get("value")) is int:
+                row["raw_value"] = expression["value"]
+                status = _value_status(site, expression["value"])
+            else:
+                status = "unsupported_expression"
+                if isinstance(expression.get("reason"), str):
+                    row["reason"] = expression["reason"]
+        elif locator is None:
             status = "invalid_locator"
         elif reference_query is not None and query is None:
             row["static_form_count"] = 1
@@ -149,28 +229,48 @@ def analyze_saved_values(report: dict, save: Save) -> dict:
             if raw is None:
                 status = "unresolved_member"
                 row["reason"] = str(result.reason)
-            elif is_valid_code(raw):
-                status = "valid_key_value"
-            elif raw in (-1, 0):
-                status = "unbound_value"
             else:
-                status = "unknown_value"
-                unknown[str(raw)] += 1
+                status = _value_status(site, raw)
         row["status"] = status
-        statuses[status] += 1
-        observations.append(row)
+        if is_call:
+            call_statuses[status] += 1
+            if status in ("unknown_value", "non_key_value"):
+                call_unknown[str(row["raw_value"])] += 1
+            call_observations.append(row)
+        else:
+            statuses[status] += 1
+            if status == "unknown_value":
+                unknown[str(row["raw_value"])] += 1
+            observations.append(row)
+    keymap_query_indexes = keymap_indexes & (queries.keys() | reference_queries.keys())
     return {
         "summary": {
-            "selected_sites": len(selected),
-            "unique_static_form_sites": len(queries.keys() | reference_queries.keys()),
-            "reference_member_sites": len(references),
-            "resolved_reference_sites": len(queries.keys() & reference_queries.keys()),
-            "array_member_sites": len(arrays),
+            "selected_sites": len(keymaps),
+            "unique_static_form_sites": len(keymap_query_indexes),
+            "reference_member_sites": len(keymap_indexes & references.keys()),
+            "resolved_reference_sites": len(
+                keymap_indexes & queries.keys() & reference_queries.keys()
+            ),
+            "array_member_sites": len(keymap_indexes & arrays.keys()),
             "status_counts": dict(statuses),
             "unknown_raw_value_counts": dict(unknown),
         },
         "observations": observations,
+        "call_summary": {
+            "selected_sites": len(calls),
+            "status_counts": dict(call_statuses),
+            "unknown_raw_value_counts": dict(call_unknown),
+        },
+        "call_observations": call_observations,
     }
+
+
+def _value_status(site: dict, raw: int) -> str:
+    if is_valid_code(raw):
+        return "valid_key_value"
+    if raw in (-1, 0):
+        return "unbound_value" if site["kind"] in ("keymap", "keymap_update") else "non_key_value"
+    return "unknown_value"
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -189,11 +289,15 @@ def main(argv: list[str] | None = None) -> None:
         if _digest(args.pex_report, MAX_REPORT_BYTES) != report_digest:
             raise ValueError("PEX report changed while reading")
         selected = _member_sites(report)
-        if len(selected) * len(args.saves) > _MAX_SITES:
+        calls = _call_sites(report)
+        if (len(selected) + len(calls)) * len(args.saves) > _MAX_SITES:
             raise ValueError("Combined typed PEX member observation budget exceeded")
         summaries = []
         statuses = Counter()
         unknown = Counter()
+        call_summaries = []
+        call_statuses = Counter()
+        call_unknown = Counter()
         private = []
         for index, path in enumerate(args.saves):
             save_digest = _digest(path, LIMIT)
@@ -204,6 +308,10 @@ def main(argv: list[str] | None = None) -> None:
             summaries.append(summary)
             statuses.update(summary["status_counts"])
             unknown.update(summary["unknown_raw_value_counts"])
+            call_summary = result["call_summary"]
+            call_summaries.append(call_summary)
+            call_statuses.update(call_summary["status_counts"])
+            call_unknown.update(call_summary["unknown_raw_value_counts"])
             if args.output is not None:
                 private.append({"save_index": index, "ess_sha256": save_digest, **result})
         aggregate = {
@@ -212,12 +320,19 @@ def main(argv: list[str] | None = None) -> None:
             "status_counts": dict(statuses),
             "unknown_raw_value_counts": dict(unknown),
             "per_save": summaries,
+            "call_evidence": {
+                "selected_sites": len(calls),
+                "status_counts": dict(call_statuses),
+                "unknown_raw_value_counts": dict(call_unknown),
+                "per_save": call_summaries,
+            },
         }
         if args.output is not None:
             payload = {
                 "schema": 1,
-                "method": "Provisional PEX member values from unique static ESS attachments; "
-                "site_index refers to the fingerprinted input PEX report. Actions remain unverified.",
+                "method": "Provisional PEX member values from unique static ESS attachments and "
+                "separate literal or saved call arguments; site_index refers to the fingerprinted "
+                "input PEX report. Execution and actions remain unverified.",
                 "scope_status": "unverified",
                 "pex_report_sha256": report_digest,
                 "summary": aggregate,

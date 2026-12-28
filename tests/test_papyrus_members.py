@@ -93,6 +93,51 @@ def example_save():
 
 
 class TestPapyrusMembers(unittest.TestCase):
+    def test_default_refid_resolves_exact_static_form_for_member_and_reference(self):
+        definitions = [
+            ("Receiver", "", [("Control", "Controller")]),
+            ("Controller", "", [("Key", "Int")]),
+        ]
+        saved = papyrus_save(
+            definitions,
+            [(10, "Receiver", 0x400014), (20, "Controller", 0x400123)],
+            [(10, [(1, ("Controller", 20))]), (20, [(3, 38)])],
+        )
+        saved.plugins[b"skyrim.esm"] = 0
+        receiver = save_keys.MemberQuery(0x14, "Receiver", "Receiver", "Control", "Controller")
+        member = save_keys.MemberQuery(0x123, "Controller", "Controller", "Key")
+        self.assertEqual(saved.resolve(0x400014), 0x14)
+        self.assertEqual(
+            save_keys.script_static_forms(saved, ["Receiver", "Controller"]),
+            {"Receiver": (0x14,), "Controller": (0x123,)},
+        )
+        values = save_keys.read_typed_members(saved, [receiver, member])
+        self.assertEqual(values[receiver].reference.form, 0x123)
+        self.assertEqual(values[member].value, 38)
+
+    def test_default_refid_rejects_null_created_invalid_and_unverified_slot_zero(self):
+        saved = papyrus_save([], [], [])
+        for slot in (None, 0x01000000, 0):
+            if slot is not None:
+                saved.plugins[b"skyrim.esm"] = slot
+            for ref in (0x400000, 0x800001, 0xC00001, 0x1000000, -1):
+                with self.subTest(slot=slot, ref=ref):
+                    self.assertIsNone(saved.resolve(ref))
+            self.assertEqual(saved.resolve(0x400014), 0x14 if slot == 0 else None)
+
+    def test_default_and_index_refs_to_same_form_are_ambiguous(self):
+        saved = papyrus_save(
+            [("Leaf", "", [("Key", "Int")])],
+            [(10, "Leaf", 1), (20, "Leaf", 0x400014)],
+            [(10, [(3, 38)]), (20, [(3, 42)])],
+            forms=(0x14,),
+        )
+        saved.plugins[b"skyrim.esm"] = 0
+        self.assertEqual(save_keys.script_static_forms(saved, ["Leaf"]), {"Leaf": ()})
+        query = save_keys.MemberQuery(0x14, "Leaf", "Leaf", "Key")
+        result = save_keys.read_typed_members(saved, [query])[query]
+        self.assertEqual(result.reason, save_keys.MemberIssue.AMBIGUOUS_INSTANCE)
+
     def test_int_array_element_requires_exact_serialized_array_and_index(self):
         definitions = [("Menu", "", [("Keys", "Int[]")])]
         data = [(10, [(13, 99)])]

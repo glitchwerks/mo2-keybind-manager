@@ -187,6 +187,106 @@ and [typed value storage implementation](https://github.com/eeveelo/PapyrusUtil/
 respectively. No direct StorageUtil integer read was found among the initial
 unresolved typed MCM declarations, so these payloads remain a research lead.
 
+### Scoped generic Papyrus extraction
+
+The next #101 experiment froze 61 NAC targets from the 71 candidate providers
+without prior key-value evidence. Twenty-eight had identified shared Papyrus or
+MCM call paths; 33 had loose scripts and no native DLL in their own mod folder.
+This is a discovery scope; some listed mods may have no configurable bindings.
+
+The [typed PEX analyzer](../../keybind_manager/parsers/pex_keymaps.py) now
+recognizes small, side-effect-free custom property getters with bounded local
+data flow, including an exact `GlobalVariable.GetValueInt` or a proven
+`GetValue`/integer cast. Separate member and referenced-member expressions
+preserve the declared receiver identity. The [BSA script reader](../../keybind_manager/parsers/bsa_scripts.py)
+indexes direct `Scripts/*.pex` members in named Skyrim v104/v105 archives and
+performs bounded reads without extracting files. Its supported compression
+forms are explicit. With the profile archive list and game Data folder, the
+diagnostic applies loose-file precedence and admits archived script identities
+only from a complete inventory with a unique archived name. Duplicate archived
+names remain unresolved. The BSA directory layout is cross-checked against
+[the BSA format documentation](https://fileformats.org/data/archive/bsa/) and
+[the LZ4 frame specification](https://github.com/lz4/lz4/blob/dev/doc/lz4_Frame_format.md)
+(fetched 2026-12-27).
+
+The [ESS reader](../../keybind_manager/parsers/ess.py) resolves direct default
+RefIDs only when the verified save plugin table puts Skyrim.esm in full slot
+zero. The optional GlobalData type 3 table supplies exact static FormID/Float
+values. Its record layout and count encoding follow the independently reviewed
+[GlobalData](https://github.com/mdfairch/FallrimTools/blob/main/src/main/java/resaver/ess/GlobalData.java),
+[GlobalVariable](https://github.com/mdfairch/FallrimTools/blob/main/src/main/java/resaver/ess/GlobalVariable.java)
+and [VSVal](https://github.com/mdfairch/FallrimTools/blob/main/src/main/java/resaver/ess/VSVal.java)
+implementations (fetched 2026-12-27). The diagnostic resolves a typed saved
+object reference to a unique global form, then reads an integral finite saved
+value. It retains missing, nonintegral and invalid values as unresolved.
+
+The [saved value probe](../../tools/probe_pex_saved_values.py) separately
+retains confirmed call signatures with registration, individual-key polling,
+MCM update and literal declaration arguments. An update or registration site
+can belong to a reset, optional branch or remap; current named declaration
+values and other call evidence are distinct. The
+[scope comparison](../../tools/probe_papyrus_gap_coverage.py) checks the
+fingerprinted PEX report, selected ESS and the matching four-save evidence
+before grouping by winning provider and source. A named saved site still
+requires independent action/context integration before a released conflict row.
+
+```bash
+python -m tools.probe_pex_calls --help
+python -m tools.probe_global_keymaps --help
+python -m tools.probe_papyrus_gap_coverage --help
+```
+
+Generic parsing recognizes only verified file formats, VM types, and shared
+engine/framework contracts. An opaque native settings getter creates an
+explicit unresolved site including its class and method, so an independently
+verified mod-specific configuration adapter can address the storage later.
+Mod-specific invalid-value and clear conventions require separate evidence.
+Existing [plugin-default rules](../../keybind_manager/rules/plugin_defaults.json)
+and [SKSE configuration rules](../../keybind_manager/rules/skse_keybinds.json)
+illustrate the declarative rule boundary. No native settings API names or
+mod-specific sentinel mappings are embedded in the generic analyzer.
+
+#### NAC 61-target result
+
+The final offline experiment read all 564 associated winning candidate PEX
+files, indexed all 590 declared active BSA archives and completed with zero
+script parse, analysis or ancestor errors. It left 2,330 ambiguous archive
+script names unresolved. Twenty-four of the 61 target providers had typed
+winning call sites. The other 37 had no typed winning site; 35 of those had
+no matching raw input call names in their associated scripts. Absence of a
+matching call does not demonstrate that a mod exposes a configurable key.
+
+| Evidence | Selected NAC save | Across four saves |
+| --- | ---: | --- |
+| Named MCM controls with assigned saved globals | 16 | Same values and identities |
+| Named MCM controls with assigned saved referenced Int members | 6 | Same values and identities |
+| Named MCM controls with saved clear values | 27 | Values inspected in each save |
+| Valid value arguments to MCM update or poll calls | 35 | Provisional call evidence |
+| Unknown raw-value sites | 24 | Six distinct fields, repeated occurrences |
+
+The 22 assigned controls have distinct stateful MCM identities across two
+providers and 17 distinct keycodes. All 22 values agree across the four
+existing saves. Six controls share a key but resolve to six distinct saved
+form/member pairs through archived metadata. The prior 11 of 82 candidate
+provider value-hint union gains two providers with named saved key values.
+The weaker argument evidence also includes two further providers, but does
+not demonstrate two additional configured actions. No game launch is
+required for the offline experiment.
+
+The separate private review inventories six opaque native getter contracts
+across five target providers and one provider with an unknown raw sentinel
+and special remap semantics. The opaque native declarations have no Papyrus
+body and require an independently verified storage or API contract. The
+sentinel's value is outside the supported physical key range; its exact clear
+semantics require separate knowledge. Ordinary parameter forwarding and
+dynamic array indexing in other providers remain viable generic follow-up
+analysis. All eight existing save/co-save hashes and the three other profile
+input hashes match the preceding NAC baseline. The initial scan used the
+baseline modlist fingerprint; the modlist changed after that scan. Re-running
+the full analysis against the current modlist produced identical call sites
+and coverage, and its final modlist and archive fingerprints match the
+current profile. The raw control and provider reports are private #101 evidence.
+
 ## Native compatibility boundary
 
 NAC uses Skyrim 1.5.97 and SKSE 2.0.20. The official 2.0.20 distribution

@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from keybind_manager.parsers.pex import parse_pex
 from keybind_manager.parsers.pex_keymaps import find_keymap_calls
-from tests.test_pex import PexFixture, sample_file
+from tests.test_pex import PexFixture, be, sample_file
 from tools.probe_pex_calls import _output_path, scan_loose_candidates
 
 
@@ -27,6 +27,15 @@ class KeymapFixture(PexFixture):
 
     def jump_if(self, delta):
         return b"\x15" + self.ident("cond") + self.integer(delta)
+
+    def getter(self, name, code, *, locals_=()):
+        return (
+            self.ref(name)
+            + self.ref("Int")
+            + self.ref("")
+            + be("IB", 0, 1)
+            + self.function(name, code, return_type="Int", locals_=locals_)[2:]
+        )
 
     def script(self, instructions, *, fields=(), parent="SKI_ConfigBase", functions=()):
         func = self.function(
@@ -57,6 +66,71 @@ class TestPexKeymaps(unittest.TestCase):
         direct, assigned = find_keymap_calls(f.script(instructions))
         self.assertEqual(direct.key_expression.value, 30)
         self.assertEqual(assigned.key_expression.value, 42)
+
+    def test_identity_cast_and_read_only_operands_preserve_reaching_value(self):
+        f = KeymapFixture()
+        instructions = [
+            f.assign("temp", f.integer(42)),
+            b"\x0f" + f.ident("condition") + f.ident("temp") + f.integer(0),
+            b"\x1d" + f.ident("OtherProperty") + f.ident("self") + f.ident("temp"),
+            b"\x0e" + f.ident("temp") + f.ident("temp"),
+            f.keymap(f.ident("temp")),
+        ]
+        expression = find_keymap_calls(f.script(instructions))[0].key_expression
+        self.assertEqual((expression.kind, expression.value), ("literal", 42))
+
+    def test_exact_global_get_value_int_recovers_reference_member(self):
+        f = KeymapFixture()
+        code = [
+            f.call(23, [f.ident("GetValueInt"), f.ident("source"), f.ident("temp")], []),
+            f.keymap(f.ident("temp")),
+        ]
+        expression = find_keymap_calls(
+            f.script(code, fields=[f.field("source", "GlobalVariable", b"\x00")])
+        )[0].key_expression
+        self.assertEqual(expression.kind, "global_member")
+        self.assertEqual(
+            (expression.type, expression.declaring_script, expression.member),
+            ("int", "Sample", "source"),
+        )
+        self.assertIsNone(expression.value)
+
+    def test_global_float_get_value_then_int_cast_recovers_reference_member(self):
+        f = KeymapFixture()
+        code = [
+            f.call(23, [f.ident("GetValue"), f.ident("source"), f.ident("raw")], []),
+            b"\x0e" + f.ident("temp") + f.ident("raw"),
+            f.keymap(f.ident("temp")),
+        ]
+        fn = f.function("OnPageReset", code, locals_=[("raw", "Float"), ("temp", "Int")])
+        obj = f.object([("", [fn])], fields=[f.field("source", "GlobalVariable", b"\x00")])
+        expression = find_keymap_calls(parse_pex(f.file([obj])))[0].key_expression
+        self.assertEqual(
+            (expression.kind, expression.type, expression.member),
+            ("global_member", "int", "source"),
+        )
+
+    def test_custom_get_value_int_does_not_become_a_global(self):
+        f = KeymapFixture()
+        code = [
+            f.call(23, [f.ident("GetValueInt"), f.ident("source"), f.ident("temp")], []),
+            f.keymap(f.ident("temp")),
+        ]
+        expression = find_keymap_calls(
+            f.script(code, fields=[f.field("source", "Unrelated", b"\x00")])
+        )[0].key_expression
+        self.assertEqual(expression.kind, "unknown")
+        self.assertEqual(expression.reason, "unresolved CALLMETHOD Unrelated.GetValueInt")
+
+    def test_custom_native_api_retains_static_call_target_as_unresolved(self):
+        f = KeymapFixture()
+        code = [
+            f.call(25, [f.ident("CustomApi"), f.ident("GetKey"), f.ident("temp")], []),
+            f.keymap(f.ident("temp")),
+        ]
+        expression = find_keymap_calls(f.script(code))[0].key_expression
+        self.assertEqual(expression.kind, "unknown")
+        self.assertEqual(expression.reason, "unresolved CALLSTATIC CustomApi.GetKey")
 
     def test_false_string_marker_and_unrelated_receiver_excluded(self):
         f = KeymapFixture()
@@ -230,6 +304,80 @@ class TestPexKeymaps(unittest.TestCase):
         self.assertEqual(expression.receiver_member, "controller")
         self.assertEqual(expression.declaring_script, "Controller")
         self.assertEqual(expression.member, "::Key_var")
+
+    def test_pure_custom_getter_returning_member_resolves_reference(self):
+        target = KeymapFixture()
+        getter = target.getter("Key", [b"\x1a" + target.ident("hidden")])
+        target_obj = target.object(
+            [],
+            name="Controller",
+            parent="Quest",
+            fields=[target.field("hidden", "Int", target.integer(-1))],
+            properties=[getter],
+        )
+        target_obj = parse_pex(target.file([target_obj])).objects[0]
+        f = KeymapFixture()
+        read = b"\x1c" + f.ident("Key") + f.ident("controller") + f.ident("temp")
+        script = f.script(
+            [read, f.keymap(f.ident("temp"))], fields=[f.field("controller", "Controller", b"\x00")]
+        )
+        expression = find_keymap_calls(script, ancestors={"Controller": target_obj})[
+            0
+        ].key_expression
+        self.assertEqual(expression.kind, "reference_member")
+        self.assertEqual((expression.member, expression.receiver_member), ("hidden", "controller"))
+
+    def test_custom_getter_returning_global_property_cast_resolves_reference(self):
+        target = KeymapFixture()
+        code = [
+            b"\x1c" + target.ident("value") + target.ident("source") + target.ident("raw"),
+            b"\x0e" + target.ident("result") + target.ident("raw"),
+            b"\x1a" + target.ident("result"),
+        ]
+        getter = target.getter("Key", code, locals_=[("raw", "Float"), ("result", "Int")])
+        target_obj = target.object(
+            [],
+            name="Controller",
+            parent="Quest",
+            fields=[target.field("source", "GlobalVariable", b"\x00")],
+            properties=[getter],
+        )
+        target_obj = parse_pex(target.file([target_obj])).objects[0]
+        f = KeymapFixture()
+        read = b"\x1c" + f.ident("Key") + f.ident("controller") + f.ident("temp")
+        script = f.script(
+            [read, f.keymap(f.ident("temp"))], fields=[f.field("controller", "Controller", b"\x00")]
+        )
+        expression = find_keymap_calls(script, ancestors={"Controller": target_obj})[
+            0
+        ].key_expression
+        self.assertEqual(expression.kind, "reference_global_member")
+        self.assertEqual((expression.declaring_script, expression.member), ("Controller", "source"))
+        self.assertEqual(
+            (expression.receiver_script, expression.receiver_member), ("Controller", "controller")
+        )
+
+    def test_custom_getter_with_state_write_stays_unresolved(self):
+        target = KeymapFixture()
+        code = [target.assign("hidden", target.integer(42)), b"\x1a" + target.ident("hidden")]
+        getter = target.getter("Key", code)
+        target_obj = target.object(
+            [],
+            name="Controller",
+            parent="Quest",
+            fields=[target.field("hidden", "Int", target.integer(-1))],
+            properties=[getter],
+        )
+        target_obj = parse_pex(target.file([target_obj])).objects[0]
+        f = KeymapFixture()
+        read = b"\x1c" + f.ident("Key") + f.ident("controller") + f.ident("temp")
+        script = f.script(
+            [read, f.keymap(f.ident("temp"))], fields=[f.field("controller", "Controller", b"\x00")]
+        )
+        expression = find_keymap_calls(script, ancestors={"Controller": target_obj})[
+            0
+        ].key_expression
+        self.assertEqual(expression.kind, "unknown")
 
     def test_cross_receiver_local_with_conflicting_assignments_stays_unresolved(self):
         target = PexFixture()

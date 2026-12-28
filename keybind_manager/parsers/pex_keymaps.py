@@ -7,7 +7,7 @@ does not establish a current saved value or a unique binding identity.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .pex import (
     Instruction,
@@ -24,6 +24,38 @@ MAX_DEF_USE_STATES = 4096
 MAX_CANDIDATES = 4096
 MAX_ANALYSIS_STATES = 200_000
 MAX_METADATA_WORK = 200_000
+MAX_GETTER_INSTRUCTIONS = 16
+
+_SCALAR_RESULT_OPCODES = frozenset(
+    {
+        "IADD",
+        "FADD",
+        "ISUB",
+        "FSUB",
+        "IMUL",
+        "FMUL",
+        "IDIV",
+        "FDIV",
+        "IMOD",
+        "NOT",
+        "INEG",
+        "FNEG",
+        "ASSIGN",
+        "CAST",
+        "CMP_EQ",
+        "CMP_LT",
+        "CMP_LTE",
+        "CMP_GT",
+        "CMP_GTE",
+        "STRCAT",
+        "ARRAY_CREATE",
+        "ARRAY_LENGTH",
+        "ARRAY_GETELEMENT",
+        "ARRAY_FINDELEMENT",
+        "ARRAY_RFINDELEMENT",
+    }
+)
+_GETTER_OPCODES = frozenset({"NOP", "ASSIGN", "CAST", "PROPGET", "CALLMETHOD", "RETURN"})
 
 # Native form hierarchy needed when the loose scripts for the base classes
 # are in the game archive. Other custom ancestors require parsed PEX evidence.
@@ -113,6 +145,7 @@ class _Scripts:
         self.methods: dict[str, set[str]] = {}
         self.field_results: dict[tuple[str, str], tuple[PexObject, PexField] | None] = {}
         self.property_results: dict[tuple[str, str], tuple[PexObject, PexField] | None] = {}
+        self.getter_results: dict[tuple[str, str], tuple[PexObject, PexFunction] | None] = {}
         self.method_results: dict[tuple[str, str, frozenset[str]], str | None] = {}
         for key, obj in self.objects.items():
             self.charge(1 + len(obj.fields) + len(obj.properties) + len(obj.functions))
@@ -178,6 +211,34 @@ class _Scripts:
                     break
             self.property_results[key] = result
         return self.property_results[key]
+
+    def property_getter(self, obj: PexObject, name: str):
+        """Find the exact readable custom accessor in its declaring class."""
+        self.charge()
+        key = (obj.name.casefold(), name.casefold())
+        if key not in self.getter_results:
+            result = None
+            for _, candidate in self.hierarchy(obj.name):
+                if candidate is None:
+                    continue
+                props = self.properties[candidate.name.casefold()].get(key[1], [])
+                if not props:
+                    continue
+                if len(props) == 1 and props[0].flags & 1 and not props[0].auto_member:
+                    self.charge(len(candidate.functions))
+                    getters = [
+                        fn
+                        for fn in candidate.functions
+                        if fn.accessor == "get" and fn.name.casefold() == key[1]
+                    ]
+                    if (
+                        len(getters) == 1
+                        and getters[0].return_type.casefold() == props[0].type.casefold()
+                    ):
+                        result = (candidate, getters[0])
+                break
+            self.getter_results[key] = result
+        return self.getter_results[key]
 
     def method_owner(self, receiver: str, method: str, targets: frozenset[str]) -> str | None:
         self.charge()
@@ -292,13 +353,13 @@ def _predecessors(func: PexFunction) -> tuple[list[list[int]], set[int]] | None:
 def _writes(instruction: Instruction, name: str) -> bool:
     """Conservative clobber check for local scalar definitions."""
     opcode = instruction.opcode
-    if opcode in {"NOP", "JMP", "JMPT", "JMPF", "RETURN"}:
+    if opcode in {"NOP", "JMP", "JMPT", "JMPF", "RETURN", "PROPSET"}:
         return False
     if opcode in {"CALLMETHOD", "CALLSTATIC", "PROPGET"}:
         operands = instruction.operands[2:3]
     elif opcode == "CALLPARENT":
         operands = instruction.operands[1:2]
-    elif opcode == "ASSIGN":
+    elif opcode in _SCALAR_RESULT_OPCODES or opcode == "ARRAY_SETELEMENT":
         operands = instruction.operands[:1]
     else:
         # Unknown expression/storage write semantics cannot establish a
@@ -309,13 +370,20 @@ def _writes(instruction: Instruction, name: str) -> bool:
 
 class _Flow:
     def __init__(
-        self, scripts: _Scripts, obj: PexObject, function: PexFunction, budget: list[int]
+        self,
+        scripts: _Scripts,
+        obj: PexObject,
+        function: PexFunction,
+        budget: list[int],
+        *,
+        allow_getters: bool = True,
     ) -> None:
         self.scripts = scripts
         self.obj = obj
         self.function = function
         self.graph = _predecessors(function)
         self.budget = budget
+        self.allow_getters = allow_getters
         self.local_types: dict[str, list[str]] = {}
         scripts.charge(1 + len(function.parameters) + len(function.locals))
         for item in (*function.parameters, *function.locals):
@@ -328,6 +396,90 @@ class _Flow:
             return KeyExpression("member", kind, declaring_script=obj.name, member=member.name)
         return _unknown("missing or nonmatching typed member")
 
+    def _global_value(self, receiver: Operand, name: str, before: int, kind: str) -> KeyExpression:
+        """Locate a built-in GlobalVariable scalar getter's exact typed reference."""
+        receiver_type = _receiver_type(self.scripts, self.obj, self.local_types, receiver)
+        if not receiver_type or receiver_type.casefold() != "globalvariable":
+            return _unknown("unverified GlobalVariable receiver class")
+        if (name, kind) not in {("value", "float"), ("getvalue", "float"), ("getvalueint", "int")}:
+            return _unknown("unsupported GlobalVariable getter")
+        source = self._resolve(receiver, before, "globalvariable", allow_reference=False)
+        if source.kind != "member":
+            return _unknown("GlobalVariable receiver has no unique typed member locator")
+        return replace(source, kind="global_member", type=kind)
+
+    def _getter_value(self, obj: PexObject, name: str, kind: str) -> KeyExpression:
+        """Prove a short, side-effect-free getter without executing Papyrus."""
+        if not self.allow_getters:
+            return _unknown("nested custom getter is unsupported")
+        found = self.scripts.property_getter(obj, name)
+        if found is None:
+            return _unknown("missing or nonmatching typed member")
+        declaring, getter = found
+        instructions = getter.instructions
+        if (
+            getter.parameters
+            or getter.flags & 3
+            or getter.state
+            or getter.return_type.casefold() != kind
+            or not 0 < len(instructions) <= MAX_GETTER_INSTRUCTIONS
+            or instructions[-1].opcode != "RETURN"
+        ):
+            return _unknown("unsupported custom getter contract")
+        flow = _Flow(self.scripts, declaring, getter, self.budget, allow_getters=False)
+        for instruction in instructions[:-1]:
+            opcode = instruction.opcode
+            if opcode == "NOP":
+                continue
+            if opcode not in _GETTER_OPCODES or opcode == "RETURN":
+                return _unknown("custom getter has unsupported effects")
+            destination = (
+                instruction.operands[2]
+                if opcode in {"PROPGET", "CALLMETHOD"}
+                else instruction.operands[0]
+            )
+            if len(flow.local_types.get((_identifier(destination) or "").casefold(), [])) != 1:
+                return _unknown("custom getter may write nonlocal state")
+            if opcode == "PROPGET":
+                property_name = _identifier(instruction.operands[0]) or ""
+                receiver = instruction.operands[1]
+                if (_identifier(receiver) or "").casefold() == "self":
+                    if self.scripts.property_member(declaring, property_name) is None:
+                        return _unknown("custom getter calls another custom accessor")
+                elif not flow._is_global_receiver(receiver) or property_name.casefold() != "value":
+                    return _unknown("custom getter may read an arbitrary accessor")
+            elif opcode == "CALLMETHOD":
+                method = (_identifier(instruction.operands[0]) or "").casefold()
+                if (
+                    instruction.arguments
+                    or method not in {"getvalue", "getvalueint"}
+                    or not flow._is_global_receiver(instruction.operands[1])
+                ):
+                    return _unknown("custom getter may call arbitrary code")
+        return flow._resolve(instructions[-1].operands[0], len(instructions) - 1, kind)
+
+    def _is_global_receiver(self, operand: Operand) -> bool:
+        receiver_type = _receiver_type(self.scripts, self.obj, self.local_types, operand)
+        return bool(receiver_type and receiver_type.casefold() == "globalvariable")
+
+    def _unresolved_call(self, instruction: Instruction) -> KeyExpression:
+        """Retain the declared unresolved API target for diagnostics only."""
+        if instruction.opcode == "CALLSTATIC":
+            target = _identifier(instruction.operands[0])
+            method = _identifier(instruction.operands[1])
+        else:
+            target = (
+                self.obj.parent
+                if instruction.opcode == "CALLPARENT"
+                else _receiver_type(
+                    self.scripts, self.obj, self.local_types, instruction.operands[1]
+                )
+            )
+            method = _identifier(instruction.operands[0])
+        if target and method and len(target) <= 256 and len(method) <= 256:
+            return _unknown(f"unresolved {instruction.opcode} {target}.{method}")
+        return _unknown("local value depends on an unsupported call")
+
     def _property_value(
         self, instruction: Instruction, before: int, kind: str, allow_reference: bool
     ) -> KeyExpression:
@@ -336,21 +488,31 @@ class _Flow:
         if name is None:
             return _unknown("missing property identity")
         if (_identifier(receiver) or "").casefold() == "self":
-            return self._member(self.scripts.property_member(self.obj, name), kind)
+            member = self.scripts.property_member(self.obj, name)
+            return (
+                self._member(member, kind) if member else self._getter_value(self.obj, name, kind)
+            )
+        if self._is_global_receiver(receiver):
+            return self._global_value(receiver, name.casefold(), before, kind)
         if not allow_reference:
             return _unknown("nested reference property is unsupported")
         receiver_type = _receiver_type(self.scripts, self.obj, self.local_types, receiver)
         target = self.scripts.objects.get(receiver_type.casefold()) if receiver_type else None
         if target is None:
             return _unknown("unverified property receiver class")
-        target_value = self._member(self.scripts.property_member(target, name), kind)
-        if target_value.kind != "member":
+        member = self.scripts.property_member(target, name)
+        target_value = (
+            self._member(member, kind) if member else self._getter_value(target, name, kind)
+        )
+        if target_value.kind not in {"member", "global_member"}:
             return target_value
         source = self._resolve(receiver, before, target.name.casefold(), allow_reference=False)
         if source.kind != "member":
             return _unknown("property receiver has no unique typed member locator")
         return KeyExpression(
-            "reference_member",
+            "reference_global_member"
+            if target_value.kind == "global_member"
+            else "reference_member",
             kind,
             declaring_script=target_value.declaring_script,
             member=target_value.member,
@@ -389,7 +551,13 @@ class _Flow:
         return result
 
     def _resolve(
-        self, operand: Operand | None, before: int, kind: str, *, allow_reference: bool = True
+        self,
+        operand: Operand | None,
+        before: int,
+        kind: str,
+        *,
+        allow_reference: bool = True,
+        allow_float_cast: bool = True,
     ) -> KeyExpression:
         if operand is None:
             return _unknown("no corresponding source operand")
@@ -439,10 +607,45 @@ class _Flow:
                     pending.append((predecessor, value))
                 elif instruction.opcode == "ASSIGN":
                     pending.append((predecessor, instruction.operands[1]))
+                elif instruction.opcode == "CAST":
+                    source = instruction.operands[1]
+                    source_type = _receiver_type(self.scripts, self.obj, self.local_types, source)
+                    source_type = source_type.casefold() if source_type else source.kind
+                    if source_type == kind:
+                        pending.append((predecessor, source))
+                    elif kind == "int" and source_type == "float" and allow_float_cast:
+                        # GlobalVariable.GetValue returns a Float. The Papyrus
+                        # Int cast is meaningful for the engine global locator,
+                        # which the save reader will validate and convert.
+                        cast_source = self._resolve(
+                            source,
+                            predecessor,
+                            "float",
+                            allow_reference=False,
+                            allow_float_cast=False,
+                        )
+                        if cast_source.kind != "global_member":
+                            return _unknown("cast source is not an exact GlobalVariable getter")
+                        results.add(replace(cast_source, type="int"))
+                    else:
+                        return _unknown("unsupported Papyrus cast")
                 elif instruction.opcode == "PROPGET":
                     results.add(
                         self._property_value(instruction, predecessor, kind, allow_reference)
                     )
+                elif instruction.opcode in {"CALLMETHOD", "CALLSTATIC", "CALLPARENT"}:
+                    method = (_identifier(instruction.operands[0]) or "").casefold()
+                    if (
+                        instruction.opcode == "CALLMETHOD"
+                        and not instruction.arguments
+                        and method in {"getvalue", "getvalueint"}
+                        and self._is_global_receiver(instruction.operands[1])
+                    ):
+                        results.add(
+                            self._global_value(instruction.operands[1], method, predecessor, kind)
+                        )
+                    else:
+                        return self._unresolved_call(instruction)
                 elif instruction.opcode == "ARRAY_GETELEMENT" and allow_reference:
                     results.add(self._array_value(instruction, predecessor, kind))
                 else:
