@@ -1162,7 +1162,7 @@ class TestDialog(unittest.TestCase):
         self.assertFalse(d.footer_text.wordWrap())
         d.details_btn.click()
         self.assertTrue(d.details_box.isVisible())
-        self.assertIn("save games", d.details_box.findChild(QPlainTextEdit).toPlainText())
+        self.assertIn("Select a save", d.details_box.findChild(QPlainTextEdit).toPlainText())
         d.details_box.accept()
 
     def test_show_once_is_modeless_and_reuses_the_open_dialog(self):
