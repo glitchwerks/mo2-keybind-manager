@@ -37,7 +37,149 @@ def _lookup(f, file):
     )
 
 
+def _mutation(f, method, *arguments):
+    return f.call(25, [f.ident("JsonUtil"), f.ident(method), f.ident("temp")], arguments)
+
+
 class TestJsonUtilKeymaps(unittest.TestCase):
+    def test_reachable_json_integer_mutation_invalidates_named_keymap(self):
+        for method in (
+            "SetIntValue",
+            "AdjustIntValue",
+            "UnsetIntValue",
+            "ClearAll",
+            "Load",
+            "Unload",
+        ):
+            for before in (True, False):
+                with self.subTest(method=method, before=before):
+                    f = KeymapFixture()
+                    args = [f.text("./sample.json")]
+                    if method in ("SetIntValue", "AdjustIntValue", "UnsetIntValue"):
+                        args.append(f.text("MY_KEY"))
+                    if method in ("SetIntValue", "AdjustIntValue"):
+                        args.append(f.integer(44))
+                    if method == "Unload":
+                        args.extend((f.integer(1), f.integer(0)))
+                    code = [_lookup(f, f.text("Sample")), f.keymap(f.ident("temp"))]
+                    code.insert(0 if before else 2, _mutation(f, method, *args))
+                    self.assertEqual(find_jsonutil_keymaps(f.script(code), _jsonutil()), ())
+
+    def test_json_mutation_only_invalidates_when_reachable_and_not_proven_distinct(self):
+        for file, key, unreachable, expected in (
+            ("Sample", "My_Key", True, 1),
+            ("Other", "My_Key", False, 1),
+            ("Sample", "Other_Key", False, 1),
+            (None, "Other_Key", False, 1),
+            (None, "My_Key", False, 0),
+            ("Sample", None, False, 0),
+        ):
+            with self.subTest(file=file, key=key, unreachable=unreachable):
+                f = KeymapFixture()
+                mutation = _mutation(
+                    f,
+                    "SetIntValue",
+                    f.ident("dynamicFile") if file is None else f.text(file),
+                    f.ident("dynamicKey") if key is None else f.text(key),
+                    f.integer(44),
+                )
+                code = [_lookup(f, f.text("Sample")), f.keymap(f.ident("temp"))]
+                if unreachable:
+                    code.append(f.jump(2))
+                code.append(mutation)
+                script = f.script(
+                    code,
+                    fields=[
+                        f.field(name, "String", b"\x00") for name in ("dynamicFile", "dynamicKey")
+                    ],
+                )
+                self.assertEqual(len(find_jsonutil_keymaps(script, _jsonutil())), expected)
+
+    def test_saved_filename_mutation_targets_may_alias(self):
+        for file, key, expected in (
+            ("fileName", "My_Key", 0),
+            ("otherFile", "My_Key", 0),
+            ("fileName", "Other", 1),
+        ):
+            with self.subTest(file=file, key=key):
+                f = KeymapFixture()
+                script = f.script(
+                    [
+                        _lookup(f, f.ident("fileName")),
+                        f.keymap(f.ident("temp")),
+                        _mutation(f, "SetIntValue", f.ident(file), f.text(key), f.integer(44)),
+                    ],
+                    fields=[f.field(name, "String", b"\x00") for name in ("fileName", "otherFile")],
+                )
+                self.assertEqual(len(find_jsonutil_keymaps(script, _jsonutil())), expected)
+
+    def test_known_json_path_mutations_invalidate_scalar_or_parent(self):
+        for path, expected in (
+            (".int.my_key", 0),
+            (".int", 0),
+            (".", 0),
+            (".int.other", 1),
+            (".float.my_key", 1),
+            (None, 0),
+        ):
+            with self.subTest(path=path):
+                f = KeymapFixture()
+                script = f.script(
+                    [
+                        _lookup(f, f.text("Sample")),
+                        f.keymap(f.ident("temp")),
+                        _mutation(
+                            f,
+                            "SetRawPathValue",
+                            f.text("Sample"),
+                            f.text(path) if path is not None else f.ident("dynamicPath"),
+                            f.text("44"),
+                        ),
+                    ],
+                    fields=[f.field("dynamicPath", "String", b"\x00")],
+                )
+                self.assertEqual(len(find_jsonutil_keymaps(script, _jsonutil())), expected)
+
+    def test_full_scanner_does_not_recover_json_value_mutated_after_keymap(self):
+        from tests import test_generic_saved as fixture
+        from tests.test_pex import PexFixture
+
+        api = PexFixture()
+        native = [
+            api.function(
+                name,
+                [],
+                flags=3,
+                return_type="Int",
+                params=[("file", "String"), ("key", "String"), ("value", "Int")],
+            )
+            for name in ("GetIntValue", "SetIntValue")
+        ]
+        api_pex = api.file([api.object([("", native)], name="JsonUtil")])
+        for mutated in (False, True):
+            with self.subTest(mutated=mutated):
+                f = KeymapFixture()
+                code = [_lookup(f, f.text("Sample")), f.keymap(f.ident("temp"))]
+                if mutated:
+                    code.append(
+                        _mutation(
+                            f, "SetIntValue", f.text("Sample"), f.text("My_Key"), f.integer(44)
+                        )
+                    )
+                fn = f.function("OnPageReset", code, locals_=[("temp", "Int")])
+                result = fixture.TestGenericSaveScanner()._scan(
+                    {
+                        "mods/Plain/Scripts/Sample.pex": f.file([f.object([("", [fn])])]),
+                        "mods/API/Scripts/JsonUtil.pex": api_pex,
+                        "mods/Plain/SKSE/Plugins/StorageUtilData/Sample.json": '{"int":{"my_key":44}}',
+                        "saves/Generic.ess": fixture.complete_ess(fixture.sample_state(33)),
+                    }
+                )
+                rows = [row for row in result.binds if row.mod == "Plain"]
+                (limit,) = [item for item in result.cant_read if item.mod == "Plain"]
+                self.assertEqual(len(rows), 0 if mutated else 1)
+                self.assertEqual(limit.partial, not mutated)
+
     def test_static_exact_path_or_typed_member(self):
         f = KeymapFixture()
         script = f.script(

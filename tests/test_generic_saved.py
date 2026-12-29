@@ -670,6 +670,36 @@ class TestGenericSaveScanner(unittest.TestCase):
         self.assertEqual(binding.chord, KeyChord(38))
         self.assertIn("ess_global", binding.layers[-1].raw_value)
 
+    def test_mutated_global_is_not_confirmed_from_a_later_saved_value(self):
+        f = KeymapFixture()
+        get = f.call(23, [f.ident("GetValueInt"), f.ident("source"), f.ident("temp")], [])
+        mutate = f.call(
+            23,
+            [f.ident("SetValue"), f.ident("source"), f.ident("discard")],
+            [b"\x04" + struct.pack(">f", 44.0)],
+        )
+        fn = f.function(
+            "OnPageReset", [get, mutate, f.keymap(f.ident("temp"))], locals_=[("temp", "Int")]
+        )
+        pex = f.file(
+            [f.object([("", [fn])], fields=[f.field("source", "GlobalVariable", b"\x00")])]
+        )
+        saved = papyrus_save(
+            [("Sample", "", [("source", "GlobalVariable")]), ("GlobalVariable", "", [])],
+            [(1, "Sample", 1), (2, "GlobalVariable", 2)],
+            [(1, [(1, ("GlobalVariable", 2))]), (2, [])],
+            forms=(FORM, OTHER_FORM),
+        )
+        result = self._scan(
+            {
+                "mods/Plain/Scripts/Sample.pex": pex,
+                "saves/Generic.ess": complete_ess(saved, _block(_row(2, 44.0))),
+            }
+        )
+        self.assertFalse(any(b.mod == "Plain" for b in result.binds))
+        (limit,) = [c for c in result.cant_read if c.mod == "Plain"]
+        self.assertFalse(limit.partial)
+
     def test_helper_saved_global_and_partial_limit(self):
         controls = [
             {

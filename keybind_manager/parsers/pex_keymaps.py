@@ -391,6 +391,7 @@ class _Flow:
             self.local_types.setdefault(item.name.casefold(), []).append(item.type)
         self.resolved: dict[tuple[Operand | None, int, str], KeyExpression] = {}
         self.member_writes: dict[tuple[str, str], bool] = {}
+        self.global_mutation: bool | None = None
 
     def _member(self, field, kind: str) -> KeyExpression:
         if field and field[1].type.casefold() == kind:
@@ -528,6 +529,54 @@ class _Flow:
         if source.kind != "member":
             return _unknown("GlobalVariable receiver has no unique typed member locator")
         return replace(source, kind="global_member", type=kind)
+
+    def _may_mutate_global_value(self) -> bool:
+        """Check reachable, known GLOB setters independently of reference-field writes.
+
+        Distinct GlobalVariable fields, parameters and typed local aliases may
+        refer to the same GLOB. The PEX alone cannot prove they refer to
+        different forms, so reject global locators when a setter may mutate one.
+        """
+        if self.global_mutation is not None:
+            return self.global_mutation
+        _, reachable = self.graph
+        self.budget[0] -= len(reachable)
+        if self.budget[0] < 0:
+            return True
+        for index in reachable:
+            instruction = self.function.instructions[index]
+            opcode = instruction.opcode
+            name = (
+                (_identifier(instruction.operands[0]) or "").casefold()
+                if instruction.operands
+                else ""
+            )
+            if opcode in {"CALLMETHOD", "CALLPARENT"} and name in {
+                "setvalue",
+                "setvalueint",
+                "mod",
+            }:
+                receiver_type = (
+                    self.obj.parent
+                    if opcode == "CALLPARENT"
+                    else _receiver_type(
+                        self.scripts, self.obj, self.local_types, instruction.operands[1]
+                    )
+                )
+            elif opcode == "PROPSET" and name == "value":
+                receiver_type = _receiver_type(
+                    self.scripts, self.obj, self.local_types, instruction.operands[1]
+                )
+            else:
+                continue
+            if receiver_type and any(
+                kind.casefold() == "globalvariable"
+                for kind, _ in self.scripts.hierarchy(receiver_type)
+            ):
+                self.global_mutation = True
+                return True
+        self.global_mutation = False
+        return False
 
     def _getter_value(self, obj: PexObject, name: str, kind: str) -> KeyExpression:
         """Prove a short, side-effect-free getter without executing Papyrus."""
@@ -678,6 +727,11 @@ class _Flow:
             for declaring, member in locators
         ):
             result = _unknown("saved member may be modified in the calling function")
+        if (
+            result.kind in {"global_member", "reference_global_member"}
+            and self._may_mutate_global_value()
+        ):
+            result = _unknown("GlobalVariable value may be modified in the calling function")
         if len(self.resolved) < MAX_DEF_USE_STATES:
             self.resolved[key] = result
         return result

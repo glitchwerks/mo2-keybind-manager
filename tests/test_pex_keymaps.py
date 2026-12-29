@@ -152,6 +152,72 @@ class TestPexKeymaps(unittest.TestCase):
         )
         self.assertIsNone(expression.value)
 
+    def test_reachable_global_setter_invalidates_saved_value_locator(self):
+        for setter in ("SetValue", "SetValueInt", "Mod", "Value"):
+            for variant in (
+                "before",
+                "after",
+                "alias",
+                "call_alias",
+                "other_global",
+                "unreachable",
+                "other_type",
+            ):
+                with self.subTest(setter=setter, variant=variant):
+                    f = KeymapFixture()
+                    target = "source"
+                    prefix = []
+                    if variant == "alias":
+                        prefix.append(f.assign("alias", f.ident("source")))
+                        target = "alias"
+                    elif variant == "call_alias":
+                        prefix.append(
+                            f.call(
+                                23, [f.ident("GetGlobal"), f.ident("self"), f.ident("alias")], []
+                            )
+                        )
+                        target = "alias"
+                    elif variant in ("other_global", "other_type"):
+                        target = "other" if variant == "other_global" else "unrelated"
+                    read = f.call(
+                        23, [f.ident("GetValueInt"), f.ident("source"), f.ident("temp")], []
+                    )
+                    value = f.integer(44) if setter == "SetValueInt" else b"\x04" + be("f", 44.0)
+                    if setter == "Value":
+                        write = b"\x1d" + f.ident(setter) + f.ident(target) + value
+                    else:
+                        write = f.call(
+                            23, [f.ident(setter), f.ident(target), f.ident("discard")], [value]
+                        )
+                    keymap = f.keymap(f.ident("temp"))
+                    if variant == "before":
+                        code = [*prefix, write, read, keymap]
+                    elif variant == "after":
+                        code = [*prefix, read, keymap, write]
+                    elif variant == "unreachable":
+                        code = [*prefix, read, f.jump(2), write, keymap]
+                    else:
+                        code = [*prefix, read, write, keymap]
+                    fn = f.function(
+                        "OnPageReset", code, locals_=[("temp", "Int"), ("alias", "GlobalVariable")]
+                    )
+                    obj = f.object(
+                        [("", [fn])],
+                        fields=[
+                            f.field(name, kind, b"\x00")
+                            for name, kind in (
+                                ("source", "GlobalVariable"),
+                                ("other", "GlobalVariable"),
+                                ("unrelated", "Controller"),
+                            )
+                        ],
+                    )
+                    (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
+                    expected = (
+                        "global_member" if variant in ("unreachable", "other_type") else "unknown"
+                    )
+                    self.assertEqual(candidate.key_expression.kind, expected)
+
     def test_global_float_get_value_then_int_cast_recovers_reference_member(self):
         f = KeymapFixture()
         code = [

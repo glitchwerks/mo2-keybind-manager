@@ -17,6 +17,23 @@ from .pex_keymaps import (
 )
 
 MAX_JSON_BYTES = 16 * 1024 * 1024
+_INTEGER_WRITES = frozenset({"setintvalue", "adjustintvalue", "unsetintvalue"})
+_STORE_INVALIDATIONS = frozenset({"clearall", "load", "unload"})
+_PATH_WRITES = frozenset(
+    {
+        "setpathintvalue",
+        "setpathfloatvalue",
+        "setpathstringvalue",
+        "setpathformvalue",
+        "setrawpathvalue",
+        "setpathintarray",
+        "setpathfloatarray",
+        "setpathstringarray",
+        "setpathformarray",
+        "clearpath",
+    }
+)
+_JSON_MUTATORS = _INTEGER_WRITES | _STORE_INVALIDATIONS | _PATH_WRITES
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +75,57 @@ def _ident(operand: Operand) -> str | None:
     )
 
 
+def _literal(operand: Operand) -> str | None:
+    return operand.value if operand.kind == "string" and isinstance(operand.value, str) else None
+
+
+def _normalized_filename(filename: str | None) -> str | None:
+    if filename is None:
+        return None
+    try:
+        return jsonutil_data_path(filename).casefold()
+    except ValueError:
+        return None
+
+
+def _may_change_value(
+    mutations: list[tuple[str, tuple[Operand, ...]]],
+    filename: str | None,
+    key: str,
+    budget: list[int],
+) -> bool:
+    """Refuse a saved store value if a reachable known mutator may affect it.
+
+    Dynamic file arguments can refer to the same store, even if their member
+    names differ. A literal distinct file or typed integer key is sufficient
+    to separate a mutation. Path writers also invalidate known parent nodes.
+    """
+    budget[0] -= len(mutations)
+    if budget[0] < 0:
+        return True
+    path = _normalized_filename(filename)
+    lower_key = key.lower()
+    for method, args in mutations:
+        target = _normalized_filename(_literal(args[0])) if args else None
+        if path is not None and target is not None and path != target:
+            continue
+        if method in _STORE_INVALIDATIONS:
+            return True
+        member = _literal(args[1]) if len(args) > 1 else None
+        if member is None or not member.isascii():
+            return True
+        if method in _INTEGER_WRITES and member.lower() == lower_key:
+            return True
+        if method in _PATH_WRITES and member.casefold() in (
+            "",
+            ".",
+            ".int",
+            f".int.{lower_key}",
+        ):
+            return True
+    return False
+
+
 def find_jsonutil_keymaps(
     script: PexScript,
     jsonutil: PexObject | None,
@@ -70,6 +138,7 @@ def find_jsonutil_keymaps(
     The preceding call must be the only reachable predecessor. A file operand
     is accepted only as a literal or a direct, unmodified String member;
     the caller must recover that member from the selected save independently.
+    A reachable known mutation must be disjoint from the candidate store/key.
     """
     if not _native_contract(jsonutil):
         return ()
@@ -88,6 +157,17 @@ def find_jsonutil_keymaps(
                 continue
             predecessors, reachable = graph
             names = [item.name.casefold() for item in (*func.parameters, *func.locals)]
+            mutations = []
+            for index in reachable:
+                instruction = func.instructions[index]
+                if (
+                    instruction.opcode != "CALLSTATIC"
+                    or _ident(instruction.operands[0]) != "jsonutil"
+                ):
+                    continue
+                method = _ident(instruction.operands[1])
+                if method in _JSON_MUTATORS:
+                    mutations.append((method, instruction.arguments))
             flow = None
             for index, instruction in enumerate(func.instructions):
                 site = candidates.get((obj.name, func.name, func.state, instruction.offset))
@@ -123,11 +203,9 @@ def find_jsonutil_keymaps(
                     continue
                 if default.kind != "int" or type(default.value) is not int:
                     continue
-                filename = (
-                    file_arg.value
-                    if file_arg.kind == "string" and isinstance(file_arg.value, str)
-                    else None
-                )
+                filename = _literal(file_arg)
+                if _may_change_value(mutations, filename, key.value, budget):
+                    continue
                 member = None
                 if filename is None:
                     identifier = _ident(file_arg)
