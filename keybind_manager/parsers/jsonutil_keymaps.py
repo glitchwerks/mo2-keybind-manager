@@ -7,7 +7,14 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from .pex import Operand, PexObject, PexScript
-from .pex_keymaps import KeymapCandidate, _predecessors, _writes, find_keymap_calls
+from .pex_keymaps import (
+    MAX_ANALYSIS_STATES,
+    KeymapCandidate,
+    _Flow,
+    _predecessors,
+    _Scripts,
+    find_keymap_calls,
+)
 
 MAX_JSON_BYTES = 16 * 1024 * 1024
 
@@ -72,6 +79,8 @@ def find_jsonutil_keymaps(
         (c.script, c.function, c.state, c.offset): c for c in keymaps if c.kind == "keymap"
     }
     results = []
+    scripts = None
+    budget = [MAX_ANALYSIS_STATES]
     for obj in script.objects:
         for func in obj.functions:
             graph = _predecessors(func)
@@ -79,6 +88,7 @@ def find_jsonutil_keymaps(
                 continue
             predecessors, reachable = graph
             names = [item.name.casefold() for item in (*func.parameters, *func.locals)]
+            flow = None
             for index, instruction in enumerate(func.instructions):
                 site = candidates.get((obj.name, func.name, func.state, instruction.offset))
                 if (
@@ -126,7 +136,21 @@ def find_jsonutil_keymaps(
                         identifier in names
                         or len(fields) != 1
                         or fields[0].type.casefold() != "string"
-                        or any(_writes(item, identifier) for item in func.instructions)
+                    ):
+                        continue
+                    # Reuse the typed saved-member stability check, including
+                    # exact reachable auto-property setters. Keep the current
+                    # JSON locator contract restricted to fields declared by
+                    # this script; inherited fields require a richer locator.
+                    if scripts is None:
+                        scripts = _Scripts(script, ancestors)
+                    if flow is None:
+                        flow = _Flow(scripts, obj, func, budget)
+                    value = flow.resolve(file_arg, index - 1, "string")
+                    if (
+                        value.kind != "member"
+                        or value.declaring_script != obj.name
+                        or value.member != fields[0].name
                     ):
                         continue
                     member = fields[0].name

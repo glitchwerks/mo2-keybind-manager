@@ -136,6 +136,60 @@ class TestGenericSaveScanner(unittest.TestCase):
                     self.assertEqual(row.chord, KeyChord(44))
                     self.assertTrue(limit.partial)
 
+    def test_jsonutil_saved_filename_after_property_change_is_not_confirmed(self):
+        member = "::Filename_var"
+        api = PexFixture()
+        native = api.function(
+            "GetIntValue",
+            [],
+            flags=3,
+            return_type="Int",
+            params=[("file", "String"), ("key", "String"), ("missing", "Int")],
+        )
+        api_pex = api.file([api.object([("", [native])], name="JsonUtil")])
+        for mutation in (None, "before", "after"):
+            with self.subTest(mutation=mutation):
+                f = KeymapFixture()
+                lookup = f.call(
+                    25,
+                    [f.ident("JsonUtil"), f.ident("GetIntValue"), f.ident("temp")],
+                    [f.ident(member), f.text("My_Key"), f.integer(-1)],
+                )
+                write = b"\x1d" + f.ident("Filename") + f.ident("self") + f.text("New")
+                code = [lookup, f.keymap(f.ident("temp"))]
+                if mutation is not None:
+                    code.insert(0 if mutation == "before" else len(code), write)
+                fn = f.function("OnPageReset", code, locals_=[("temp", "Int")])
+                obj = f.object(
+                    [("", [fn])],
+                    fields=[f.field(member, "String", b"\x00")],
+                    properties=[f.property("Filename", "String", member)],
+                )
+                saved = papyrus_save(
+                    [("Sample", "", [(member, "String")])],
+                    [(1, "Sample", 1)],
+                    [(1, [(2, "New" if mutation == "after" else "Old")])],
+                    forms=(FORM,),
+                )
+                result = self._scan(
+                    {
+                        "mods/Plain/Scripts/Sample.pex": f.file([obj]),
+                        "mods/API/Scripts/JsonUtil.pex": api_pex,
+                        "mods/Plain/SKSE/Plugins/StorageUtilData/Old.json": '{"int":{"my_key":30}}',
+                        "mods/Plain/SKSE/Plugins/StorageUtilData/New.json": '{"int":{"my_key":44}}',
+                        "saves/Generic.ess": complete_ess(saved),
+                    }
+                )
+                rows = [b for b in result.binds if b.mod == "Plain"]
+                (limit,) = [c for c in result.cant_read if c.mod == "Plain"]
+                if mutation is None:
+                    (row,) = rows
+                    self.assertEqual(row.chord, KeyChord(30))
+                    self.assertTrue(limit.partial)
+                else:
+                    self.assertFalse(rows)
+                    self.assertFalse(limit.partial)
+
     def test_archive_only_plain_mcm_is_discovered_with_selected_save(self):
         bsa = archive([(b"Scripts", [(b"Sample.pex", sample_file(), 0)])])
         for code in (33, 888):

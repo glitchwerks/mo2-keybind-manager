@@ -643,6 +643,101 @@ class TestPexKeymaps(unittest.TestCase):
                 (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
                 self.assertEqual(candidate.key_expression.kind, "array_member")
 
+    def test_call_produced_array_alias_may_mutate_saved_member(self):
+        for opcode in (23, 24, 25):
+            for variant in ("direct", "transitive", "reassigned", "unreachable", "unused"):
+                with self.subTest(opcode=opcode, variant=variant):
+                    f = KeymapFixture()
+                    operands = {
+                        23: [f.ident("GetKeys"), f.ident("self"), f.ident("alias")],
+                        24: [f.ident("GetKeys"), f.ident("alias")],
+                        25: [f.ident("Library"), f.ident("GetKeys"), f.ident("alias")],
+                    }
+                    code = [
+                        f.call(opcode, operands[opcode], []),
+                        b"\x20" + f.ident("temp") + f.ident("keys") + f.integer(0),
+                    ]
+                    target = "alias"
+                    if variant == "transitive":
+                        code.append(f.assign("second", f.ident("alias")))
+                        target = "second"
+                    if variant == "reassigned":
+                        code.append(b"\x1e" + f.ident("alias") + f.integer(1))
+                    if variant == "unreachable":
+                        code.append(f.jump(2))
+                    if variant != "unused":
+                        code.append(b"\x21" + f.ident(target) + f.integer(0) + f.integer(44))
+                    code.append(f.keymap(f.ident("temp")))
+                    fn = f.function(
+                        "OnPageReset",
+                        code,
+                        locals_=[("temp", "Int"), ("alias", "Int[]"), ("second", "Int[]")],
+                    )
+                    obj = f.object([("", [fn])], fields=[f.field("keys", "Int[]", b"\x00")])
+                    (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
+                    expected = "unknown" if variant in {"direct", "transitive"} else "array_member"
+                    self.assertEqual(candidate.key_expression.kind, expected)
+
+    def test_call_argument_array_alias_may_mutate_saved_member(self):
+        for opcode in (23, 24, 25):
+            for variant in (
+                "direct",
+                "transitive",
+                "returned",
+                "unrelated",
+                "reassigned",
+                "unreachable",
+                "scalar",
+            ):
+                with self.subTest(opcode=opcode, variant=variant):
+                    f = KeymapFixture()
+                    operands = {
+                        23: [f.ident("Mutate"), f.ident("self"), f.ident("dst")],
+                        24: [f.ident("Mutate"), f.ident("dst")],
+                        25: [f.ident("Library"), f.ident("Mutate"), f.ident("dst")],
+                    }
+                    target = "keys" if variant == "direct" else "alias"
+                    code = []
+                    if variant == "returned":
+                        code.append(
+                            f.call(23, [f.ident("GetKeys"), f.ident("self"), f.ident("alias")], [])
+                        )
+                    else:
+                        source = "other" if variant == "unrelated" else "keys"
+                        code.append(f.assign("alias", f.ident(source)))
+                    if variant == "transitive":
+                        code.append(f.assign("second", f.ident("alias")))
+                        target = "second"
+                    if variant == "reassigned":
+                        code.append(b"\x1e" + f.ident("alias") + f.integer(1))
+                    if variant == "scalar":
+                        target = "temp"
+                    code.append(b"\x20" + f.ident("temp") + f.ident("keys") + f.integer(0))
+                    if variant == "unreachable":
+                        code.append(f.jump(2))
+                    code.extend(
+                        [
+                            f.call(opcode, operands[opcode], [f.ident(target)]),
+                            f.keymap(f.ident("temp")),
+                        ]
+                    )
+                    fn = f.function(
+                        "OnPageReset",
+                        code,
+                        locals_=[("temp", "Int"), ("alias", "Int[]"), ("second", "Int[]")],
+                    )
+                    obj = f.object(
+                        [("", [fn])],
+                        fields=[f.field(x, "Int[]", b"\x00") for x in ("keys", "other")],
+                    )
+                    (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
+                    expected = (
+                        "unknown"
+                        if variant in {"direct", "transitive", "returned"}
+                        else "array_member"
+                    )
+                    self.assertEqual(candidate.key_expression.kind, expected)
+
     def test_unreachable_call_and_wrong_signature_are_not_classified(self):
         f = KeymapFixture()
         wrong = f.call(23, [f.ident("AddKeyMapOption"), f.ident("self"), f.ident("dst")], [])

@@ -56,6 +56,7 @@ _SCALAR_RESULT_OPCODES = frozenset(
     }
 )
 _GETTER_OPCODES = frozenset({"NOP", "ASSIGN", "CAST", "PROPGET", "CALLMETHOD", "RETURN"})
+_CALL_OPCODES = frozenset({"CALLMETHOD", "CALLSTATIC", "CALLPARENT"})
 
 # Native form hierarchy needed when the loose scripts for the base classes
 # are in the game archive. Other custom ancestors require parsed PEX evidence.
@@ -398,11 +399,12 @@ class _Flow:
         return _unknown("missing or nonmatching typed member")
 
     def _may_alias_array_member(self, operand: Operand, before: int, key: tuple[str, str]) -> bool:
-        """Check whether a reachable array-element write can target this saved array.
+        """Check whether a reachable operation can mutate this saved array.
 
         Follow explicit local reference copies on every reaching path. An
         element store mutates the array without rebinding its local alias.
-        Arbitrary call return values and external effects are not resolved.
+        Call arguments can share the backing array, and a call-produced array
+        may alias it until another reaching definition establishes otherwise.
         """
         predecessors, reachable = self.graph
         pending = [(before, operand)]
@@ -447,6 +449,10 @@ class _Flow:
                         if not type_ or type_.casefold() != "int[]":
                             continue
                     pending.append((predecessor, source))
+                elif instruction.opcode in _CALL_OPCODES:
+                    # The local is typed Int[] and the call produced its
+                    # reaching value. Without callee proof it may be an alias.
+                    return True
                 elif instruction.opcode == "PROPGET":
                     property_value = self._property_value(instruction, predecessor, "int[]", True)
                     if self.budget[0] <= 0:
@@ -486,13 +492,15 @@ class _Flow:
                 if direct and _writes(instruction, key[1]):
                     written = True
                     break
-                if (
-                    array
-                    and instruction.opcode == "ARRAY_SETELEMENT"
-                    and self._may_alias_array_member(instruction.operands[0], index, key)
-                ):
-                    written = True
-                    break
+                if array:
+                    targets = ()
+                    if instruction.opcode == "ARRAY_SETELEMENT":
+                        targets = instruction.operands[:1]
+                    elif instruction.opcode in _CALL_OPCODES:
+                        targets = instruction.arguments
+                    if any(self._may_alias_array_member(target, index, key) for target in targets):
+                        written = True
+                        break
                 if instruction.opcode != "PROPSET":
                     continue
                 name, receiver, _ = instruction.operands

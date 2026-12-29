@@ -10,7 +10,7 @@ from keybind_manager.parsers.jsonutil_keymaps import (
     jsonutil_data_path,
     read_jsonutil_integer,
 )
-from keybind_manager.parsers.pex import PexFunction, PexObject, TypedName
+from keybind_manager.parsers.pex import PexFunction, PexObject, TypedName, parse_pex
 from tests.helpers import TempTree
 from tests.test_pex_keymaps import KeymapFixture
 from tools.probe_jsonutil_keymaps import observe
@@ -78,6 +78,83 @@ class TestJsonUtilKeymaps(unittest.TestCase):
                     fields=[f.field("fileName", "String", b"\x00")],
                 )
                 self.assertEqual(find_jsonutil_keymaps(script, _jsonutil()), ())
+
+    def test_auto_property_filename_written_in_function_is_not_saved_path_evidence(self):
+        for receiver in ("self", "receiver"):
+            for write_before in (True, False):
+                with self.subTest(receiver=receiver, write_before=write_before):
+                    f = KeymapFixture()
+                    member = "::Filename_var"
+                    write = b"\x1d" + f.ident("Filename") + f.ident(receiver) + f.text("New")
+                    code = [_lookup(f, f.ident(member)), f.keymap(f.ident("temp"))]
+                    code.insert(0 if write_before else len(code), write)
+                    fn = f.function("OnPageReset", code, locals_=[("temp", "Int")])
+                    obj = f.object(
+                        [("", [fn])],
+                        fields=[
+                            f.field(member, "String", b"\x00"),
+                            f.field("receiver", "Sample", b"\x00"),
+                        ],
+                        properties=[f.property("Filename", "String", member)],
+                    )
+                    self.assertEqual(
+                        find_jsonutil_keymaps(parse_pex(f.file([obj])), _jsonutil()), ()
+                    )
+
+    def test_auto_property_filename_unrelated_or_unreachable_setter_remains_stable(self):
+        for unrelated in (True, False):
+            with self.subTest(unrelated=unrelated):
+                f = KeymapFixture()
+                member = "::Filename_var"
+                property_name = "Other" if unrelated else "Filename"
+                write = b"\x1d" + f.ident(property_name) + f.ident("self") + f.text("New")
+                code = [write] if unrelated else [f.jump(2), write]
+                code.extend([_lookup(f, f.ident(member)), f.keymap(f.ident("temp"))])
+                fn = f.function("OnPageReset", code, locals_=[("temp", "Int")])
+                obj = f.object(
+                    [("", [fn])],
+                    fields=[f.field(name, "String", b"\x00") for name in (member, "::Other_var")],
+                    properties=[
+                        f.property("Filename", "String", member),
+                        f.property("Other", "String", "::Other_var"),
+                    ],
+                )
+                (site,) = find_jsonutil_keymaps(parse_pex(f.file([obj])), _jsonutil())
+                self.assertEqual(site.member, member)
+
+    def test_inherited_filename_locator_stays_unresolved_but_distinct_child_field_is_stable(self):
+        f = KeymapFixture()
+        member = "::Filename_var"
+        base = parse_pex(
+            f.file(
+                [
+                    f.object(
+                        [],
+                        name="Base",
+                        fields=[f.field(member, "String", b"\x00")],
+                        properties=[f.property("Filename", "String", member)],
+                    )
+                ]
+            )
+        ).objects[0]
+        for child_field in (False, True):
+            with self.subTest(child_field=child_field):
+                f = KeymapFixture()
+                write = b"\x1d" + f.ident("Filename") + f.ident("self") + f.text("New")
+                fn = f.function(
+                    "OnPageReset",
+                    [write, _lookup(f, f.ident(member)), f.keymap(f.ident("temp"))],
+                    locals_=[("temp", "Int")],
+                )
+                obj = f.object(
+                    [("", [fn])],
+                    parent="Base",
+                    fields=[f.field(member, "String", b"\x00")] if child_field else [],
+                )
+                sites = find_jsonutil_keymaps(
+                    parse_pex(f.file([obj])), _jsonutil(), ancestors={"Base": base}
+                )
+                self.assertEqual([site.member for site in sites], [member] if child_field else [])
 
     def test_reject_unverified_api(self):
         f = KeymapFixture()
