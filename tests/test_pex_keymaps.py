@@ -37,6 +37,15 @@ class KeymapFixture(PexFixture):
             + self.function(name, code, return_type="Int", locals_=locals_)[2:]
         )
 
+    def setter(self, name, code):
+        return (
+            self.ref(name)
+            + self.ref("Int")
+            + self.ref("")
+            + be("IB", 0, 2)
+            + self.function(name, code, params=[("value", "Int")])[2:]
+        )
+
     def script(self, instructions, *, fields=(), parent="SKI_ConfigBase", functions=()):
         func = self.function(
             "OnPageReset", instructions, params=(("cond", "Bool"),), locals_=(("temp", "Int"),)
@@ -122,6 +131,78 @@ class TestPexKeymaps(unittest.TestCase):
             properties=[f.property("Key", "Int", "::Key_var")],
         )
         (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
+        self.assertEqual(candidate.key_expression.kind, "unknown")
+
+    def test_custom_property_setter_can_modify_saved_member(self):
+        for variant in (
+            "self",
+            "same_class",
+            "unresolved",
+            "unreachable",
+            "exact_other",
+            "disjoint",
+        ):
+            with self.subTest(variant=variant):
+                f = KeymapFixture()
+                receiver = {"same_class": "receiver", "disjoint": "controller"}.get(variant, "self")
+                setter_name = (
+                    "Other"
+                    if variant == "exact_other"
+                    else "Missing"
+                    if variant == "unresolved"
+                    else "Change"
+                )
+                write = b"\x1d" + f.ident(setter_name) + f.ident(receiver) + f.integer(44)
+                code = [f.assign("temp", f.ident("key"))]
+                if variant == "unreachable":
+                    code.append(f.jump(2))
+                code.extend([write, f.keymap(f.ident("temp"))])
+                fn = f.function("OnPageReset", code, locals_=[("temp", "Int")])
+                setter = f.setter("Change", [f.assign("key", f.ident("value")), b"\x1a\x00"])
+                menu = f.object(
+                    [("", [fn])],
+                    fields=[
+                        f.field("key", "Int", f.integer(30)),
+                        f.field("other", "Int", f.integer(31)),
+                        f.field("receiver", "Sample", b"\x00"),
+                        f.field("controller", "Controller", b"\x00"),
+                    ],
+                    properties=[setter, f.property("Other", "Int", "other")],
+                )
+                base = f.object([], name="SKI_ConfigBase", parent="Quest")
+                controller = f.object(
+                    [],
+                    name="Controller",
+                    parent="Quest",
+                    fields=[f.field("key", "Int", f.integer(30))],
+                    properties=[setter],
+                )
+                (candidate,) = find_keymap_calls(parse_pex(f.file([menu, base, controller])))
+                self.assertEqual(
+                    candidate.key_expression.kind,
+                    "member"
+                    if variant in {"unreachable", "exact_other", "disjoint"}
+                    else "unknown",
+                )
+
+    def test_custom_setter_on_base_typed_receiver_can_modify_derived_member(self):
+        f = KeymapFixture()
+        write = b"\x1d" + f.ident("Change") + f.ident("receiver") + f.integer(44)
+        fn = f.function(
+            "OnPageReset",
+            [f.assign("temp", f.ident("key")), write, f.keymap(f.ident("temp"))],
+            locals_=[("temp", "Int")],
+        )
+        menu = f.object(
+            [("", [fn])],
+            parent="Intermediate",
+            fields=[
+                f.field("key", "Int", f.integer(30)),
+                f.field("receiver", "Intermediate", b"\x00"),
+            ],
+        )
+        base = f.object([], name="Intermediate", properties=[f.setter("Change", [b"\x1a\x00"])])
+        (candidate,) = find_keymap_calls(parse_pex(f.file([menu, base])))
         self.assertEqual(candidate.key_expression.kind, "unknown")
 
     def test_identity_cast_and_read_only_operands_preserve_reaching_value(self):
@@ -280,7 +361,11 @@ class TestPexKeymaps(unittest.TestCase):
                             )
                         ],
                     )
-                    (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
+                    # The unrelated Controller and menu are proven distinct
+                    # branches of the Quest hierarchy, not just named types.
+                    base = f.object([], name="SKI_ConfigBase", parent="Quest")
+                    controller = f.object([], name="Controller", parent="Quest")
+                    (candidate,) = find_keymap_calls(parse_pex(f.file([obj, base, controller])))
                     expected = (
                         "global_member" if variant in ("unreachable", "other_type") else "unknown"
                     )

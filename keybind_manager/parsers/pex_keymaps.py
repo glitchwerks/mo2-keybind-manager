@@ -146,6 +146,7 @@ class _Scripts:
         self.property_results: dict[tuple[str, str], tuple[PexObject, PexField] | None] = {}
         self.getter_results: dict[tuple[str, str], tuple[PexObject, PexFunction] | None] = {}
         self.method_results: dict[tuple[str, str, frozenset[str]], str | None] = {}
+        self.instance_results: dict[tuple[str, str], bool] = {}
         for key, obj in self.objects.items():
             self.charge(1 + len(obj.fields) + len(obj.properties) + len(obj.functions))
             fields: dict[str, list[PexField]] = {}
@@ -172,6 +173,31 @@ class _Scripts:
             obj = self.objects.get(key)
             yield name, obj
             name = obj.parent if obj else _NATIVE_PARENTS.get(key, "")
+
+    def may_share_instance(self, receiver: str, declaring: str) -> bool:
+        """Possible shared script instance under Papyrus single inheritance."""
+        self.charge()
+        key = receiver.casefold(), declaring.casefold()
+        if key not in self.instance_results:
+            left = tuple(self.hierarchy(receiver))
+            right = tuple(self.hierarchy(declaring))
+            left_names = {name.casefold() for name, _ in left}
+            right_names = {name.casefold() for name, _ in right}
+            if key[0] in right_names or key[1] in left_names:
+                result = True
+            elif left_names & right_names:
+                # Both classes descend from a common ancestor along distinct paths.
+                result = False
+            else:
+                # Without a common ancestor, separation requires both known roots.
+                roots = {"form", "alias", "activemagiceffect"}
+                complete = [
+                    (obj is not None and not obj.parent) or name.casefold() in roots
+                    for name, obj in (left[-1], right[-1])
+                ]
+                result = not all(complete)
+            self.instance_results[key] = result
+        return self.instance_results[key]
 
     def field(self, obj: PexObject, name: str):
         self.charge()
@@ -463,7 +489,7 @@ class _Flow:
 
         A write anywhere reachable can differ from the value copied for the
         call, including a write after the call but before the selected save.
-        Check the whole reachable function, including auto-property setters,
+        Check the whole reachable function, including property setters,
         rather than only the local copy's def-use chain.
         """
         key = declaring_script.casefold(), member.casefold()
@@ -495,13 +521,27 @@ class _Flow:
                     continue
                 name, receiver, _ = instruction.operands
                 receiver_type = _receiver_type(self.scripts, self.obj, self.local_types, receiver)
+                property_name = _identifier(name) or ""
                 target = (
                     self.scripts.objects.get(receiver_type.casefold()) if receiver_type else None
                 )
-                if target is None:
+                if (
+                    receiver_type
+                    and receiver_type.casefold() == "globalvariable"
+                    and property_name.casefold() == "value"
+                ):
+                    # The engine setter changes a GLOB value, checked separately.
                     continue
-                backing = self.scripts.property_member(target, _identifier(name) or "")
-                if backing and (backing[0].name.casefold(), backing[1].name.casefold()) == key:
+                backing = self.scripts.property_member(target, property_name) if target else None
+                if backing is not None:
+                    writes_member = (backing[0].name.casefold(), backing[1].name.casefold()) == key
+                else:
+                    # A custom or unresolved setter can write other fields on
+                    # its receiver. Different instances need actual type proof.
+                    writes_member = not receiver_type or self.scripts.may_share_instance(
+                        receiver_type, declaring_script
+                    )
+                if writes_member:
                     written = True
                     break
             self.member_writes[key] = written
