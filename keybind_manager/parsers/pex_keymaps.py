@@ -389,6 +389,7 @@ class _Flow:
         scripts.charge(1 + len(function.parameters) + len(function.locals))
         for item in (*function.parameters, *function.locals):
             self.local_types.setdefault(item.name.casefold(), []).append(item.type)
+        self.parameter_names = frozenset(item.name.casefold() for item in function.parameters)
         self.resolved: dict[tuple[Operand | None, int, str], KeyExpression] = {}
         self.member_writes: dict[tuple[str, str], bool] = {}
         self.global_mutation: bool | None = None
@@ -399,13 +400,14 @@ class _Flow:
             return KeyExpression("member", kind, declaring_script=obj.name, member=member.name)
         return _unknown("missing or nonmatching typed member")
 
-    def _may_alias_array_member(self, operand: Operand, before: int, key: tuple[str, str]) -> bool:
+    def _may_alias_array_member(self, operand: Operand, before: int) -> bool:
         """Check whether a reachable operation can mutate this saved array.
 
         Follow explicit local reference copies on every reaching path. An
         element store mutates the array without rebinding its local alias.
-        Call arguments can share the backing array, and a call-produced array
-        may alias it until another reaching definition establishes otherwise.
+        Fields, properties, incoming parameters and call-produced arrays can
+        share the saved array despite having different names. Only a reaching
+        local definition proving separate identity can rule out that alias.
         """
         predecessors, reachable = self.graph
         pending = [(before, operand)]
@@ -425,7 +427,7 @@ class _Flow:
             local_types = self.local_types.get(name, [])
             if not local_types:
                 field = self.scripts.field(self.obj, name)
-                if field and (field[0].name.casefold(), field[1].name.casefold()) == key:
+                if field and field[1].type.casefold() == "int[]":
                     return True
                 continue
             if len(local_types) != 1:
@@ -434,6 +436,8 @@ class _Flow:
                 continue
             if local_types[0].casefold() != "int[]":
                 continue
+            if point == 0 and name in self.parameter_names:
+                return True
             for predecessor in predecessors[point]:
                 self.budget[0] -= 1
                 if self.budget[0] < 0 or len(pending) >= MAX_DEF_USE_STATES:
@@ -450,23 +454,10 @@ class _Flow:
                         if not type_ or type_.casefold() != "int[]":
                             continue
                     pending.append((predecessor, source))
-                elif instruction.opcode in _CALL_OPCODES:
-                    # The local is typed Int[] and the call produced its
-                    # reaching value. Without callee proof it may be an alias.
+                elif instruction.opcode in _CALL_OPCODES or instruction.opcode == "PROPGET":
+                    # An Int[] returned by a call or property may reference
+                    # the saved member, regardless of its declaring field.
                     return True
-                elif instruction.opcode == "PROPGET":
-                    property_value = self._property_value(instruction, predecessor, "int[]", True)
-                    if self.budget[0] <= 0:
-                        return True
-                    if (
-                        property_value.kind in {"member", "reference_member"}
-                        and (
-                            (property_value.declaring_script or "").casefold(),
-                            (property_value.member or "").casefold(),
-                        )
-                        == key
-                    ):
-                        return True
         return False
 
     def _may_write_member(self, declaring_script: str, member: str) -> bool:
@@ -499,7 +490,7 @@ class _Flow:
                         targets = instruction.operands[:1]
                     elif instruction.opcode in _CALL_OPCODES:
                         targets = instruction.arguments
-                    if any(self._may_alias_array_member(target, index, key) for target in targets):
+                    if any(self._may_alias_array_member(target, index) for target in targets):
                         written = True
                         break
                 if instruction.opcode != "PROPSET":

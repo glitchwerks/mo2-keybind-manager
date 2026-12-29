@@ -624,6 +624,59 @@ class TestPexKeymaps(unittest.TestCase):
                 (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
                 self.assertEqual(candidate.key_expression.kind, "unknown")
 
+    def test_array_member_alias_mutation_invalidates_saved_locator(self):
+        for variant in ("assigned", "stored", "call_argument", "unreachable"):
+            with self.subTest(variant=variant):
+                f = KeymapFixture()
+                code = []
+                if variant == "assigned":
+                    code.append(f.assign("Alias", f.ident("keys")))
+                code.append(b"\x20" + f.ident("temp") + f.ident("keys") + f.integer(0))
+                if variant == "unreachable":
+                    code.append(f.jump(2))
+                if variant == "call_argument":
+                    code.append(
+                        f.call(
+                            23,
+                            [f.ident("Mutate"), f.ident("self"), f.ident("dst")],
+                            [f.ident("Alias")],
+                        )
+                    )
+                else:
+                    code.append(b"\x21" + f.ident("Alias") + f.integer(0) + f.integer(44))
+                code.append(f.keymap(f.ident("temp")))
+                script = f.script(
+                    code, fields=[f.field(name, "Int[]", b"\x00") for name in ("keys", "Alias")]
+                )
+                (candidate,) = find_keymap_calls(script)
+                self.assertEqual(
+                    candidate.key_expression.kind,
+                    "array_member" if variant == "unreachable" else "unknown",
+                )
+
+    def test_array_parameter_can_share_saved_member_unless_reassigned(self):
+        for fresh in (False, True):
+            with self.subTest(fresh=fresh):
+                f = KeymapFixture()
+                code = []
+                if fresh:
+                    code.append(b"\x1e" + f.ident("alias") + f.integer(1))
+                code.extend(
+                    [
+                        b"\x20" + f.ident("temp") + f.ident("keys") + f.integer(0),
+                        b"\x21" + f.ident("alias") + f.integer(0) + f.integer(44),
+                        f.keymap(f.ident("temp")),
+                    ]
+                )
+                fn = f.function(
+                    "OnPageReset", code, params=[("alias", "Int[]")], locals_=[("temp", "Int")]
+                )
+                obj = f.object([("", [fn])], fields=[f.field("keys", "Int[]", b"\x00")])
+                (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
+                self.assertEqual(
+                    candidate.key_expression.kind, "array_member" if fresh else "unknown"
+                )
+
     def test_array_alias_on_only_one_reachable_path_is_unresolved(self):
         f = KeymapFixture()
         code = [
@@ -686,13 +739,36 @@ class TestPexKeymaps(unittest.TestCase):
         (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
         self.assertEqual(candidate.key_expression.kind, "unknown")
 
-    def test_array_alias_unrelated_reassigned_or_unreachable_mutation_stays_stable(self):
-        for variant in ("unrelated", "reassigned", "unreachable"):
+    def test_distinct_array_property_can_share_saved_member(self):
+        f = KeymapFixture()
+        code = [
+            b"\x1c" + f.ident("Other") + f.ident("receiver") + f.ident("alias"),
+            b"\x20" + f.ident("temp") + f.ident("keys") + f.integer(0),
+            b"\x21" + f.ident("alias") + f.integer(0) + f.integer(44),
+            f.keymap(f.ident("temp")),
+        ]
+        fn = f.function("OnPageReset", code, locals_=[("temp", "Int"), ("alias", "Int[]")])
+        obj = f.object(
+            [("", [fn])],
+            fields=[
+                f.field("keys", "Int[]", b"\x00"),
+                f.field("::Other_var", "Int[]", b"\x00"),
+                f.field("receiver", "Sample", b"\x00"),
+            ],
+            properties=[f.property("Other", "Int[]", "::Other_var")],
+        )
+        (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
+        self.assertEqual(candidate.key_expression.kind, "unknown")
+
+    def test_array_alias_requires_proven_separate_identity_or_unreachable_mutation(self):
+        for variant in ("other_field", "reassigned_field", "fresh", "unreachable"):
             with self.subTest(variant=variant):
                 f = KeymapFixture()
-                code = [f.assign("alias", f.ident("keys" if variant != "unrelated" else "other"))]
-                if variant == "reassigned":
+                code = [f.assign("alias", f.ident("other" if variant == "other_field" else "keys"))]
+                if variant == "reassigned_field":
                     code.append(f.assign("alias", f.ident("other")))
+                elif variant == "fresh":
+                    code.append(b"\x1e" + f.ident("alias") + f.integer(1))
                 code.append(b"\x20" + f.ident("temp") + f.ident("keys") + f.integer(0))
                 if variant == "unreachable":
                     code.append(f.jump(2))
@@ -707,7 +783,10 @@ class TestPexKeymaps(unittest.TestCase):
                     [("", [fn])], fields=[f.field(x, "Int[]", b"\x00") for x in ("keys", "other")]
                 )
                 (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
-                self.assertEqual(candidate.key_expression.kind, "array_member")
+                self.assertEqual(
+                    candidate.key_expression.kind,
+                    "array_member" if variant in {"fresh", "unreachable"} else "unknown",
+                )
 
     def test_call_produced_array_alias_may_mutate_saved_member(self):
         for opcode in (23, 24, 25):
@@ -799,7 +878,7 @@ class TestPexKeymaps(unittest.TestCase):
                     (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
                     expected = (
                         "unknown"
-                        if variant in {"direct", "transitive", "returned"}
+                        if variant in {"direct", "transitive", "returned", "unrelated"}
                         else "array_member"
                     )
                     self.assertEqual(candidate.key_expression.kind, expected)

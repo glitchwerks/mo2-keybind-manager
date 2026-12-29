@@ -136,6 +136,40 @@ class TestGenericSaveScanner(unittest.TestCase):
                     self.assertEqual(row.chord, KeyChord(44))
                     self.assertTrue(limit.partial)
 
+    def test_saved_array_after_member_alias_mutation_is_not_confirmed(self):
+        saved = papyrus_save(
+            [("Sample", "", [("keys", "Int[]"), ("alias", "Int[]")])],
+            [(1, "Sample", 1)],
+            [(1, [(13, 99), (13, 99)])],
+            forms=(FORM,),
+            arrays=[(99, 3, [(3, 44)])],
+        )
+        f = KeymapFixture()
+        code = [
+            f.assign("alias", f.ident("keys")),
+            b"\x20" + f.ident("temp") + f.ident("keys") + f.integer(0),
+            b"\x21" + f.ident("alias") + f.integer(0) + f.integer(44),
+            f.keymap(f.ident("temp")),
+        ]
+        fn = f.function("OnPageReset", code, locals_=[("temp", "Int")])
+        pex = f.file(
+            [
+                f.object(
+                    [("", [fn])],
+                    fields=[f.field(name, "Int[]", b"\x00") for name in ("keys", "alias")],
+                )
+            ]
+        )
+        result = self._scan(
+            {
+                "mods/Plain/Scripts/Sample.pex": pex,
+                "saves/Generic.ess": complete_ess(saved),
+            }
+        )
+        self.assertFalse(any(b.mod == "Plain" for b in result.binds))
+        (limit,) = [c for c in result.cant_read if c.mod == "Plain"]
+        self.assertFalse(limit.partial)
+
     def test_jsonutil_saved_filename_after_property_change_is_not_confirmed(self):
         member = "::Filename_var"
         api = PexFixture()
