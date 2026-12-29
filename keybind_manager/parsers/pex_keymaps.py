@@ -389,12 +389,51 @@ class _Flow:
         for item in (*function.parameters, *function.locals):
             self.local_types.setdefault(item.name.casefold(), []).append(item.type)
         self.resolved: dict[tuple[Operand | None, int, str], KeyExpression] = {}
+        self.member_writes: dict[tuple[str, str], bool] = {}
 
     def _member(self, field, kind: str) -> KeyExpression:
         if field and field[1].type.casefold() == kind:
             obj, member = field
             return KeyExpression("member", kind, declaring_script=obj.name, member=member.name)
         return _unknown("missing or nonmatching typed member")
+
+    def _may_write_member(self, declaring_script: str, member: str) -> bool:
+        """Reject a saved locator if this function may modify its backing field.
+
+        A write anywhere reachable can differ from the value copied for the
+        call, including a write after the call but before the selected save.
+        Check the whole reachable function, including auto-property setters,
+        rather than only the local copy's def-use chain.
+        """
+        key = declaring_script.casefold(), member.casefold()
+        if key not in self.member_writes:
+            _, reachable = self.graph
+            self.budget[0] -= len(reachable)
+            if self.budget[0] < 0:
+                return True
+            field = self.scripts.field(self.obj, member)
+            direct = field and field[0].name.casefold() == key[0] and key[1] not in self.local_types
+            written = False
+            for index in reachable:
+                instruction = self.function.instructions[index]
+                if direct and _writes(instruction, key[1]):
+                    written = True
+                    break
+                if instruction.opcode != "PROPSET":
+                    continue
+                name, receiver, _ = instruction.operands
+                receiver_type = _receiver_type(self.scripts, self.obj, self.local_types, receiver)
+                target = (
+                    self.scripts.objects.get(receiver_type.casefold()) if receiver_type else None
+                )
+                if target is None:
+                    continue
+                backing = self.scripts.property_member(target, _identifier(name) or "")
+                if backing and (backing[0].name.casefold(), backing[1].name.casefold()) == key:
+                    written = True
+                    break
+            self.member_writes[key] = written
+        return self.member_writes[key]
 
     def _global_value(self, receiver: Operand, name: str, before: int, kind: str) -> KeyExpression:
         """Locate a built-in GlobalVariable scalar getter's exact typed reference."""
@@ -546,6 +585,17 @@ class _Flow:
         if key in self.resolved:
             return self.resolved[key]
         result = self._resolve(operand, before, kind)
+        locators = (
+            (result.declaring_script, result.member),
+            (result.receiver_declaring_script, result.receiver_member),
+        )
+        if any(
+            declaring is not None
+            and member is not None
+            and self._may_write_member(declaring, member)
+            for declaring, member in locators
+        ):
+            result = _unknown("saved member may be modified in the calling function")
         if len(self.resolved) < MAX_DEF_USE_STATES:
             self.resolved[key] = result
         return result

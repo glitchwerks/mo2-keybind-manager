@@ -4,20 +4,32 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
+from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from hashlib import sha256
+from pathlib import Path
 
 from ..discovery import MAX_REPORT_BYTES
 from ..keycodes import is_valid_code
 from .ess import Save
-from .jsonutil_keymaps import MAX_JSON_BYTES, jsonutil_data_path, read_jsonutil_integers
+from .jsonutil_keymaps import (
+    MAX_JSON_BYTES,
+    JsonUtilKeymap,
+    jsonutil_data_path,
+    read_jsonutil_integers,
+)
 from .pex_saved_values import _digest
 from .save_keys import MemberQuery, read_typed_members, script_static_forms
 
 
 def observe_json_values(
-    sites, save: Save, resolve, report_budget=MAX_REPORT_BYTES, *, require_static_attachment=False
-):
+    sites: Sequence[tuple[str, str, JsonUtilKeymap]],
+    save: Save,
+    resolve: Callable[[str], tuple[str, Path] | None],
+    report_budget: int = MAX_REPORT_BYTES,
+    *,
+    require_static_attachment: bool = False,
+) -> list[dict[str, object]]:
     """Observe exact JSON integer values using a Data-relative resolver.
 
     Production requires the named declaring script to be uniquely attached to

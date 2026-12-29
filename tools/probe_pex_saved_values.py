@@ -49,8 +49,12 @@ def main(argv: list[str] | None = None) -> None:
         call_statuses = Counter()
         call_unknown = Counter()
         private = []
+        digests = set()
         for index, path in enumerate(args.saves):
             save_digest = _digest(path, LIMIT)
+            if save_digest in digests:
+                raise ValueError("Duplicate selected ESS save")
+            digests.add(save_digest)
             result = analyze_saved_values(report, read_save(str(path)))
             if _digest(path, LIMIT) != save_digest:
                 raise ValueError("ESS input changed while reading")

@@ -37,9 +37,13 @@ def main(argv: list[str] | None = None) -> None:
     if len(selected) * len(args.saves) > 65_536:
         raise ValueError("Combined global observation budget exceeded")
     saves = []
+    digests = set()
     budget = MAX_REPORT_BYTES
     for path in args.saves:
         before = _digest(path, LIMIT)
+        if before in digests:
+            raise ValueError("Duplicate selected ESS save")
+        digests.add(before)
         result = analyze_global_values(pex_report, read_save(str(path), include_globals=True))
         if _digest(path, LIMIT) != before:
             raise ValueError("Save changed during global analysis")

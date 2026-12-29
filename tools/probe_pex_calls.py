@@ -6,7 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
-from keybind_manager.discovery import load_report
+from keybind_manager.discovery import MAX_REPORT_BYTES, load_report
 from keybind_manager.parsers.pex_inventory import (
     MAX_ARCHIVES,
     _analyze_inventory,
@@ -63,17 +63,18 @@ def _index_archives(
             continue
         if Path(name).name != name or Path(name).suffix.casefold() != ".bsa":
             raise ValueError("Invalid active BSA archive name")
-        names.append(name.casefold())
-    if len(names) > MAX_ARCHIVES or len(names) != len(set(names)):
+        names.append(name)
+    folded_names = {name.casefold() for name in names}
+    if len(names) > MAX_ARCHIVES or len(names) != len(folded_names):
         raise ValueError("Duplicate or excessive active archive list")
-    providers = mod_providers(modlist, mods, set(names))
+    providers = mod_providers(modlist, mods, folded_names)
     archives = []
     for name in names:
         overwrite = mods.parent / "overwrite" / name
         if overwrite.is_file():
             provider, path = "Overwrite", overwrite
-        elif name in providers:
-            provider = providers[name][0]
+        elif name.casefold() in providers:
+            provider = providers[name.casefold()][0]
             path = mods / provider / name
         else:
             provider, path = "Game Data", game_data / name
@@ -181,9 +182,11 @@ def main(argv: list[str] | None = None) -> None:
         if any(save_digest(path) != fingerprints[name] for name, path in sources.items()):
             raise ValueError("PEX scan input inventory changed during analysis")
         report["source_fingerprints"] = fingerprints
-        with output.open("x", encoding="utf-8") as stream:
-            json.dump(report, stream, ensure_ascii=True, indent=2)
-            stream.write("\n")
+        encoded = (json.dumps(report, ensure_ascii=True, indent=2) + "\n").encode("utf-8")
+        if len(encoded) > MAX_REPORT_BYTES:
+            raise ValueError("Diagnostic report exceeds size limit")
+        with output.open("xb") as stream:
+            stream.write(encoded)
         print(json.dumps(report["summary"], indent=2))
     except (ValueError, OSError) as exc:
         parser.error(

@@ -67,6 +67,63 @@ class TestPexKeymaps(unittest.TestCase):
         self.assertEqual(direct.key_expression.value, 30)
         self.assertEqual(assigned.key_expression.value, 42)
 
+    def test_member_copy_cannot_attest_saved_value_after_reachable_write(self):
+        f = KeymapFixture()
+        script = f.script(
+            [
+                f.assign("temp", f.ident("Key")),
+                f.jump_if(2),
+                f.assign("KEY", f.integer(44)),
+                f.keymap(f.ident("temp")),
+            ],
+            fields=[f.field("Key", "Int", f.integer(30))],
+        )
+        (candidate,) = find_keymap_calls(script)
+        self.assertEqual(candidate.key_expression.kind, "unknown")
+
+    def test_member_used_directly_cannot_attest_saved_value_if_written(self):
+        for write_before in (True, False):
+            with self.subTest(write_before=write_before):
+                f = KeymapFixture()
+                code = [f.keymap(f.ident("Key"))]
+                code.insert(0 if write_before else 1, f.assign("Key", f.integer(44)))
+                script = f.script(code, fields=[f.field("Key", "Int", f.integer(30))])
+                (candidate,) = find_keymap_calls(script)
+                self.assertEqual(candidate.key_expression.kind, "unknown")
+
+    def test_unreachable_and_unrelated_writes_preserve_member_copy(self):
+        f = KeymapFixture()
+        code = [
+            f.assign("temp", f.ident("Key")),
+            f.jump(2),
+            f.assign("Key", f.integer(44)),
+            f.assign("Other", f.integer(20)),
+            f.keymap(f.ident("temp")),
+        ]
+        script = f.script(
+            code,
+            fields=[f.field("Key", "Int", f.integer(30)), f.field("Other", "Int", f.integer(31))],
+        )
+        (candidate,) = find_keymap_calls(script)
+        self.assertEqual(
+            (candidate.key_expression.kind, candidate.key_expression.member), ("member", "Key")
+        )
+
+    def test_self_property_write_invalidates_backing_member_locator(self):
+        f = KeymapFixture()
+        get = b"\x1c" + f.ident("Key") + f.ident("self") + f.ident("temp")
+        write = b"\x1d" + f.ident("Key") + f.ident("self") + f.integer(44)
+        fn = f.function(
+            "OnPageReset", [get, write, f.keymap(f.ident("temp"))], locals_=[("temp", "Int")]
+        )
+        obj = f.object(
+            [("", [fn])],
+            fields=[f.field("::Key_var", "Int", f.integer(30))],
+            properties=[f.property("Key", "Int", "::Key_var")],
+        )
+        (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
+        self.assertEqual(candidate.key_expression.kind, "unknown")
+
     def test_identity_cast_and_read_only_operands_preserve_reaching_value(self):
         f = KeymapFixture()
         instructions = [
@@ -305,6 +362,31 @@ class TestPexKeymaps(unittest.TestCase):
         self.assertEqual(expression.declaring_script, "Controller")
         self.assertEqual(expression.member, "::Key_var")
 
+    def test_cross_script_property_write_invalidates_copied_reference_member(self):
+        target = PexFixture()
+        target_object = parse_pex(
+            target.file(
+                [
+                    target.object(
+                        [],
+                        name="Controller",
+                        parent="Quest",
+                        fields=[target.field("::Key_var", "Int", target.integer(-1))],
+                        properties=[target.property("Key", "Int", "::Key_var")],
+                    )
+                ]
+            )
+        ).objects[0]
+        f = KeymapFixture()
+        get = b"\x1c" + f.ident("Key") + f.ident("controller") + f.ident("temp")
+        write = b"\x1d" + f.ident("Key") + f.ident("controller") + f.integer(44)
+        script = f.script(
+            [get, write, f.keymap(f.ident("temp"))],
+            fields=[f.field("controller", "Controller", b"\x00")],
+        )
+        (candidate,) = find_keymap_calls(script, ancestors={"Controller": target_object})
+        self.assertEqual(candidate.key_expression.kind, "unknown")
+
     def test_pure_custom_getter_returning_member_resolves_reference(self):
         target = KeymapFixture()
         getter = target.getter("Key", [b"\x1a" + target.ident("hidden")])
@@ -444,6 +526,17 @@ class TestPexKeymaps(unittest.TestCase):
             fields=[f.field("keys", "Int[]", b"\x00"), f.field("index", "Int", f.integer(2))],
         )
         self.assertEqual(find_keymap_calls(script)[0].key_expression.kind, "unknown")
+
+    def test_array_element_write_invalidates_copied_member_locator(self):
+        f = KeymapFixture()
+        get = b"\x20" + f.ident("temp") + f.ident("keys") + f.integer(2)
+        set_ = b"\x21" + f.ident("keys") + f.integer(2) + f.integer(44)
+        script = f.script(
+            [get, set_, f.keymap(f.ident("temp"))],
+            fields=[f.field("keys", "Int[]", b"\x00")],
+        )
+        (candidate,) = find_keymap_calls(script)
+        self.assertEqual(candidate.key_expression.kind, "unknown")
 
     def test_unreachable_call_and_wrong_signature_are_not_classified(self):
         f = KeymapFixture()

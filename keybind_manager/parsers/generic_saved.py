@@ -6,16 +6,17 @@ import os
 import struct
 import zlib
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from ..keycodes import is_valid_code
 from ..model import GAMEPLAY, BindStatus, Keybind, KeyChord, ParseResult, SetIn, SourceRef
 from ..vfs import Vfs, read_error, set_in_for
-from .ess import read_save
+from .ess import Save, read_save
 from .mcm_common import SRC_SAVE, load_mcm_mods
 from .mcm_saved import RecoveredMcmControl, recover_mcm_saved
 from .papyrus_values import NamedKeymap, recover_named_keymaps
 from .pex_inventory import build_vfs_inventory
+from .plugin_defaults import rules_for
 
 KIND = "Papyrus keymap"
 JSON_KIND = "Papyrus JSON keymap"
@@ -48,9 +49,11 @@ def _declaration_layers(row: NamedKeymap, path: str, profile: str) -> tuple[Sour
         row.identity,
     )
     layers = [declaration]
-    if row.receiver_archive_file or row.declaring_archive_file:
-        archive = row.declaring_archive_file or row.receiver_archive_file
-        provider = row.declaring_provider or row.receiver_provider or row.winning_provider
+    if row.declaring_archive_file:
+        archive, provider = row.declaring_archive_file, row.declaring_provider
+    else:
+        archive, provider = row.receiver_archive_file, row.receiver_provider
+    if archive and provider:
         layers.append(
             SourceRef(
                 "Script metadata",
@@ -168,22 +171,118 @@ def _bind(vfs: Vfs, row: NamedKeymap, action: str, path: str, profile: str) -> K
     )
 
 
+def _default_members(
+    vfs: Vfs, save: Save, existing: list[Keybind]
+) -> dict[tuple[str, ...], Keybind]:
+    """Index explicit defaults by their exact saved scalar member identity."""
+    rules, _ = rules_for(vfs)
+    by_setting = {rule.setting: rule for rule in rules}
+    matches = defaultdict(list)
+    for binding in existing:
+        rule = by_setting.get(binding.source.setting)
+        if binding.status is not BindStatus.PLUGIN_DEFAULT or rule is None:
+            continue
+        try:
+            form = f"{save.form_id(rule.plugin, rule.local):08X}"
+        except ValueError:
+            continue
+        script = rule.script.casefold()
+        member = f"::{rule.prop}_var".casefold()
+        matches[binding.mod, form, script, script, member].append(binding)
+    return {identity: values[0] for identity, values in matches.items() if len(values) == 1}
+
+
+def _plain_default_member(row: NamedKeymap) -> tuple[str, ...] | None:
+    # The source script is the attachment for a direct scalar member. A
+    # reference receiver can involve another script instance on the same form.
+    if (
+        len(row.locator) != 6
+        or row.receiver_provider is not None
+        or row.receiver_archive_file is not None
+    ):
+        return None
+    kind, source_form, form, declaring, member, array_index = row.locator
+    if kind != "ess_member" or source_form != form or array_index not in ("", "None"):
+        return None
+    return row.owner, form, row.script.casefold(), declaring, member
+
+
+def _helper_default_member(item: RecoveredMcmControl) -> tuple[str, ...] | None:
+    query = item.query
+    if (
+        item.value is None
+        or query is None
+        or query.value_type != "Int"
+        or query.array_index is not None
+    ):
+        return None
+    return (
+        item.mod.owner,
+        f"{query.form:08X}",
+        query.script.casefold(),
+        query.declaring_script.casefold(),
+        query.member.casefold(),
+    )
+
+
+def _with_default_identity(binding: Keybind, default: Keybind) -> Keybind:
+    """Use the explicit rule's action and stable key for a verified matching member."""
+    return replace(
+        binding,
+        action=default.action,
+        context=default.context,
+        context_known=default.context_known,
+        source=replace(binding.source, setting=default.source.setting),
+    )
+
+
 def recover_plain_rows(
-    vfs: Vfs, rows: tuple[NamedKeymap, ...], existing: list[Keybind], path: str, profile: str
+    vfs: Vfs,
+    rows: tuple[NamedKeymap, ...],
+    existing: list[Keybind],
+    path: str,
+    profile: str,
+    save: Save,
 ) -> list[Keybind]:
     """Preserve explicit sources and distinguish same-label stateful declarations."""
     translations = _labels(vfs, rows)
     actions = [_action(row, translations) for row in rows]
     dupes = Counter((row.owner, action.casefold()) for row, action in zip(rows, actions))
-    prior_actions = {(b.mod, b.action.strip().casefold()) for b in existing}
+    prior_actions = {
+        (b.mod, b.action.strip().casefold())
+        for b in existing
+        if b.status is not BindStatus.PLUGIN_DEFAULT
+    }
+    default_actions = {
+        (b.mod, b.action.strip().casefold())
+        for b in existing
+        if b.status is BindStatus.PLUGIN_DEFAULT
+    }
+    default_members = _default_members(vfs, save, existing)
+    matches = [default_members.get(_plain_default_member(row)) for row in rows]
+    match_counts = Counter(default.stable_key for default in matches if default is not None)
+    prior_keys = {b.stable_key for b in existing if b.status is not BindStatus.PLUGIN_DEFAULT}
     binds = []
-    for row, action in zip(rows, actions):
+    for row, action, default in zip(rows, actions, matches):
         # Matching existing action ownership is not sufficient to replace its
         # source. Leave that action with the existing higher-authority parser.
         if (row.owner, action.strip().casefold()) in prior_actions:
             continue
-        if dupes[row.owner, action.casefold()] > 1:
+        if default is not None and match_counts[default.stable_key] == 1:
+            if (
+                default.stable_key in prior_keys
+                or (row.owner, default.action.strip().casefold()) in prior_actions
+            ):
+                continue
+            binds.append(_with_default_identity(_bind(vfs, row, action, path, profile), default))
+            continue
+        if (
+            dupes[row.owner, action.casefold()] > 1
+            or (row.owner, action.strip().casefold()) in default_actions
+        ):
             action = f"{action} ({row.state_token or row.script + ':' + str(row.offset)})"
+        if (row.owner, action.strip().casefold()) in prior_actions:
+            continue
         binds.append(_bind(vfs, row, action, path, profile))
     return binds
 
@@ -276,21 +375,50 @@ def scan_generic_saved(
                 ]
             recovered = recover_named_keymaps(vfs, report, save)
             out.result.binds.extend(
-                recover_plain_rows(vfs, recovered.binds, existing, path, profile)
+                recover_plain_rows(vfs, recovered.binds, existing, path, profile, save)
             )
         out.recovered_plain = dict(Counter(b.mod for b in out.result.binds))
         helper = recover_mcm_saved(vfs, inventory, helper_mods, save)
         remaining = Counter(item.mod.owner for item in helper)
-        prior = {(b.mod, b.action.strip().casefold()) for b in (*existing, *out.result.binds)}
+        prior_rows = [
+            b for b in (*existing, *out.result.binds) if b.status is not BindStatus.PLUGIN_DEFAULT
+        ]
+        prior = {(b.mod, b.action.strip().casefold()) for b in prior_rows}
+        prior_keys = {b.stable_key for b in prior_rows}
+        default_actions = {
+            (b.mod, b.action.strip().casefold())
+            for b in existing
+            if b.status is BindStatus.PLUGIN_DEFAULT
+        }
+        default_members = _default_members(vfs, save, existing)
+        matches = [default_members.get(_helper_default_member(item)) for item in helper]
+        match_counts = Counter(default.stable_key for default in matches if default is not None)
         labels = [item.mod.label(item.control.text) for item in helper]
         duplicates = Counter(
             (item.mod.owner, label.casefold()) for item, label in zip(helper, labels)
         )
-        for item, label in zip(helper, labels):
+        for item, label, default in zip(helper, labels, matches):
             if item.value is None or (item.mod.owner, label.strip().casefold()) in prior:
                 continue
-            if duplicates[item.mod.owner, label.casefold()] > 1:
+            if default is not None and match_counts[default.stable_key] == 1:
+                if (
+                    default.stable_key in prior_keys
+                    or (item.mod.owner, default.action.strip().casefold()) in prior
+                ):
+                    continue
+                binding = _with_default_identity(
+                    _helper_bind(vfs, item, label, path, profile), default
+                )
+                out.result.binds.append(binding)
+                remaining[item.mod.owner] -= 1
+                continue
+            if (
+                duplicates[item.mod.owner, label.casefold()] > 1
+                or (item.mod.owner, label.strip().casefold()) in default_actions
+            ):
                 label = f"{label} ({item.control.id or item.locator})"
+            if (item.mod.owner, label.strip().casefold()) in prior:
+                continue
             out.result.binds.append(_helper_bind(vfs, item, label, path, profile))
             remaining[item.mod.owner] -= 1
         out.helper_remaining = dict(remaining)

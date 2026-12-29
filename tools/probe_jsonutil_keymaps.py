@@ -15,7 +15,6 @@ from keybind_manager.parsers.jsonutil_keymaps import (
 )
 from keybind_manager.parsers.jsonutil_values import observe_json_values
 from keybind_manager.parsers.pex import MAX_PEX_BYTES, PexError
-from tools.probe_key_registrations import _loose_directory
 from tools.probe_pex_calls import (
     MAX_SCRIPT_NAMES,
     MAX_SITES,
@@ -42,26 +41,23 @@ def _winner(layers, vpath: str):
     """Find a loose Data file without following a path outside its layer."""
     for name, base in layers:
         parts = vpath.split("/")
-        path = base.joinpath(*parts)
-        if not path.is_file():
-            # Match MO2's Windows naming when inspecting a copied tree on
-            # a case-sensitive filesystem as well.
-            folder = base
-            for part in parts[:-1]:
-                folder = _loose_directory(folder, part) if folder else None
-            if not folder or not folder.is_dir():
-                continue
+        path = base
+        # Match MO2's Windows naming on a case-sensitive copied tree as well,
+        # rejecting collisions even when one entry has the requested spelling.
+        for part in parts:
+            if not path.is_dir():
+                break
             matches = [
-                p
-                for p in folder.iterdir()
-                if p.name.casefold() == parts[-1].casefold() and p.is_file()
+                child for child in path.iterdir() if child.name.casefold() == part.casefold()
             ]
             if len(matches) > 1:
                 raise ValueError("Ambiguous case-insensitive JsonUtil source")
             if not matches:
-                continue
+                break
             path = matches[0]
-        if path.is_file():
+        else:
+            if not path.is_file():
+                continue
             resolved = path.resolve()
             if not resolved.is_relative_to(base.resolve()):
                 raise ValueError("JsonUtil source resolves outside its layer")
@@ -153,9 +149,13 @@ def main(argv: list[str] | None = None) -> None:
     if len(sites) * len(args.saves) > MAX_SITES:
         raise ValueError("Combined JsonUtil site budget exceeded")
     saves = []
+    digests = set()
     report_budget = MAX_REPORT_BYTES
     for path in args.saves:
         digest = _digest(path, LIMIT)
+        if digest in digests:
+            raise ValueError("Duplicate selected ESS save")
+        digests.add(digest)
         observations = observe(sites, read_save(str(path)), layers, report_budget)
         report_budget -= len(json.dumps(observations))
         if _digest(path, LIMIT) != digest:

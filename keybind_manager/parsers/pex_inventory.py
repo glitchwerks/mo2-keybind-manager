@@ -160,9 +160,13 @@ def _index_archive_files(archives, candidates, winners, candidate_files, *, loos
         ):
             raise ValueError("Candidate PEX inventory budget exceeded")
         winners.update(archive_scripts)
-        for member, owners in originals.items():
-            if member in winners:
-                candidate_files[member].update(owners)
+    # An unrelated unreadable archive cannot erase a known association for a
+    # loose winner and make its original owner appear uniquely established.
+    for member, owners in originals.items():
+        if member in winners:
+            candidate_files[member].update(owners)
+            if len(candidate_files) > MAX_CANDIDATE_FILES:
+                raise ValueError("Candidate PEX inventory budget exceeded")
     return {
         "declared_archives": len(names),
         "indexed_archives": scanned,

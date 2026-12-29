@@ -193,6 +193,22 @@ class TestVfsPexInventory(unittest.TestCase):
             any("archive inventory incomplete" in warning for warning in report["warnings"])
         )
 
+    def test_incomplete_archive_inventory_preserves_known_ambiguous_loose_owners(self):
+        loose = self.loose("Loose", "Sample.pex", sample_file())
+        known = self.archived(
+            "Archive", "known.bsa", [(b"Sample.pex", sample_file()), (b"Only.pex", sample_file())]
+        )
+        failed_path = self.root / "bad.bsa"
+        failed_path.write_bytes(b"invalid")
+        failed = FileCopy(str(failed_path), "Other")
+        report = scan_vfs_candidates(_CapturedVfs([loose], [known, failed]), {"Loose", "Archive"})
+        self.assertFalse(report["summary"]["archive_scope"]["complete"])
+        (site,) = report["sites"]
+        self.assertIsNone(site["owner"])
+        self.assertEqual(site["original_candidates"], ["Archive", "Loose"])
+        self.assertEqual(site["winning_provider"], "Loose")
+        self.assertIsNone(site["archive_file"])
+
     def test_incomplete_loose_layer_cannot_attest_ownership(self):
         valid = self.loose("Original", "Sample.pex", sample_file())
         missing = FileCopy(str(self.root / "missing"), "Missing Mod")

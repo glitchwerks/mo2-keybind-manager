@@ -200,12 +200,22 @@ def recover_named_keymaps(vfs: Vfs, report: dict, save: Save) -> KeymapRecovery:
     labels stay unresolved because they do not identify distinct controls.
     """
     unresolved = defaultdict(set)
+    rejected_state_groups = set()
     sites = []
     for site in _report_sites(report):
         if not _keymap(site) or not _named(site.get("owner")):
             continue
         if not _valid_declaration(site):
             unresolved[site["owner"]].add("MCM declaration has no unique named identity")
+            if _named(site.get("script")) and _named(site.get("state_token")):
+                rejected_state_groups.add(
+                    (
+                        site["owner"].casefold(),
+                        site["script"].casefold(),
+                        "state",
+                        site["state_token"].casefold(),
+                    )
+                )
             continue
         sites.append(site)
     # Use only named declarations, not the diagnostic's registration/poll/update
@@ -236,6 +246,9 @@ def recover_named_keymaps(vfs: Vfs, report: dict, save: Save) -> KeymapRecovery:
     for group, entries in groups.items():
         first = entries[0][1]
         owner, label = first["owner"], first["label"]
+        if group in rejected_state_groups:
+            unresolved[owner].add(f"{label}: ambiguous repeated MCM declaration")
+            continue
         if not first.get("state_token") and label_counts[(*group[:2], label.casefold())] > 1:
             unresolved[owner].add(f"{label}: duplicate MCM label without a state token")
             continue

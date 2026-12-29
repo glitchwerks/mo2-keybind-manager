@@ -66,6 +66,19 @@ class TestJsonUtilKeymaps(unittest.TestCase):
         )
         self.assertEqual(find_jsonutil_keymaps(script, _jsonutil()), ())
 
+    def test_member_filename_written_in_function_is_not_saved_path_evidence(self):
+        for write_before in (True, False):
+            with self.subTest(write_before=write_before):
+                f = KeymapFixture()
+                write = f.assign("FILENAME", f.text("New"))
+                instructions = [_lookup(f, f.ident("fileName")), f.keymap(f.ident("temp"))]
+                instructions.insert(0 if write_before else len(instructions), write)
+                script = f.script(
+                    instructions,
+                    fields=[f.field("fileName", "String", b"\x00")],
+                )
+                self.assertEqual(find_jsonutil_keymaps(script, _jsonutil()), ())
+
     def test_reject_unverified_api(self):
         f = KeymapFixture()
         script = f.script([_lookup(f, f.text("Sample")), f.keymap(f.ident("temp"))])

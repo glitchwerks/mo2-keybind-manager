@@ -6,11 +6,13 @@ import unittest
 from pathlib import Path
 
 from keybind_manager import view
-from keybind_manager.model import BindStatus, KeyChord, SetIn
-from keybind_manager.scanner import scan, to_json
+from keybind_manager.model import GAMEPLAY, BindStatus, Keybind, KeyChord, SetIn, SourceRef
+from keybind_manager.parsers.generic_saved import scan_generic_saved
+from keybind_manager.parsers.plugin_defaults import load_rules
+from keybind_manager.scanner import _merge_defaults, scan, to_json
 from keybind_manager.snapshot import capture
 from keybind_manager.vfs import DirVfs
-from tests.helpers import TempTree
+from tests.helpers import TempTree, bind
 from tests.test_bsa_scripts import archive
 from tests.test_global_keymaps import _block, _row
 from tests.test_papyrus_members import FORM, OTHER_FORM, papyrus_save
@@ -62,6 +64,30 @@ def sample_state(code):
     )
 
 
+def rule_default(owner):
+    rule = load_rules()[0][0]
+    return rule, Keybind(
+        0,
+        owner,
+        rule.action,
+        GAMEPLAY,
+        True,
+        KeyChord(33),
+        BindStatus.PLUGIN_DEFAULT,
+        SourceRef(
+            "Quest script",
+            rule.plugin,
+            "",
+            owner,
+            SetIn.PLUGIN_DEFAULT,
+            None,
+            None,
+            "33",
+            rule.setting,
+        ),
+    )
+
+
 class TestGenericSaveScanner(unittest.TestCase):
     def _scan(self, files, *, archives=(), save=True):
         with TempTree(files) as root:
@@ -73,6 +99,144 @@ class TestGenericSaveScanner(unittest.TestCase):
             if save:
                 self.assertEqual(path.read_bytes(), files["saves/Generic.ess"])
             return result
+
+    def test_exact_saved_member_replaces_matching_plugin_default(self):
+        rule, default = rule_default("Plain")
+        for member, code, exact in (
+            ("::PresetKey_var", 38, True),
+            ("::PresetKey_var", -1, True),
+            ("::OtherKey_var", 38, False),
+        ):
+            with self.subTest(member=member, code=code):
+                f = KeymapFixture()
+                pex = f.file(
+                    [
+                        f.object(
+                            [
+                                (
+                                    "",
+                                    [
+                                        f.function(
+                                            "OnPageReset",
+                                            [f.keymap(f.ident(member), label=rule.action)],
+                                        )
+                                    ],
+                                )
+                            ],
+                            name=rule.script,
+                            fields=[f.field(member, "Int", f.integer(-1))],
+                        )
+                    ]
+                )
+                save = papyrus_save(
+                    [(rule.script, "", [(member, "Int")])],
+                    [(1, rule.script, 1)],
+                    [(1, [(3, code)])],
+                    forms=(FORM,),
+                )
+                with TempTree(
+                    {
+                        f"mods/Plain/Scripts/{rule.script}.pex": pex,
+                        "saves/Generic.ess": complete_ess(save),
+                    }
+                ) as root:
+                    path = str(Path(root, "saves/Generic.ess"))
+                    vfs = capture(DirVfs(root), include_save_sources=True)
+                    recovered = scan_generic_saved(vfs, path, "Fixture", {"Plain"}, [default])
+                    (current,) = recovered.result.binds
+                    rows = _merge_defaults([default, current])
+                    self.assertEqual(
+                        current.status, BindStatus.SET_IN_GAME if code > 0 else BindStatus.UNBOUND
+                    )
+                    if exact:
+                        self.assertEqual(current.stable_key, default.stable_key)
+                        self.assertEqual(len(rows), 1)
+                        self.assertIn(default.source, rows[0].layers)
+                    else:
+                        self.assertNotEqual(current.stable_key, default.stable_key)
+                        self.assertNotEqual(current.action, default.action)
+                        self.assertEqual(len(rows), 2)
+                        self.assertIn(default, rows)
+
+    def test_helper_exact_property_replaces_default_but_unrelated_global_does_not(self):
+        rule, default = rule_default("Helper")
+        f = PexFixture()
+        member = f"::{rule.prop}_var"
+        pex = f.file(
+            [
+                f.object(
+                    [],
+                    name=rule.script,
+                    parent="Quest",
+                    fields=[f.field(member, "Int", f.integer(-1))],
+                    properties=[f.property(rule.prop, "Int", member)],
+                )
+            ]
+        )
+        saved = papyrus_save(
+            [(rule.script, "", [(member, "Int")])],
+            [(1, rule.script, 1)],
+            [(1, [(3, 38)])],
+            forms=(FORM,),
+        )
+        for exact in (True, False):
+            with self.subTest(exact=exact):
+                value_options = {
+                    "sourceType": "PropertyValueInt" if exact else "GlobalValue",
+                    "sourceForm": "OBody.esp|D6A",
+                }
+                if exact:
+                    value_options.update(scriptName=rule.script, propertyName=rule.prop)
+                controls = [
+                    {
+                        "type": "keymap",
+                        "id": "current",
+                        "text": rule.action,
+                        "valueOptions": value_options,
+                    }
+                ]
+                files = {
+                    "mods/Helper/MCM/Config/Fixture/config.json": json.dumps({"content": controls}),
+                    f"mods/Helper/Scripts/{rule.script}.pex": pex,
+                    "saves/Generic.ess": complete_ess(saved, _block(_row(1, 38.0))),
+                }
+                with TempTree(files) as root:
+                    path = str(Path(root, "saves/Generic.ess"))
+                    vfs = capture(DirVfs(root), include_save_sources=True)
+                    result = scan_generic_saved(vfs, path, "Fixture", set(), [default])
+                    (current,) = result.result.binds
+                    rows = _merge_defaults([default, current])
+                    self.assertEqual(current.chord, KeyChord(38))
+                    if exact:
+                        self.assertEqual(current.stable_key, default.stable_key)
+                        self.assertEqual(len(rows), 1)
+                        self.assertIn(default.source, rows[0].layers)
+                    else:
+                        self.assertNotEqual(current.stable_key, default.stable_key)
+                        self.assertNotEqual(current.action, default.action)
+                        self.assertEqual(len(rows), 2)
+
+    def test_helper_final_suffixed_label_respects_existing_explicit_action(self):
+        controls = [
+            {
+                "type": "keymap",
+                "id": name,
+                "text": "Toggle",
+                "valueOptions": {"sourceType": "GlobalValue", "sourceForm": "OBody.esp|D6A"},
+            }
+            for name in ("one", "two")
+        ]
+        files = {
+            "mods/Helper/MCM/Config/Fixture/config.json": json.dumps({"content": controls}),
+            "saves/Generic.ess": complete_ess(sample_state(33), _block(_row(1, 38.0))),
+        }
+        with TempTree(files) as root:
+            path = str(Path(root, "saves/Generic.ess"))
+            vfs = capture(DirVfs(root), include_save_sources=True)
+            explicit = bind(0, 33, mod="Helper", action="Toggle (one)")
+            result = scan_generic_saved(vfs, path, "Fixture", set(), [explicit])
+            self.assertEqual([b.action for b in result.result.binds], ["Toggle (two)"])
+            self.assertEqual(result.helper_remaining, {"Helper": 1})
 
     def test_selected_save_value_clear_and_unknown_and_no_save(self):
         for code in (33, -1, 888):
@@ -219,6 +383,53 @@ class TestGenericSaveScanner(unittest.TestCase):
         files["mods/Other/duplicate.bsa"] = bsa
         ambiguous = self._scan(files, archives=("controller.bsa", "duplicate.bsa"))
         self.assertFalse(any(b.mod == "Plain" for b in ambiguous.binds))
+
+    def test_receiver_archive_metadata_uses_its_own_provider(self):
+        f = PexFixture()
+        base = f.file(
+            [
+                f.object(
+                    [],
+                    name="Base",
+                    parent="Quest",
+                    fields=[f.field("::Key_var", "Int", f.integer(-1))],
+                    properties=[f.property("Key", "Int", "::Key_var")],
+                )
+            ]
+        )
+        f = PexFixture()
+        controller = f.file([f.object([], name="Controller", parent="Base")])
+        f = KeymapFixture()
+        get = b"\x1c" + f.ident("Key") + f.ident("controller") + f.ident("temp")
+        func = f.function(
+            "OnPageReset", [get, f.keymap(f.ident("temp"))], locals_=[("temp", "Int")]
+        )
+        pex = f.file(
+            [f.object([("", [func])], fields=[f.field("controller", "Controller", b"\x00")])]
+        )
+        saved = papyrus_save(
+            [
+                ("Sample", "", [("controller", "Controller")]),
+                ("Base", "", [("::Key_var", "Int")]),
+                ("Controller", "Base", []),
+            ],
+            [(1, "Sample", 1), (2, "Controller", 2)],
+            [(1, [(1, ("Controller", 2))]), (2, [(3, 87)])],
+        )
+        files = {
+            "mods/Plain/Scripts/Sample.pex": pex,
+            "mods/Loose/Scripts/Base.pex": base,
+            "mods/Metadata/controller.bsa": archive(
+                [(b"Scripts", [(b"Controller.pex", controller, 0)])]
+            ),
+            "saves/Generic.ess": complete_ess(saved),
+        }
+        result = self._scan(files, archives=("controller.bsa",))
+        (binding,) = [b for b in result.binds if b.mod == "Plain"]
+        (metadata,) = [layer for layer in binding.layers if layer.kind == "Script metadata"]
+        self.assertEqual(
+            (metadata.vfs_path.lower(), metadata.origin), ("controller.bsa", "Metadata")
+        )
 
     def test_same_label_state_tokens_are_distinct_controls(self):
         f = PexFixture()

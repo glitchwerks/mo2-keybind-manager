@@ -63,9 +63,9 @@ class TestPapyrusValues(unittest.TestCase):
             site(kind="registration", method="RegisterForKey", callee_class="Form"),
             site(kind="keymap_update", method="SetKeyMapOptionValueST"),
             site(key_expression={"kind": "literal", "type": "int", "value": 42}, token="Default"),
-            site(label=None),
+            site(label=None, token="Unnamed"),
             site(owner=None),
-            site(filename="DifferentScript.pex"),
+            site(filename="DifferentScript.pex", token="MismatchedScript"),
         )
         result = recover_named_keymaps(Vfs(), input_, save)
         self.assertEqual({b.label: b.code for b in result.binds}, {"Toggle": 38, "Clear": -1})
@@ -89,6 +89,23 @@ class TestPapyrusValues(unittest.TestCase):
         self.assertEqual(recover_named_keymaps(Vfs(), duplicate_label, save).binds, ())
         repeated = report(site(), site(offset=20))
         self.assertEqual(len(recover_named_keymaps(Vfs(), repeated, save).binds), 1)
+
+    def test_invalid_declaration_blocks_repeated_state_token(self):
+        save = papyrus_save(
+            [("Menu", "", [("ActionKey", "Int"), ("Another", "Int")])],
+            [(1, "Menu", 1)],
+            [(1, [(3, 38), (3, 44)])],
+        )
+        for invalid in (
+            site("Another", offset=20, label=None, token="togglestate"),
+            site("Another", offset=20, filename="DifferentScript.pex"),
+        ):
+            with self.subTest(invalid=invalid):
+                result = recover_named_keymaps(
+                    Vfs(), report(site(), invalid, site("Another", offset=30, token="Other")), save
+                )
+                self.assertEqual([bind.state_token for bind in result.binds], ["Other"])
+                self.assertTrue(any("ambiguous" in reason for reason in result.unresolved["Owner"]))
 
     def test_state_tokens_disambiguate_repeated_labels_and_locator_forms(self):
         save = papyrus_save(

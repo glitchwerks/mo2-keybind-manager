@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from .pex import Operand, PexObject, PexScript
-from .pex_keymaps import KeymapCandidate, _predecessors, find_keymap_calls
+from .pex_keymaps import KeymapCandidate, _predecessors, _writes, find_keymap_calls
 
 MAX_JSON_BYTES = 16 * 1024 * 1024
 
@@ -61,7 +61,7 @@ def find_jsonutil_keymaps(
     """Prove direct native GetIntValue results consumed by typed MCM calls.
 
     The preceding call must be the only reachable predecessor. A file operand
-    is accepted only as a literal or a direct, unshadowed String member;
+    is accepted only as a literal or a direct, unmodified String member;
     the caller must recover that member from the selected save independently.
     """
     if not _native_contract(jsonutil):
@@ -126,6 +126,7 @@ def find_jsonutil_keymaps(
                         identifier in names
                         or len(fields) != 1
                         or fields[0].type.casefold() != "string"
+                        or any(_writes(item, identifier) for item in func.instructions)
                     ):
                         continue
                     member = fields[0].name

@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import re
+from contextlib import ExitStack
 from dataclasses import asdict
 from pathlib import Path
 
@@ -249,6 +250,18 @@ def measure(
     }
 
 
+def _new_destinations(output: Path, request: Path | None) -> list[Path]:
+    """Require distinct new destinations before creating either artifact."""
+    paths = [output] if request is None else [output, request]
+    # Reject all existing destinations, including aliases of any source file.
+    if any(path.exists() or path.is_symlink() for path in paths):
+        raise ValueError("Diagnostic output and request must be new files")
+    resolved = [path.resolve() for path in paths]
+    if len(resolved) != len(set(resolved)):
+        raise ValueError("Diagnostic output and request must be distinct files")
+    return resolved
+
+
 def main() -> None:
     """Produce a private JSON report and optionally a game-load request."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -263,6 +276,7 @@ def main() -> None:
         "--source-markers", action="store_true", help="Count loose candidate PEX markers"
     )
     args = parser.parse_args()
+    _new_destinations(args.output, args.request)
     digest = save_digest(args.cosave)
     rows = read_registrations(args.cosave)
     if digest != save_digest(args.cosave):
@@ -289,9 +303,16 @@ def main() -> None:
         report["source_markers"] = source_markers(
             args.modlist, args.mods, candidates, set(report["candidate_matches"])
         )
-    args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    payloads = [json.dumps(report, indent=2) + "\n"]
     if args.request:
-        args.request.write_text(make_request(args.cosave, digest, handles), encoding="utf-8")
+        payloads.append(make_request(args.cosave, digest, handles))
+    # Recheck both after analysis, then exclusively create both before writing.
+    # Exclusive creation also protects files appearing after this last check.
+    destinations = _new_destinations(args.output, args.request)
+    with ExitStack() as stack:
+        streams = [stack.enter_context(path.open("x", encoding="utf-8")) for path in destinations]
+        for stream, payload in zip(streams, payloads):
+            stream.write(payload)
     summary = {
         key: value
         for key, value in report.items()
