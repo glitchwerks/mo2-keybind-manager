@@ -538,6 +538,111 @@ class TestPexKeymaps(unittest.TestCase):
         (candidate,) = find_keymap_calls(script)
         self.assertEqual(candidate.key_expression.kind, "unknown")
 
+    def test_array_local_alias_mutation_invalidates_copied_member_locator(self):
+        for aliases in (("alias",), ("alias", "second")):
+            with self.subTest(aliases=aliases):
+                f = KeymapFixture()
+                code = [f.assign(aliases[0], f.ident("keys"))]
+                code.extend(f.assign(dst, f.ident(src)) for dst, src in zip(aliases[1:], aliases))
+                code.extend(
+                    [
+                        b"\x20" + f.ident("temp") + f.ident("keys") + f.integer(0),
+                        b"\x21" + f.ident(aliases[-1]) + f.integer(0) + f.integer(44),
+                        f.keymap(f.ident("temp")),
+                    ]
+                )
+                fn = f.function(
+                    "OnPageReset", code, locals_=[("temp", "Int"), *((a, "Int[]") for a in aliases)]
+                )
+                obj = f.object([("", [fn])], fields=[f.field("keys", "Int[]", b"\x00")])
+                (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
+                self.assertEqual(candidate.key_expression.kind, "unknown")
+
+    def test_array_alias_on_only_one_reachable_path_is_unresolved(self):
+        f = KeymapFixture()
+        code = [
+            f.jump_if(3),
+            f.assign("alias", f.ident("keys")),
+            f.jump(2),
+            f.assign("alias", f.ident("other")),
+            b"\x20" + f.ident("temp") + f.ident("keys") + f.integer(0),
+            b"\x21" + f.ident("alias") + f.integer(0) + f.integer(44),
+            f.keymap(f.ident("temp")),
+        ]
+        fn = f.function(
+            "OnPageReset",
+            code,
+            params=[("cond", "Bool")],
+            locals_=[("temp", "Int"), ("alias", "Int[]")],
+        )
+        obj = f.object(
+            [("", [fn])], fields=[f.field(x, "Int[]", b"\x00") for x in ("keys", "other")]
+        )
+        (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
+        self.assertEqual(candidate.key_expression.kind, "unknown")
+
+    def test_array_alias_from_loop_backedge_can_mutate_at_function_entry(self):
+        f = KeymapFixture()
+        code = [
+            b"\x21" + f.ident("alias") + f.integer(0) + f.integer(44),
+            f.assign("alias", f.ident("keys")),
+            b"\x20" + f.ident("temp") + f.ident("keys") + f.integer(0),
+            f.keymap(f.ident("temp")),
+            f.jump_if(-4),
+        ]
+        fn = f.function(
+            "OnPageReset",
+            code,
+            params=[("cond", "Bool")],
+            locals_=[("temp", "Int"), ("alias", "Int[]")],
+        )
+        obj = f.object([("", [fn])], fields=[f.field("keys", "Int[]", b"\x00")])
+        (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
+        self.assertEqual(candidate.key_expression.kind, "unknown")
+
+    def test_array_alias_of_typed_receiver_property_may_share_current_member(self):
+        f = KeymapFixture()
+        code = [
+            b"\x1c" + f.ident("Keys") + f.ident("receiver") + f.ident("alias"),
+            b"\x20" + f.ident("temp") + f.ident("::Keys_var") + f.integer(0),
+            b"\x21" + f.ident("alias") + f.integer(0) + f.integer(44),
+            f.keymap(f.ident("temp")),
+        ]
+        fn = f.function("OnPageReset", code, locals_=[("temp", "Int"), ("alias", "Int[]")])
+        obj = f.object(
+            [("", [fn])],
+            fields=[
+                f.field("::Keys_var", "Int[]", b"\x00"),
+                f.field("receiver", "Sample", b"\x00"),
+            ],
+            properties=[f.property("Keys", "Int[]", "::Keys_var")],
+        )
+        (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
+        self.assertEqual(candidate.key_expression.kind, "unknown")
+
+    def test_array_alias_unrelated_reassigned_or_unreachable_mutation_stays_stable(self):
+        for variant in ("unrelated", "reassigned", "unreachable"):
+            with self.subTest(variant=variant):
+                f = KeymapFixture()
+                code = [f.assign("alias", f.ident("keys" if variant != "unrelated" else "other"))]
+                if variant == "reassigned":
+                    code.append(f.assign("alias", f.ident("other")))
+                code.append(b"\x20" + f.ident("temp") + f.ident("keys") + f.integer(0))
+                if variant == "unreachable":
+                    code.append(f.jump(2))
+                code.extend(
+                    [
+                        b"\x21" + f.ident("alias") + f.integer(0) + f.integer(44),
+                        f.keymap(f.ident("temp")),
+                    ]
+                )
+                fn = f.function("OnPageReset", code, locals_=[("temp", "Int"), ("alias", "Int[]")])
+                obj = f.object(
+                    [("", [fn])], fields=[f.field(x, "Int[]", b"\x00") for x in ("keys", "other")]
+                )
+                (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
+                self.assertEqual(candidate.key_expression.kind, "array_member")
+
     def test_unreachable_call_and_wrong_signature_are_not_classified(self):
         f = KeymapFixture()
         wrong = f.call(23, [f.ident("AddKeyMapOption"), f.ident("self"), f.ident("dst")], [])

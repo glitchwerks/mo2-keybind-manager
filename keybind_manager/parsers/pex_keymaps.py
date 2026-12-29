@@ -397,6 +397,71 @@ class _Flow:
             return KeyExpression("member", kind, declaring_script=obj.name, member=member.name)
         return _unknown("missing or nonmatching typed member")
 
+    def _may_alias_array_member(self, operand: Operand, before: int, key: tuple[str, str]) -> bool:
+        """Check whether a reachable array-element write can target this saved array.
+
+        Follow explicit local reference copies on every reaching path. An
+        element store mutates the array without rebinding its local alias.
+        Arbitrary call return values and external effects are not resolved.
+        """
+        predecessors, reachable = self.graph
+        pending = [(before, operand)]
+        visited = set()
+        while pending:
+            point, value = pending.pop()
+            state = point, value
+            if state in visited:
+                continue
+            if len(visited) >= MAX_DEF_USE_STATES or self.budget[0] <= 0:
+                return True  # Incomplete analysis cannot establish a stable saved value.
+            visited.add(state)
+            self.budget[0] -= 1
+            name = (_identifier(value) or "").casefold()
+            if not name:
+                continue
+            local_types = self.local_types.get(name, [])
+            if not local_types:
+                field = self.scripts.field(self.obj, name)
+                if field and (field[0].name.casefold(), field[1].name.casefold()) == key:
+                    return True
+                continue
+            if len(local_types) != 1:
+                if any(type_.casefold() == "int[]" for type_ in local_types):
+                    return True
+                continue
+            if local_types[0].casefold() != "int[]":
+                continue
+            for predecessor in predecessors[point]:
+                self.budget[0] -= 1
+                if self.budget[0] < 0 or len(pending) >= MAX_DEF_USE_STATES:
+                    return True
+                if predecessor not in reachable:
+                    continue
+                instruction = self.function.instructions[predecessor]
+                if instruction.opcode == "ARRAY_SETELEMENT" or not _writes(instruction, name):
+                    pending.append((predecessor, value))
+                elif instruction.opcode in {"ASSIGN", "CAST"}:
+                    source = instruction.operands[1]
+                    if instruction.opcode == "CAST":
+                        type_ = _receiver_type(self.scripts, self.obj, self.local_types, source)
+                        if not type_ or type_.casefold() != "int[]":
+                            continue
+                    pending.append((predecessor, source))
+                elif instruction.opcode == "PROPGET":
+                    property_value = self._property_value(instruction, predecessor, "int[]", True)
+                    if self.budget[0] <= 0:
+                        return True
+                    if (
+                        property_value.kind in {"member", "reference_member"}
+                        and (
+                            (property_value.declaring_script or "").casefold(),
+                            (property_value.member or "").casefold(),
+                        )
+                        == key
+                    ):
+                        return True
+        return False
+
     def _may_write_member(self, declaring_script: str, member: str) -> bool:
         """Reject a saved locator if this function may modify its backing field.
 
@@ -413,10 +478,19 @@ class _Flow:
                 return True
             field = self.scripts.field(self.obj, member)
             direct = field and field[0].name.casefold() == key[0] and key[1] not in self.local_types
+            declared = self.scripts.fields.get(key[0], {}).get(key[1], [])
+            array = len(declared) == 1 and declared[0].type.casefold() == "int[]"
             written = False
             for index in reachable:
                 instruction = self.function.instructions[index]
                 if direct and _writes(instruction, key[1]):
+                    written = True
+                    break
+                if (
+                    array
+                    and instruction.opcode == "ARRAY_SETELEMENT"
+                    and self._may_alias_array_member(instruction.operands[0], index, key)
+                ):
                     written = True
                     break
                 if instruction.opcode != "PROPSET":

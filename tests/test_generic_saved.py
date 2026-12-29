@@ -103,6 +103,39 @@ class TestGenericSaveScanner(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), files["saves/Generic.ess"])
             return result
 
+    def test_saved_array_after_local_alias_mutation_is_not_confirmed(self):
+        saved = papyrus_save(
+            [("Sample", "", [("keys", "Int[]")])],
+            [(1, "Sample", 1)],
+            [(1, [(13, 99)])],
+            forms=(FORM,),
+            arrays=[(99, 3, [(3, 44)])],
+        )
+        for mutation in (False, True):
+            with self.subTest(mutation=mutation):
+                f = KeymapFixture()
+                code = [
+                    f.assign("alias", f.ident("keys")),
+                    b"\x20" + f.ident("temp") + f.ident("keys") + f.integer(0),
+                ]
+                if mutation:
+                    code.append(b"\x21" + f.ident("alias") + f.integer(0) + f.integer(44))
+                code.append(f.keymap(f.ident("temp")))
+                fn = f.function("OnPageReset", code, locals_=[("temp", "Int"), ("alias", "Int[]")])
+                pex = f.file([f.object([("", [fn])], fields=[f.field("keys", "Int[]", b"\x00")])])
+                result = self._scan(
+                    {"mods/Plain/Scripts/Sample.pex": pex, "saves/Generic.ess": complete_ess(saved)}
+                )
+                rows = [b for b in result.binds if b.mod == "Plain"]
+                (limit,) = [c for c in result.cant_read if c.mod == "Plain"]
+                if mutation:
+                    self.assertFalse(rows)
+                    self.assertFalse(limit.partial)
+                else:
+                    (row,) = rows
+                    self.assertEqual(row.chord, KeyChord(44))
+                    self.assertTrue(limit.partial)
+
     def test_archive_only_plain_mcm_is_discovered_with_selected_save(self):
         bsa = archive([(b"Scripts", [(b"Sample.pex", sample_file(), 0)])])
         for code in (33, 888):
