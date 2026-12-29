@@ -587,7 +587,7 @@ def _ancestors(script, winners, cache: dict[str, PexObject | None], errors: Coun
     # Only functions containing a potential input call seed dependency discovery.
     # Follow their reachable helper/accessor bodies, not every method in a class.
     pending = deque(
-        (obj, fn, 0)
+        (obj, fn, obj.name, 0)
         for obj in script.objects
         for fn in obj.functions
         if any(
@@ -599,15 +599,15 @@ def _ancestors(script, winners, cache: dict[str, PexObject | None], errors: Coun
     )
     if not pending:
         return result
-    scheduled = {id(fn) for _, fn, _ in pending}
+    scheduled = {(id(fn), receiver.casefold()) for _, fn, receiver, _ in pending}
     budget = [MAX_ANALYSIS_STATES]
     scripts = _Scripts(script, result)
     while pending:
-        obj, fn, depth = pending.popleft()
+        obj, fn, dispatch_receiver, depth = pending.popleft()
         if len(scheduled) > MAX_DEF_USE_STATES or budget[0] < len(fn.instructions):
             fail("callable dependency budget exceeded")
         budget[0] -= len(fn.instructions)
-        flow = _Flow(scripts, obj, fn, budget)
+        flow = _Flow(scripts, obj, fn, budget, dispatch_receiver=dispatch_receiver)
         if flow.graph is None:
             continue
         calls = [
@@ -622,18 +622,19 @@ def _ancestors(script, winners, cache: dict[str, PexObject | None], errors: Coun
                 load_chain(receiver)
         if len(result) != before:
             scripts = _Scripts(script, result)
-            flow = _Flow(scripts, obj, fn, budget)
+            flow = _Flow(scripts, obj, fn, budget, dispatch_receiver=dispatch_receiver)
         if depth >= MAX_HELPER_DEPTH:
             # Calls beyond the shared depth cap fail their effect proof.
             continue
         for instruction in calls:
             helpers = flow._helper_targets(instruction)
-            for owner, helper in helpers or ():
-                if id(helper) not in scheduled:
+            for owner, helper, receiver in helpers or ():
+                identity = id(helper), receiver.casefold()
+                if identity not in scheduled:
                     if len(scheduled) >= MAX_DEF_USE_STATES:
                         fail("callable dependency budget exceeded")
-                    scheduled.add(id(helper))
-                    pending.append((owner, helper, depth + 1))
+                    scheduled.add(identity)
+                    pending.append((owner, helper, receiver, depth + 1))
     return result
 
 

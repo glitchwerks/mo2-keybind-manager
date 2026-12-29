@@ -94,14 +94,15 @@ def _reachable_mutations(flow: _Flow) -> list[tuple[str, tuple[Operand, ...]]] |
     """Collect known JsonUtil mutations through reachable parsed helper bodies.
 
     Helper arguments and members remain dynamic targets. Recursion, missing
-    parsed accessor evidence or budget exhaustion leave the proof unresolved.
+    parsed accessor/receiver evidence or budget exhaustion leave the proof
+    unresolved. Inherited method bodies retain the dynamic receiver class.
     """
     mutations = []
     active = set()
     visited = set()
 
     def visit(current: _Flow, depth: int) -> bool:
-        identity = id(current.function)
+        identity = id(current.function), current.dispatch_receiver.casefold()
         if identity in active:
             return False
         if identity in visited:
@@ -135,11 +136,18 @@ def _reachable_mutations(flow: _Flow) -> list[tuple[str, tuple[Operand, ...]]] |
             helpers = current._helper_targets(instruction)
             if helpers is None:
                 return False
-            for obj, fn in helpers:
-                if id(fn) in visited:
+            for obj, fn, dispatch_receiver in helpers:
+                if (id(fn), dispatch_receiver.casefold()) in visited:
                     continue
                 if len(fn.instructions) > current.budget[0] or not visit(
-                    _Flow(current.scripts, obj, fn, current.budget), depth + 1
+                    _Flow(
+                        current.scripts,
+                        obj,
+                        fn,
+                        current.budget,
+                        dispatch_receiver=dispatch_receiver,
+                    ),
+                    depth + 1,
                 ):
                     return False
         active.remove(identity)

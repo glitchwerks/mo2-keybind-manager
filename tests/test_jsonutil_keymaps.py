@@ -42,6 +42,121 @@ def _mutation(f, method, *arguments):
 
 
 class TestJsonUtilKeymaps(unittest.TestCase):
+    def test_json_mutation_requires_typed_reachable_helper_receiver(self):
+        for variant in ("missing", "ambiguous", "native", "stable", "unreachable"):
+            for opcode in ("call", "get", "set"):
+                with self.subTest(variant=variant, opcode=opcode):
+                    f = KeymapFixture()
+                    receiver = f.ident("receiver")
+                    native = variant == "native"
+                    method = f.ident("GetValueInt" if native else "Change")
+                    prop = f.ident("Value" if native else "Change")
+                    if opcode == "call":
+                        access = f.call(23, [method, receiver, f.ident("unused")], [])
+                    elif opcode == "get":
+                        access = b"\x1c" + prop + receiver + f.ident("unused")
+                    else:
+                        access = b"\x1d" + prop + receiver + f.integer(1)
+                    instructions = [_lookup(f, f.text("Sample")), f.keymap(f.ident("temp"))]
+                    if variant == "unreachable":
+                        instructions.append(f.jump(2))
+                    instructions.append(access)
+                    fields = []
+                    if native:
+                        fields = [f.field("receiver", "GlobalVariable", b"\x00")]
+                    elif variant == "stable":
+                        fields = [f.field("receiver", "Controller", b"\x00")]
+                    elif variant == "ambiguous":
+                        fields = [
+                            f.field("receiver", kind, b"\x00")
+                            for kind in ("Controller", "GlobalVariable")
+                        ]
+                    fn = f.function(
+                        "OnPageReset", instructions, locals_=[("temp", "Int"), ("unused", "Int")]
+                    )
+                    menu = f.object([("", [fn])], fields=fields)
+                    stable = f.object(
+                        [("", [f.function("Change", [b"\x1a\x00"])])],
+                        name="Controller",
+                        parent="Quest",
+                        fields=[f.field("other", "Int", f.integer(30))],
+                        properties=[f.property("Change", "Int", "other")],
+                    )
+                    sites = find_jsonutil_keymaps(parse_pex(f.file([menu, stable])), _jsonutil())
+                    self.assertEqual(
+                        len(sites), 1 if variant in ("native", "stable", "unreachable") else 0
+                    )
+
+    def test_inherited_json_helper_dispatches_nested_self_call_to_child(self):
+        for mutated in (False, True):
+            for parent_call in (False, True):
+                with self.subTest(mutated=mutated, parent_call=parent_call):
+                    f = KeymapFixture()
+                    ret = b"\x1a\x00"
+                    call = (
+                        f.call(24, [f.ident("ChangeKey"), f.ident("dst")], [])
+                        if parent_call
+                        else f.call(23, [f.ident("ChangeKey"), f.ident("self"), f.ident("dst")], [])
+                    )
+                    page = f.function(
+                        "OnPageReset",
+                        [_lookup(f, f.text("Sample")), f.keymap(f.ident("temp")), call],
+                        locals_=[("temp", "Int")],
+                    )
+                    override = f.function(
+                        "Inner",
+                        [
+                            _mutation(
+                                f,
+                                "SetIntValue",
+                                f.text("Sample"),
+                                f.text("My_Key" if mutated else "Other"),
+                                f.integer(44),
+                            ),
+                            ret,
+                        ],
+                    )
+                    child = f.object([("", [page, override])], parent="Base")
+                    helper = f.function(
+                        "ChangeKey",
+                        [f.call(23, [f.ident("Inner"), f.ident("self"), f.ident("dst")], []), ret],
+                    )
+                    base = f.object([("", [helper, f.function("Inner", [ret])])], name="Base")
+                    sites = find_jsonutil_keymaps(parse_pex(f.file([child, base])), _jsonutil())
+                    self.assertEqual(len(sites), 0 if mutated else 1)
+
+    def test_json_helper_visited_identity_includes_dispatch_receiver(self):
+        f = KeymapFixture()
+        ret = b"\x1a\x00"
+        calls = [
+            f.call(23, [f.ident("ChangeKey"), f.ident(receiver), f.ident("dst")], [])
+            for receiver in ("safeReceiver", "unsafeReceiver")
+        ]
+        page = f.function(
+            "OnPageReset",
+            [_lookup(f, f.text("Sample")), f.keymap(f.ident("temp")), *calls],
+            locals_=[("temp", "Int")],
+        )
+        menu = f.object(
+            [("", [page])],
+            fields=[
+                f.field("safeReceiver", "Safe", b"\x00"),
+                f.field("unsafeReceiver", "Unsafe", b"\x00"),
+            ],
+        )
+        helper = f.function(
+            "ChangeKey", [f.call(23, [f.ident("Inner"), f.ident("self"), f.ident("dst")], []), ret]
+        )
+        base = f.object([("", [helper, f.function("Inner", [ret])])], name="Base", parent="Quest")
+        safe = f.object([], name="Safe", parent="Base")
+        unsafe_override = f.function(
+            "Inner",
+            [_mutation(f, "SetIntValue", f.text("Sample"), f.text("My_Key"), f.integer(44)), ret],
+        )
+        unsafe = f.object([("", [unsafe_override])], name="Unsafe", parent="Base")
+        sites = find_jsonutil_keymaps(parse_pex(f.file([menu, base, safe, unsafe])), _jsonutil())
+        self.assertEqual(sites, ())
+
     def test_parsed_helper_json_mutation_requires_disjoint_store_key(self):
         for variant in (
             "direct",

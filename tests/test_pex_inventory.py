@@ -346,3 +346,63 @@ class TestVfsPexInventory(unittest.TestCase):
                     self.assertTrue(report["summary"]["ancestor_errors"])
                 if variant == "unreachable":
                     self.assertFalse(report["summary"]["ancestor_errors"])
+
+    def test_inventory_retains_receiver_for_inherited_helper_dispatch(self):
+        f = KeymapFixture()
+        read = f.call(23, [f.ident("GetValueInt"), f.ident("source"), f.ident("temp")], [])
+        run = f.call(23, [f.ident("Run"), f.ident("self"), f.ident("dst")], [])
+        page = f.function(
+            "OnPageReset", [read, run, f.keymap(f.ident("temp"))], locals_=[("temp", "Int")]
+        )
+        update = f.call(
+            25, [f.ident("External"), f.ident("Update"), f.ident("dst")], [f.ident("source")]
+        )
+        change = f.function("Change", [update, b"\x1a\x00"])
+        menu = self.loose(
+            "Menu", "Sample.pex", f.file([f.object([("", [page, change])], parent="Base")])
+        )
+        g = KeymapFixture()
+        call = g.call(23, [g.ident("Change"), g.ident("self"), g.ident("dst")], [])
+        base = self.loose(
+            "Base",
+            "Base.pex",
+            g.file(
+                [
+                    g.object(
+                        [
+                            (
+                                "",
+                                [
+                                    g.function("Run", [call, b"\x1a\x00"]),
+                                    g.function("Change", [b"\x1a\x00"]),
+                                ],
+                            )
+                        ],
+                        name="Base",
+                        fields=[g.field("source", "GlobalVariable", b"\x00")],
+                    )
+                ]
+            ),
+        )
+        for mutates in (True, False):
+            with self.subTest(mutates=mutates):
+                e = KeymapFixture()
+                setter = e.call(
+                    23, [e.ident("SetValueInt"), e.ident("value"), e.ident("dst")], [e.integer(44)]
+                )
+                helper = e.function(
+                    "Update",
+                    [setter, b"\x1a\x00"] if mutates else [b"\x1a\x00"],
+                    params=[("value", "GlobalVariable")],
+                    flags=1,
+                )
+                external = self.loose(
+                    "External",
+                    "External.pex",
+                    e.file([e.object([("", [helper])], name="External")]),
+                )
+                report = scan_vfs_candidates(_CapturedVfs([external, base, menu]), {"Menu"})
+                (site,) = report["sites"]
+                self.assertEqual(
+                    site["key_expression"]["kind"], "unknown" if mutates else "global_member"
+                )

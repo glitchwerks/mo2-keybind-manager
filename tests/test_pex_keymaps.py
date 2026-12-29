@@ -152,6 +152,84 @@ class TestPexKeymaps(unittest.TestCase):
                 (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
                 self.assertEqual(candidate.key_expression.kind, "unknown")
 
+    def test_inherited_named_state_helper_is_not_hidden_by_child_default(self):
+        for child_override in (False, True):
+            with self.subTest(child_override=child_override):
+                f = KeymapFixture()
+                read = f.assign("temp", f.ident("key"))
+                call = f.call(23, [f.ident("Change"), f.ident("self"), f.ident("dst")], [])
+                page = f.function(
+                    "OnPageReset",
+                    [read, call, f.keymap(f.ident("temp"))],
+                    locals_=[("temp", "Int")],
+                )
+                ret = b"\x1a\x00"
+                stable = f.function("Change", [ret])
+                child = [("", [page, stable])]
+                if child_override:
+                    child.append(("Busy", [stable]))
+                menu = f.object(child, parent="Base")
+                base = f.object(
+                    [("Busy", [f.function("Change", [f.assign("key", f.integer(44)), ret])])],
+                    name="Base",
+                    fields=[f.field("key", "Int", f.integer(30))],
+                )
+                (candidate,) = find_keymap_calls(parse_pex(f.file([menu, base])))
+                self.assertEqual(
+                    candidate.key_expression.kind, "member" if child_override else "unknown"
+                )
+
+    def test_nested_helper_preserves_derived_receiver_dispatch(self):
+        for variant in ("child_mutates", "parent_call", "stable_override"):
+            with self.subTest(variant=variant):
+                f = KeymapFixture()
+                read = f.call(23, [f.ident("GetValueInt"), f.ident("source"), f.ident("temp")], [])
+                run = (
+                    f.call(24, [f.ident("Run"), f.ident("dst")], [])
+                    if variant == "parent_call"
+                    else f.call(23, [f.ident("Run"), f.ident("self"), f.ident("dst")], [])
+                )
+                change = f.call(23, [f.ident("Change"), f.ident("self"), f.ident("dst")], [])
+                write = f.call(
+                    23, [f.ident("SetValueInt"), f.ident("source"), f.ident("dst")], [f.integer(44)]
+                )
+                ret = b"\x1a\x00"
+                fn = f.function(
+                    "OnPageReset", [read, run, f.keymap(f.ident("temp"))], locals_=[("temp", "Int")]
+                )
+                child_change = f.function(
+                    "Change", [ret] if variant == "stable_override" else [write, ret]
+                )
+                parent_change = f.function(
+                    "Change", [write, ret] if variant == "stable_override" else [ret]
+                )
+                menu = f.object([("", [fn, child_change])], parent="Base")
+                base = f.object(
+                    [("", [f.function("Run", [change, ret]), parent_change])],
+                    name="Base",
+                    fields=[f.field("source", "GlobalVariable", b"\x00")],
+                )
+                (candidate,) = find_keymap_calls(parse_pex(f.file([menu, base])))
+                self.assertEqual(
+                    candidate.key_expression.kind,
+                    "global_member" if variant == "stable_override" else "unknown",
+                )
+
+    def test_untyped_helper_receiver_cannot_prove_saved_member_stability(self):
+        for typed in (False, True):
+            with self.subTest(typed=typed):
+                f = KeymapFixture()
+                code = [
+                    f.assign("temp", f.ident("key")),
+                    f.call(23, [f.ident("Change"), f.ident("controller"), f.ident("dst")], []),
+                    f.keymap(f.ident("temp")),
+                ]
+                fields = [f.field("key", "Int", f.integer(30))]
+                if typed:
+                    fields.append(f.field("controller", "Quest", b"\x00"))
+                (candidate,) = find_keymap_calls(f.script(code, fields=fields))
+                self.assertEqual(candidate.key_expression.kind, "member" if typed else "unknown")
+
     def test_disjoint_helper_and_framework_call_preserve_member(self):
         f = KeymapFixture()
         call = f.call(23, [f.ident("ChangeKey"), f.ident("controller"), f.ident("dst")], [])

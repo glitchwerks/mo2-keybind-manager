@@ -294,6 +294,7 @@ class _Scripts:
         key = receiver.casefold(), method, static
         if key not in self.helper_results:
             bodies = []
+            states = set()
             for name, obj in self.hierarchy(receiver):
                 if name.casefold() in _FRAMEWORK_BASES:
                     break
@@ -307,9 +308,15 @@ class _Scripts:
                     and fn.name.casefold() == method
                     and bool(fn.flags & 1) == static
                 ]
-                bodies.extend((obj, fn) for fn in matches if not fn.flags & 2)
-                # State-specific definitions may fall back to a parent default.
-                if static or any(not fn.state for fn in matches):
+                bodies.extend(
+                    (obj, fn)
+                    for fn in matches
+                    if fn.state.casefold() not in states and not fn.flags & 2
+                )
+                # A derived default only shadows the parent default; a named
+                # ancestor state can still supply the implementation.
+                states.update(fn.state.casefold() for fn in matches)
+                if static and matches:
                     break
             self.helper_results[key] = tuple(bodies)
         return self.helper_results[key]
@@ -474,11 +481,13 @@ class _Flow:
         budget: list[int],
         *,
         allow_getters: bool = True,
-        callee_effects: dict[tuple[int, tuple[str, str] | None], bool | None] | None = None,
+        callee_effects: dict[tuple[int, str, tuple[str, str] | None], bool | None] | None = None,
         helper_depth: int = 0,
+        dispatch_receiver: str | None = None,
     ) -> None:
         self.scripts = scripts
         self.obj = obj
+        self.dispatch_receiver = dispatch_receiver or obj.name
         self.function = function
         self.graph = _predecessors(function)
         self.budget = budget
@@ -566,24 +575,29 @@ class _Flow:
             return _identifier(instruction.operands[0])
         if instruction.opcode == "CALLPARENT":
             return self.obj.parent
+        if (_identifier(instruction.operands[1]) or "").casefold() == "self":
+            return self.dispatch_receiver
         return _receiver_type(self.scripts, self.obj, self.local_types, instruction.operands[1])
 
     def _helper_targets(
         self, instruction: Instruction, declaring: str | None = None
-    ) -> tuple[tuple[PexObject, PexFunction], ...] | None:
-        """Compatible parsed helper bodies; None means an unproven local accessor."""
+    ) -> tuple[tuple[PexObject, PexFunction, str], ...] | None:
+        """Parsed helper bodies with dispatch receivers; None means unresolved evidence."""
         opcode = instruction.opcode
         if opcode not in _CALL_OPCODES and opcode not in {"PROPGET", "PROPSET"}:
             return ()
         receiver = self._helper_receiver(instruction)
         method = _identifier(instruction.operands[1 if opcode == "CALLSTATIC" else 0])
         if not receiver or not method:
-            return ()
+            return None
         receivers = [receiver]
-        if opcode in {"CALLMETHOD", "PROPGET", "PROPSET"}:
+        if (
+            opcode in {"CALLMETHOD", "PROPGET", "PROPSET"}
+            and (_identifier(instruction.operands[1]) or "").casefold() != "self"
+        ):
             # A base-typed receiver may dispatch to a known derived override.
-            for candidate in (self.obj.name, declaring or self.obj.name):
-                if candidate.casefold() != receiver.casefold() and any(
+            for candidate in (self.dispatch_receiver, declaring or self.dispatch_receiver):
+                if candidate.casefold() not in {item.casefold() for item in receivers} and any(
                     name.casefold() == receiver.casefold()
                     for name, _ in self.scripts.hierarchy(candidate)
                 ):
@@ -600,7 +614,8 @@ class _Flow:
                 )
             if found is None:
                 return None
-            targets.extend(found)
+            dispatch = self.dispatch_receiver if opcode == "CALLPARENT" else receiver_type
+            targets.extend((obj, fn, dispatch) for obj, fn in found)
         return tuple(targets)
 
     def _call_may_mutate(self, instruction: Instruction, key: tuple[str, str] | None) -> bool:
@@ -610,8 +625,8 @@ class _Flow:
         targets = self._helper_targets(instruction, key[0] if key is not None else None)
         if targets is None:
             return True
-        for obj, fn in targets:
-            cache_key = id(fn), key
+        for obj, fn, dispatch_receiver in targets:
+            cache_key = id(fn), dispatch_receiver.casefold(), key
             if cache_key in self.callee_effects:
                 if self.callee_effects[cache_key] is not False:
                     return True  # Mutation or an in-progress recursive analysis.
@@ -632,6 +647,7 @@ class _Flow:
                 self.budget,
                 callee_effects=self.callee_effects,
                 helper_depth=self.helper_depth + 1,
+                dispatch_receiver=dispatch_receiver,
             )
             if flow.graph is None:
                 result = True
@@ -686,7 +702,7 @@ class _Flow:
                 if instruction.opcode != "PROPSET":
                     continue
                 name, receiver, _ = instruction.operands
-                receiver_type = _receiver_type(self.scripts, self.obj, self.local_types, receiver)
+                receiver_type = self._helper_receiver(instruction)
                 property_name = _identifier(name) or ""
                 target = (
                     self.scripts.objects.get(receiver_type.casefold()) if receiver_type else None
