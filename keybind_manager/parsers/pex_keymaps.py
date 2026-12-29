@@ -603,23 +603,10 @@ class _Flow:
             targets.extend(found)
         return tuple(targets)
 
-    def _call_may_mutate(
-        self, instruction: Instruction, key: tuple[str, str] | None, *, array: bool = False
-    ) -> bool:
+    def _call_may_mutate(self, instruction: Instruction, key: tuple[str, str] | None) -> bool:
         """Follow parsed callable bodies that could affect the saved locator."""
-        receiver = self._helper_receiver(instruction)
-        if receiver is None:
-            return False
-        if key is not None and not array and not self.scripts.may_share_instance(receiver, key[0]):
-            # A disjoint receiver can still access the object passed to it.
-            if not any(
-                type_ and self.scripts.may_share_instance(type_, key[0])
-                for type_ in (
-                    _receiver_type(self.scripts, self.obj, self.local_types, arg)
-                    for arg in instruction.arguments
-                )
-            ):
-                return False
+        # A helper on a disjoint class can still write through its own stored
+        # references. Check the parsed body for effects on the actual locator.
         targets = self._helper_targets(instruction, key[0] if key is not None else None)
         if targets is None:
             return True
@@ -690,9 +677,10 @@ class _Flow:
                     if any(self._may_alias_array_member(target, index) for target in targets):
                         written = True
                         break
-                if instruction.opcode in _CALL_OPCODES | {"PROPGET"} and self._call_may_mutate(
-                    instruction, key, array=array
-                ):
+                if instruction.opcode in _CALL_OPCODES | {
+                    "PROPGET",
+                    "PROPSET",
+                } and self._call_may_mutate(instruction, key):
                     written = True
                     break
                 if instruction.opcode != "PROPSET":

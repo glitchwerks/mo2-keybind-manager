@@ -170,17 +170,100 @@ class TestPexKeymaps(unittest.TestCase):
                 f.field("controller", "Controller", b"\x00"),
             ],
         )
-        recursive = f.call(23, [f.ident("ChangeKey"), f.ident("self"), f.ident("dst")], [])
         controller = f.object(
-            [("", [f.function("ChangeKey", [recursive, b"\x1a\x00"])])],
+            [("", [f.function("ChangeKey", [f.assign("key", f.integer(44)), b"\x1a\x00"])])],
             name="Controller",
             parent="Quest",
+            fields=[f.field("key", "Int", f.integer(30))],
         )
         base = f.object(
             [("", [f.function("AddHeaderOption", [])])], name="SKI_ConfigBase", parent="Quest"
         )
         (candidate,) = find_keymap_calls(parse_pex(f.file([menu, base, controller])))
         self.assertEqual(candidate.key_expression.kind, "member")
+
+    def test_disjoint_controller_can_change_member_through_its_stored_reference(self):
+        for variant in (
+            "method",
+            "getter",
+            "setter",
+            "transitive",
+            "stable",
+            "unreachable",
+            "recursive",
+        ):
+            with self.subTest(variant=variant):
+                f = KeymapFixture()
+                call = f.call(23, [f.ident("Change"), f.ident("controller"), f.ident("dst")], [])
+                if variant == "getter":
+                    call = b"\x1c" + f.ident("Change") + f.ident("controller") + f.ident("unused")
+                elif variant == "setter":
+                    call = b"\x1d" + f.ident("Change") + f.ident("controller") + f.integer(44)
+                code = [f.assign("temp", f.ident("key"))]
+                if variant == "unreachable":
+                    code.append(f.jump(2))
+                code.extend([call, f.keymap(f.ident("temp"))])
+                fn = f.function("OnPageReset", code, locals_=[("temp", "Int"), ("unused", "Int")])
+                menu = f.object(
+                    [("", [fn])],
+                    fields=[
+                        f.field("key", "Int", f.integer(30)),
+                        f.field("other", "Int", f.integer(31)),
+                        f.field("controller", "Controller", b"\x00"),
+                    ],
+                    properties=[
+                        f.property("Key", "Int", "key"),
+                        f.property("Other", "Int", "other"),
+                    ],
+                )
+                write = (
+                    b"\x1d"
+                    + f.ident("Other" if variant == "stable" else "Key")
+                    + f.ident("menu")
+                    + f.integer(44)
+                )
+                if variant == "getter":
+                    functions = []
+                    props = [f.getter("Change", [write, b"\x1a" + f.integer(0)])]
+                elif variant == "setter":
+                    functions = []
+                    props = [f.setter("Change", [write, b"\x1a\x00"])]
+                else:
+                    helper_code = [write, b"\x1a\x00"]
+                    if variant in {"recursive", "transitive"}:
+                        helper_code = [
+                            f.call(
+                                23,
+                                [
+                                    f.ident("Change" if variant == "recursive" else "Inner"),
+                                    f.ident("self"),
+                                    f.ident("dst"),
+                                ],
+                                [],
+                            ),
+                            b"\x1a\x00",
+                        ]
+                    functions = [
+                        (
+                            "",
+                            [
+                                f.function("Change", helper_code),
+                                f.function("Inner", [write, b"\x1a\x00"]),
+                            ],
+                        )
+                    ]
+                    props = []
+                controller = f.object(
+                    functions,
+                    name="Controller",
+                    parent="Quest",
+                    fields=[f.field("menu", "Sample", b"\x00")],
+                    properties=props,
+                )
+                base = f.object([], name="SKI_ConfigBase", parent="Quest")
+                (candidate,) = find_keymap_calls(parse_pex(f.file([menu, base, controller])))
+                expected = "member" if variant in {"stable", "unreachable"} else "unknown"
+                self.assertEqual(candidate.key_expression.kind, expected)
 
     def test_member_used_directly_cannot_attest_saved_value_if_written(self):
         for write_before in (True, False):

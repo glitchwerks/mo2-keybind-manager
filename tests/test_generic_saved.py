@@ -283,6 +283,65 @@ class TestGenericSaveScanner(unittest.TestCase):
         (limit,) = [c for c in result.cant_read if c.mod == "Plain"]
         self.assertFalse(limit.partial)
 
+    def test_external_controller_can_change_saved_member_through_stored_reference(self):
+        saved = papyrus_save(
+            [
+                ("Sample", "", [("key", "Int"), ("controller", "Controller")]),
+                ("Controller", "", [("menu", "Sample")]),
+            ],
+            [(1, "Sample", 1), (2, "Controller", 2)],
+            [(1, [(3, 44), (1, ("Controller", 2))]), (2, [(1, ("Sample", 1))])],
+        )
+        f = KeymapFixture()
+        fn = f.function(
+            "OnPageReset",
+            [
+                f.assign("temp", f.ident("key")),
+                f.call(23, [f.ident("ChangeKey"), f.ident("controller"), f.ident("dst")], []),
+                f.keymap(f.ident("temp")),
+            ],
+            locals_=[("temp", "Int")],
+        )
+        pex = f.file(
+            [
+                f.object(
+                    [("", [fn])],
+                    fields=[
+                        f.field("key", "Int", f.integer(30)),
+                        f.field("controller", "Controller", b"\x00"),
+                    ],
+                    properties=[f.property("Key", "Int", "key")],
+                )
+            ]
+        )
+        g = KeymapFixture()
+        helper = g.function(
+            "ChangeKey", [b"\x1d" + g.ident("Key") + g.ident("menu") + g.integer(44), b"\x1a\x00"]
+        )
+        controller = g.file(
+            [
+                g.object(
+                    [("", [helper])],
+                    name="Controller",
+                    parent="Quest",
+                    fields=[g.field("menu", "Sample", b"\x00")],
+                )
+            ]
+        )
+        base = PexFixture()
+        framework = base.file([base.object([], name="SKI_ConfigBase", parent="Quest")])
+        result = self._scan(
+            {
+                "mods/Plain/Scripts/Sample.pex": pex,
+                "mods/Metadata/Scripts/Controller.pex": controller,
+                "mods/Metadata/Scripts/SKI_ConfigBase.pex": framework,
+                "saves/Generic.ess": complete_ess(saved),
+            }
+        )
+        self.assertFalse(any(b.mod == "Plain" for b in result.binds))
+        (limit,) = [c for c in result.cant_read if c.mod == "Plain"]
+        self.assertFalse(limit.partial)
+
     def test_jsonutil_saved_filename_after_property_change_is_not_confirmed(self):
         member = "::Filename_var"
         api = PexFixture()
