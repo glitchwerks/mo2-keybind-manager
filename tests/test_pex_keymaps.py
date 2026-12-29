@@ -90,6 +90,98 @@ class TestPexKeymaps(unittest.TestCase):
         (candidate,) = find_keymap_calls(script)
         self.assertEqual(candidate.key_expression.kind, "unknown")
 
+    def test_parsed_local_helper_may_change_saved_member(self):
+        for variant in ("direct", "transitive", "cycle", "empty", "state", "stable", "unreachable"):
+            with self.subTest(variant=variant):
+                f = KeymapFixture()
+                call = f.call(23, [f.ident("ChangeKey"), f.ident("self"), f.ident("dst")], [])
+                code = [f.assign("temp", f.ident("key"))]
+                if variant == "unreachable":
+                    code.append(f.jump(2))
+                code.extend([call, f.keymap(f.ident("temp"))])
+                fn = f.function("OnPageReset", code, locals_=[("temp", "Int")])
+                write = f.assign("key", f.integer(44))
+                other = f.assign("other", f.integer(44))
+                ret = b"\x1a\x00"
+                helper_code = {
+                    "transitive": [
+                        f.call(23, [f.ident("Inner"), f.ident("self"), f.ident("dst")], []),
+                        ret,
+                    ],
+                    "cycle": [call, ret],
+                    "empty": [],
+                    "stable": [other, ret],
+                    "state": [other, ret],
+                }.get(variant, [write, ret])
+                helper = f.function("ChangeKey", helper_code)
+                functions = [("", [fn, helper, f.function("Inner", [write, ret])])]
+                if variant == "state":
+                    functions.append(("Alternate", [f.function("ChangeKey", [write, ret])]))
+                obj = f.object(
+                    functions,
+                    fields=[f.field(name, "Int", f.integer(30)) for name in ("key", "other")],
+                )
+                (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
+                expected = "member" if variant in ("stable", "unreachable") else "unknown"
+                self.assertEqual(candidate.key_expression.kind, expected)
+
+    def test_parsed_helper_mutation_of_global_or_array_is_unresolved(self):
+        for kind in ("GlobalVariable", "Int[]"):
+            with self.subTest(kind=kind):
+                f = KeymapFixture()
+                if kind == "GlobalVariable":
+                    read = f.call(
+                        23, [f.ident("GetValueInt"), f.ident("source"), f.ident("temp")], []
+                    )
+                    write = f.call(
+                        23,
+                        [f.ident("SetValueInt"), f.ident("source"), f.ident("dst")],
+                        [f.integer(44)],
+                    )
+                else:
+                    read = b"\x20" + f.ident("temp") + f.ident("source") + f.integer(0)
+                    write = b"\x21" + f.ident("source") + f.integer(0) + f.integer(44)
+                call = f.call(23, [f.ident("Modify"), f.ident("self"), f.ident("dst")], [])
+                fn = f.function(
+                    "OnPageReset",
+                    [read, call, f.keymap(f.ident("temp"))],
+                    locals_=[("temp", "Int")],
+                )
+                helper = f.function("Modify", [write, b"\x1a\x00"])
+                obj = f.object([("", [fn, helper])], fields=[f.field("source", kind, b"\x00")])
+                (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
+                self.assertEqual(candidate.key_expression.kind, "unknown")
+
+    def test_disjoint_helper_and_framework_call_preserve_member(self):
+        f = KeymapFixture()
+        call = f.call(23, [f.ident("ChangeKey"), f.ident("controller"), f.ident("dst")], [])
+        framework = f.call(
+            23, [f.ident("AddHeaderOption"), f.ident("self"), f.ident("dst")], [f.text("Header")]
+        )
+        fn = f.function(
+            "OnPageReset",
+            [f.assign("temp", f.ident("key")), call, framework, f.keymap(f.ident("temp"))],
+            locals_=[("temp", "Int")],
+        )
+        menu = f.object(
+            [("", [fn])],
+            fields=[
+                f.field("key", "Int", f.integer(30)),
+                f.field("controller", "Controller", b"\x00"),
+            ],
+        )
+        recursive = f.call(23, [f.ident("ChangeKey"), f.ident("self"), f.ident("dst")], [])
+        controller = f.object(
+            [("", [f.function("ChangeKey", [recursive, b"\x1a\x00"])])],
+            name="Controller",
+            parent="Quest",
+        )
+        base = f.object(
+            [("", [f.function("AddHeaderOption", [])])], name="SKI_ConfigBase", parent="Quest"
+        )
+        (candidate,) = find_keymap_calls(parse_pex(f.file([menu, base, controller])))
+        self.assertEqual(candidate.key_expression.kind, "member")
+
     def test_member_used_directly_cannot_attest_saved_value_if_written(self):
         for write_before in (True, False):
             with self.subTest(write_before=write_before):

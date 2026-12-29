@@ -25,6 +25,7 @@ MAX_CANDIDATES = 4096
 MAX_ANALYSIS_STATES = 200_000
 MAX_METADATA_WORK = 200_000
 MAX_GETTER_INSTRUCTIONS = 16
+MAX_HELPER_DEPTH = 16
 
 _SCALAR_RESULT_OPCODES = frozenset(
     {
@@ -147,6 +148,9 @@ class _Scripts:
         self.getter_results: dict[tuple[str, str], tuple[PexObject, PexFunction] | None] = {}
         self.method_results: dict[tuple[str, str, frozenset[str]], str | None] = {}
         self.instance_results: dict[tuple[str, str], bool] = {}
+        self.helper_results: dict[
+            tuple[str, str, bool], tuple[tuple[PexObject, PexFunction], ...]
+        ] = {}
         for key, obj in self.objects.items():
             self.charge(1 + len(obj.fields) + len(obj.properties) + len(obj.functions))
             fields: dict[str, list[PexField]] = {}
@@ -281,6 +285,32 @@ class _Scripts:
             self.method_results[key] = result
         return self.method_results[key]
 
+    def helper_bodies(self, receiver: str, method: str, static: bool):
+        """Parsed script methods that may execute, without emulating framework/native APIs."""
+        self.charge()
+        key = receiver.casefold(), method, static
+        if key not in self.helper_results:
+            bodies = []
+            for name, obj in self.hierarchy(receiver):
+                if name.casefold() in _FRAMEWORK_BASES:
+                    break
+                if obj is None or method not in self.methods[obj.name.casefold()]:
+                    continue
+                self.charge(len(obj.functions))
+                matches = [
+                    fn
+                    for fn in obj.functions
+                    if fn.accessor is None
+                    and fn.name.casefold() == method
+                    and bool(fn.flags & 1) == static
+                ]
+                bodies.extend((obj, fn) for fn in matches if not fn.flags & 2)
+                # State-specific definitions may fall back to a parent default.
+                if static or any(not fn.state for fn in matches):
+                    break
+            self.helper_results[key] = tuple(bodies)
+        return self.helper_results[key]
+
 
 _BASE_NAMES = {
     "ski_configbase": "SKI_ConfigBase",
@@ -290,6 +320,9 @@ _BASE_NAMES = {
 }
 _SKYUI_BASE = frozenset({"ski_configbase"})
 _REGISTRATION_BASES = frozenset({"form", "alias", "activemagiceffect"})
+_FRAMEWORK_BASES = (
+    frozenset(_BASE_NAMES) | frozenset(_NATIVE_PARENTS) | {"ski_questbase", "globalvariable"}
+)
 
 
 def _receiver_type(
@@ -402,6 +435,8 @@ class _Flow:
         budget: list[int],
         *,
         allow_getters: bool = True,
+        callee_effects: dict[tuple[int, tuple[str, str] | None], bool | None] | None = None,
+        helper_depth: int = 0,
     ) -> None:
         self.scripts = scripts
         self.obj = obj
@@ -417,6 +452,8 @@ class _Flow:
         self.resolved: dict[tuple[Operand | None, int, str], KeyExpression] = {}
         self.member_writes: dict[tuple[str, str], bool] = {}
         self.global_mutation: bool | None = None
+        self.callee_effects = {} if callee_effects is None else callee_effects
+        self.helper_depth = helper_depth
 
     def _member(self, field, kind: str) -> KeyExpression:
         if field and field[1].type.casefold() == kind:
@@ -484,6 +521,81 @@ class _Flow:
                     return True
         return False
 
+    def _call_may_mutate(
+        self, instruction: Instruction, key: tuple[str, str] | None, *, array: bool = False
+    ) -> bool:
+        """Follow parsed helper bodies that could affect the saved locator."""
+        opcode = instruction.opcode
+        if opcode == "CALLSTATIC":
+            receiver = _identifier(instruction.operands[0])
+            method = _identifier(instruction.operands[1])
+        else:
+            receiver = (
+                self.obj.parent
+                if opcode == "CALLPARENT"
+                else _receiver_type(
+                    self.scripts, self.obj, self.local_types, instruction.operands[1]
+                )
+            )
+            method = _identifier(instruction.operands[0])
+        if not receiver or not method:
+            return False
+        if key is not None and not array and not self.scripts.may_share_instance(receiver, key[0]):
+            # A disjoint receiver can still access the object passed to it.
+            if not any(
+                type_ and self.scripts.may_share_instance(type_, key[0])
+                for type_ in (
+                    _receiver_type(self.scripts, self.obj, self.local_types, arg)
+                    for arg in instruction.arguments
+                )
+            ):
+                return False
+        receivers = [receiver]
+        if opcode == "CALLMETHOD":
+            # A base-typed receiver may dispatch to a known derived override.
+            for candidate in (self.obj.name, key[0] if key is not None else self.obj.name):
+                if candidate.casefold() != receiver.casefold() and any(
+                    name.casefold() == receiver.casefold()
+                    for name, _ in self.scripts.hierarchy(candidate)
+                ):
+                    receivers.append(candidate)
+        for receiver_type in receivers:
+            for obj, fn in self.scripts.helper_bodies(
+                receiver_type, method.casefold(), opcode == "CALLSTATIC"
+            ):
+                cache_key = id(fn), key
+                if cache_key in self.callee_effects:
+                    if self.callee_effects[cache_key] is not False:
+                        return True  # Mutation or an in-progress recursive analysis.
+                    continue
+                if (
+                    self.helper_depth >= MAX_HELPER_DEPTH
+                    or len(self.callee_effects) >= MAX_DEF_USE_STATES
+                    or not fn.instructions
+                    or self.budget[0] < len(fn.instructions)
+                ):
+                    return True
+                self.budget[0] -= len(fn.instructions)
+                self.callee_effects[cache_key] = None
+                flow = _Flow(
+                    self.scripts,
+                    obj,
+                    fn,
+                    self.budget,
+                    callee_effects=self.callee_effects,
+                    helper_depth=self.helper_depth + 1,
+                )
+                if flow.graph is None:
+                    result = True
+                elif key is None:
+                    result = flow._may_mutate_global_value()
+                else:
+                    result = flow._may_write_member(*key)
+                self.callee_effects[cache_key] = result
+                if result:
+                    return True
+        return False
+
     def _may_write_member(self, declaring_script: str, member: str) -> bool:
         """Reject a saved locator if this function may modify its backing field.
 
@@ -517,6 +629,11 @@ class _Flow:
                     if any(self._may_alias_array_member(target, index) for target in targets):
                         written = True
                         break
+                if instruction.opcode in _CALL_OPCODES and self._call_may_mutate(
+                    instruction, key, array=array
+                ):
+                    written = True
+                    break
                 if instruction.opcode != "PROPSET":
                     continue
                 name, receiver, _ = instruction.operands
@@ -575,6 +692,9 @@ class _Flow:
         for index in reachable:
             instruction = self.function.instructions[index]
             opcode = instruction.opcode
+            if opcode in _CALL_OPCODES and self._call_may_mutate(instruction, None):
+                self.global_mutation = True
+                return True
             name = (
                 (_identifier(instruction.operands[0]) or "").casefold()
                 if instruction.operands

@@ -235,6 +235,28 @@ class TestGenericSaveScanner(unittest.TestCase):
         (limit,) = [c for c in result.cant_read if c.mod == "Plain"]
         self.assertFalse(limit.partial)
 
+    def test_parsed_helper_may_change_saved_member_after_copy(self):
+        saved = papyrus_save(
+            [("Sample", "", [("key", "Int")])], [(1, "Sample", 1)], [(1, [(3, 44)])], forms=(FORM,)
+        )
+        f = KeymapFixture()
+        call = f.call(23, [f.ident("ChangeKey"), f.ident("self"), f.ident("dst")], [])
+        fn = f.function(
+            "OnPageReset",
+            [f.assign("temp", f.ident("key")), call, f.keymap(f.ident("temp"))],
+            locals_=[("temp", "Int")],
+        )
+        helper = f.function("ChangeKey", [f.assign("key", f.integer(44)), b"\x1a\x00"])
+        pex = f.file(
+            [f.object([("", [fn, helper])], fields=[f.field("key", "Int", f.integer(30))])]
+        )
+        result = self._scan(
+            {"mods/Plain/Scripts/Sample.pex": pex, "saves/Generic.ess": complete_ess(saved)}
+        )
+        self.assertFalse(any(b.mod == "Plain" for b in result.binds))
+        (limit,) = [c for c in result.cant_read if c.mod == "Plain"]
+        self.assertFalse(limit.partial)
+
     def test_jsonutil_saved_filename_after_property_change_is_not_confirmed(self):
         member = "::Filename_var"
         api = PexFixture()
