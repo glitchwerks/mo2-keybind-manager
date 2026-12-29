@@ -9,6 +9,7 @@ live ``IOrganizer``; ``DirVfs`` serves a plain folder tree for tests::
       game/...                   optional: base game Data (origin "Game")
       gameroot/...               optional: the game folder itself (ENB, ReShade)
       custom/ControlMap_Custom.txt   optional in-game remaps
+      archives.txt               optional explicit active archive manifest
 
 Files that live in the game folder, outside Data (enblocal.ini, ReShade.ini),
 come from ``root_files``: a Root Builder ``Root/`` folder in Overwrite or an
@@ -22,6 +23,9 @@ from __future__ import annotations
 
 import fnmatch
 import os
+import stat
+from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -32,6 +36,11 @@ GAME = "Game"
 GAME_ROOT = "Game root"
 ROOT_BUILDER_DIR = "Root"  # Root Builder deploys <mod>/Root/* to the game folder
 MOD_ACTIVE = 0x2  # mobase.ModState.ACTIVE
+MAX_ARCHIVES = 1024
+MAX_ARCHIVE_COPIES = 4 * MAX_ARCHIVES
+MAX_ARCHIVE_LIST_BYTES = 1024 * 1024
+MAX_DATA_PATH_LENGTH = 1024
+MAX_DATA_LAYERS = 10_000
 
 
 @dataclass(frozen=True)
@@ -65,6 +74,21 @@ class Vfs(Protocol):
 
     def root_files(self, name: str) -> list[FileCopy]:
         """Every copy of a game-folder file, winner first; empty when absent."""
+
+    def data_layers(self) -> list[FileCopy]:
+        """Absolute physical Data roots, winner first, for worker-side lookup."""
+
+    def data_file(self, vfs_path: str) -> list[FileCopy]:
+        """Exact bounded loose Data lookup, ordered by captured priority."""
+
+    def archive_names(self) -> tuple[str, ...]:
+        """The profile's complete declared active BSA filename list."""
+
+    def archive_files(self) -> list[FileCopy]:
+        """Every declared active BSA winner, or an error for incomplete scope."""
+
+    def archive_copies(self) -> list[list[FileCopy]]:
+        """Physical copies of each declared active BSA, in manifest and priority order."""
 
 
 def norm(vfs_path: str) -> str:
@@ -115,6 +139,158 @@ def _find_ci(folder: str, name: str) -> str:
     return ""
 
 
+def _data_parts(vfs_path: str) -> tuple[str, ...]:
+    """Validate a canonical relative Data filename before visiting the disk."""
+    if not vfs_path or len(vfs_path) > MAX_DATA_PATH_LENGTH:
+        raise ValueError("Invalid Data filename length")
+    parts = tuple(vfs_path.replace("\\", "/").split("/"))
+    # Windows device aliases must not become file lookups, even with extensions.
+    devices = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+    devices.update(f"{port}{i}" for port in ("COM", "LPT") for i in "123456789¹²³")
+    if any(
+        not part
+        or part in (".", "..")
+        or part.endswith((".", " "))
+        or part.split(".", 1)[0].upper() in devices
+        or any(ord(c) < 32 or c in ':*?"<>|' for c in part)
+        for part in parts
+    ):
+        raise ValueError("Invalid relative Data filename")
+    return parts
+
+
+def _directory_layer(path: str, origin: str, *, optional: bool = False) -> FileCopy | None:
+    """Capture a physical root, resolving a deliberately configured junction."""
+    if not path or not os.path.isabs(path):
+        raise ValueError("Data layer is not an absolute path")
+    try:
+        real = os.path.realpath(path, strict=True)
+        mode = os.stat(real).st_mode
+    except FileNotFoundError:
+        if optional:
+            return None
+        raise
+    if not stat.S_ISDIR(mode):
+        raise ValueError("Data layer is not a directory")
+    return FileCopy(real, origin)
+
+
+def _confined(path: str, root: str, *, directory: bool) -> str:
+    """Validate a selected component; a broken or escaping link is an error."""
+    real = os.path.realpath(path, strict=True)
+    if not _under(real, root):
+        raise ValueError("Data source resolves outside its layer")
+    mode = os.stat(real).st_mode
+    if not (stat.S_ISDIR(mode) if directory else stat.S_ISREG(mode)):
+        raise ValueError("Data source has an unexpected file type")
+    return real
+
+
+def _data_copy(layer: FileCopy, parts: tuple[str, ...]) -> FileCopy | None:
+    """Find one path in a root, without masking inaccessible or ambiguous entries."""
+    root = os.path.realpath(layer.real_path, strict=True)
+    if os.path.normcase(root) != os.path.normcase(layer.real_path):
+        raise ValueError("Data layer changed after capture")
+    folder = root
+    for i, part in enumerate(parts):
+        with os.scandir(folder) as entries:
+            matches = [entry.path for entry in entries if entry.name.casefold() == part.casefold()]
+        if len(matches) > 1:
+            raise ValueError("Ambiguous case-insensitive Data source")
+        if not matches:
+            return None
+        folder = _confined(matches[0], root, directory=i < len(parts) - 1)
+    return FileCopy(folder, layer.origin)
+
+
+def lookup_data_file(layers: Iterable[FileCopy], vfs_path: str) -> list[FileCopy]:
+    """Resolve exact loose Data copies in priority order, with no VFS API calls."""
+    parts = _data_parts(vfs_path)
+    out = []
+    for layer in layers:
+        copy = _data_copy(layer, parts)
+        if copy is not None:
+            out.append(copy)
+    return out
+
+
+def _validate_archive_names(names: Iterable[str]) -> tuple[str, ...]:
+    out = []
+    seen = set()
+    for name in names:
+        parts = _data_parts(name)
+        key = name.casefold()
+        if len(parts) != 1 or not key.endswith(".bsa") or key in seen:
+            raise ValueError("Invalid or duplicate active BSA archive name")
+        if len(out) == MAX_ARCHIVES:
+            raise ValueError("Active BSA manifest exceeds limit")
+        seen.add(key)
+        out.append(name)
+    return tuple(out)
+
+
+def _read_archive_names(path: str, *, optional: bool = False) -> tuple[str, ...]:
+    """Read the declared active archive list and reject malformed manifests."""
+    try:
+        with open(path, "rb") as stream:
+            data = stream.read(MAX_ARCHIVE_LIST_BYTES + 1)
+    except FileNotFoundError:
+        if optional:
+            return ()
+        raise
+    if len(data) > MAX_ARCHIVE_LIST_BYTES:
+        raise ValueError("Active BSA manifest exceeds size limit")
+    return _validate_archive_names(
+        line.strip() for line in data.decode("utf-8-sig").splitlines() if line.strip()
+    )
+
+
+def lookup_archive_files(
+    layers: Iterable[FileCopy], archive_names: Iterable[str]
+) -> list[FileCopy]:
+    """Resolve the manifest's loose BSA winners with a single pass over each root."""
+    return [group[0] for group in lookup_archive_copies(layers, archive_names, winners_only=True)]
+
+
+def lookup_archive_copies(
+    layers: Iterable[FileCopy], archive_names: Iterable[str], *, winners_only: bool = False
+) -> list[list[FileCopy]]:
+    """Resolve bounded archive copies by manifest name, highest-priority copy first.
+
+    Lower copies supply provenance even though they do not supply active payloads.
+    Winners-only lookups stop once every active archive has a winning file.
+    """
+    names = _validate_archive_names(archive_names)
+    pending = {name.casefold() for name in names}
+    groups: dict[str, list[FileCopy]] = {name.casefold(): [] for name in names}
+    copy_count = 0
+    for layer in layers:
+        if not pending:
+            break
+        root = os.path.realpath(layer.real_path, strict=True)
+        if os.path.normcase(root) != os.path.normcase(layer.real_path):
+            raise ValueError("Data layer changed after capture")
+        matches = defaultdict(list)
+        with os.scandir(root) as entries:
+            for entry in entries:
+                if entry.name.casefold() in pending:
+                    matches[entry.name.casefold()].append(entry.path)
+        for key, paths in matches.items():
+            if len(paths) != 1:
+                kind = "winner" if winners_only else "copy"
+                raise ValueError(f"Ambiguous active BSA {kind}")
+            if copy_count >= MAX_ARCHIVE_COPIES:
+                raise ValueError("Active BSA copy count exceeds limit")
+            groups[key].append(FileCopy(_confined(paths[0], root, directory=False), layer.origin))
+            copy_count += 1
+            if winners_only:
+                pending.remove(key)
+    missing = sum(not group for group in groups.values())
+    if missing:
+        raise ValueError(f"Active BSA manifest unresolved ({missing} missing archives)")
+    return list(groups.values())
+
+
 def set_in_for(vfs: Vfs, vfs_path: str, real_path: str) -> SetIn:
     """Overwrite, Mod default (MCM/Config) or Mod file, from the real path."""
     if _under(real_path, vfs.overwrite_root()):
@@ -132,9 +308,15 @@ class DirVfs:
     """
 
     def __init__(
-        self, root: str, priority: list[str] | None = None, load_order: tuple[str, ...] = ()
+        self,
+        root: str,
+        priority: list[str] | None = None,
+        load_order: tuple[str, ...] = (),
+        *,
+        archives: tuple[str, ...] | None = None,
     ):
         self.load_order = load_order
+        self._archives = archives
         self.root = os.path.abspath(root)
         mods_dir = os.path.join(self.root, "mods")
         names = sorted(os.listdir(mods_dir)) if os.path.isdir(mods_dir) else []
@@ -202,6 +384,31 @@ class DirVfs:
         if path:
             out.append(FileCopy(path, GAME_ROOT))
         return out
+
+    def data_layers(self) -> list[FileCopy]:
+        """Capture present fixture roots in the same order as loose VFS lookup."""
+        if len(self._layers) > MAX_DATA_LAYERS:
+            raise ValueError("Data layer count exceeds limit")
+        out = []
+        for origin, base in self._layers:
+            layer = _directory_layer(base, origin, optional=origin in (OVERWRITE, GAME))
+            if layer is not None:
+                out.append(layer)
+        return out
+
+    def data_file(self, vfs_path: str) -> list[FileCopy]:
+        return lookup_data_file(self.data_layers(), vfs_path)
+
+    def archive_names(self) -> tuple[str, ...]:
+        if self._archives is not None:
+            return _validate_archive_names(self._archives)
+        return _read_archive_names(os.path.join(self.root, "archives.txt"), optional=True)
+
+    def archive_files(self) -> list[FileCopy]:
+        return lookup_archive_files(self.data_layers(), self.archive_names())
+
+    def archive_copies(self) -> list[list[FileCopy]]:
+        return lookup_archive_copies(self.data_layers(), self.archive_names())
 
 
 def profile_saves(organizer, profile: str) -> list[str]:
@@ -328,3 +535,60 @@ class OrganizerVfs:
         if path:
             out.append(FileCopy(path, GAME_ROOT))
         return out
+
+    def data_layers(self) -> list[FileCopy]:
+        """Capture physical active mod roots, keeping foreign files under Game."""
+        game = self._org.managedGame().dataDirectory().absolutePath()
+        game_layer = _directory_layer(game, GAME)
+        assert game_layer is not None
+        mod_list = self._org.modList()
+        out = []
+        overwrite = _directory_layer(self._org.overwritePath(), OVERWRITE, optional=True)
+        if overwrite is not None:
+            out.append(overwrite)
+        seen = {os.path.normcase(game_layer.real_path)}
+        if overwrite is not None:
+            seen.add(os.path.normcase(overwrite.real_path))
+        for mod in reversed(mod_list.allModsByProfilePriority()):
+            if not mod_list.state(mod) & MOD_ACTIVE:
+                continue
+            entry = mod_list.getMod(mod)
+            # These automatic MO2 entries do not represent independent mod roots.
+            if entry is not None and any(
+                getattr(entry, check, lambda: False)()
+                for check in ("isForeign", "isOverwrite", "isBackup", "isSeparator")
+            ):
+                continue
+            base = (
+                entry.absolutePath()
+                if entry is not None
+                else os.path.join(self._org.modsPath(), mod)
+            )
+            layer = _directory_layer(base, mod_list.displayName(mod))
+            assert layer is not None
+            key = os.path.normcase(layer.real_path)
+            if key in seen:
+                raise ValueError("Multiple active Data layers resolve to the same directory")
+            seen.add(key)
+            out.append(layer)
+            if len(out) >= MAX_DATA_LAYERS:
+                raise ValueError("Data layer count exceeds limit")
+        out.append(game_layer)
+        return out
+
+    def data_file(self, vfs_path: str) -> list[FileCopy]:
+        return lookup_data_file(self.data_layers(), vfs_path)
+
+    def archive_names(self) -> tuple[str, ...]:
+        names = _read_archive_names(
+            os.path.join(self._org.profile().absolutePath(), "archives.txt")
+        )
+        if not names:
+            raise ValueError("No active BSA archives declared for the profile")
+        return names
+
+    def archive_files(self) -> list[FileCopy]:
+        return lookup_archive_files(self.data_layers(), self.archive_names())
+
+    def archive_copies(self) -> list[list[FileCopy]]:
+        return lookup_archive_copies(self.data_layers(), self.archive_names())

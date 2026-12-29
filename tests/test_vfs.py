@@ -1,5 +1,8 @@
 import os
 import unittest
+from contextlib import nullcontext
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from keybind_manager.model import SetIn
 from keybind_manager.vfs import (
@@ -70,6 +73,170 @@ class TestDirVfs(unittest.TestCase):
             copies = DirVfs(root, ["Low", "High"]).root_files("enblocal.ini")
         self.assertEqual([c.origin for c in copies], [OVERWRITE, "High", "Low", GAME_ROOT])
 
+    def test_exact_data_file_priority_and_case(self):
+        files = {
+            "game/SKSE/Plugins/StorageUtilData/Keys.json": "g",
+            "mods/Low/skse/plugins/storageutildata/keys.JSON": "l",
+            "mods/High/SKSE/Plugins/StorageUtilData/keys.json": "h",
+            "overwrite/SKSE/Plugins/StorageUtilData/Keys.json": "o",
+        }
+        with TempTree(files) as root:
+            vfs = DirVfs(root, ["Low", "High"])
+            copies = vfs.data_file("skse/PLUGINS/StorageUtilData/keys.json")
+            self.assertEqual([c.origin for c in copies], [OVERWRITE, "High", "Low", GAME])
+            self.assertEqual(vfs.data_file("SKSE/Plugins/StorageUtilData/missing.json"), [])
+
+    def test_invalid_data_paths_are_refused(self):
+        with TempTree({"mods/A/data.json": ""}) as root:
+            vfs = DirVfs(root)
+            for path in (
+                "../data.json",
+                "/data.json",
+                "C:/data.json",
+                "x//data.json",
+                "NUL.json",
+                "data.json.",
+            ):
+                with self.subTest(path=path), self.assertRaises(ValueError):
+                    vfs.data_file(path)
+
+    def test_data_lookup_does_not_fall_through_inaccessible_layer(self):
+        with TempTree({"mods/A/keys.json": "a", "overwrite/keys.json": "o"}) as root:
+            vfs = DirVfs(root)
+            real_scandir = os.scandir
+
+            def scan(folder):
+                if os.path.basename(folder).casefold() == "overwrite":
+                    raise PermissionError("inaccessible winner")
+                return real_scandir(folder)
+
+            with patch("keybind_manager.vfs.os.scandir", side_effect=scan):
+                with self.assertRaises(PermissionError):
+                    vfs.data_file("keys.json")
+
+    def test_data_lookup_rejects_escape_even_with_lower_valid_file(self):
+        with TempTree({"mods/A/keys.json": "a", "outside.json": "private"}) as root:
+            overwrite = os.path.join(root, "overwrite")
+            os.mkdir(overwrite)
+            try:
+                os.symlink(os.path.join(root, "outside.json"), os.path.join(overwrite, "keys.json"))
+            except OSError as exc:
+                self.skipTest(f"Symbolic links unavailable: {exc.strerror}")
+            with self.assertRaisesRegex(ValueError, "outside its layer"):
+                DirVfs(root).data_file("keys.json")
+
+    def test_data_lookup_and_archive_winners_reject_case_ambiguity(self):
+        with TempTree({"mods/A/keys.json": "a", "overwrite/keys.json": "o"}) as root:
+            vfs = DirVfs(root, archives=("A.bsa",))
+            real_scandir = os.scandir
+
+            def scan(folder):
+                if os.path.basename(folder).casefold() == "overwrite":
+                    return nullcontext(
+                        [
+                            SimpleNamespace(name=name, path=os.path.join(folder, name))
+                            for name in ("keys.json", "KEYS.JSON", "A.bsa", "a.BSA")
+                        ]
+                    )
+                return real_scandir(folder)
+
+            with patch("keybind_manager.vfs.os.scandir", side_effect=scan):
+                with self.assertRaisesRegex(ValueError, "Ambiguous case-insensitive"):
+                    vfs.data_file("keys.json")
+                with self.assertRaisesRegex(ValueError, "Ambiguous active BSA winner"):
+                    vfs.archive_files()
+
+    def test_archive_manifest_requires_exact_winners(self):
+        files = {
+            "archives.txt": "A.bsa\nB.BSA\nG.bsa\n",
+            "mods/Low/a.BSA": "l",
+            "mods/High/B.bsa": "h",
+            "overwrite/A.bsa": "o",
+            "game/g.BSA": "g",
+            "mods/High/Unused.bsa": "inactive archive",
+        }
+        with TempTree(files) as root:
+            vfs = DirVfs(root, ["Low", "High"])
+            self.assertEqual(vfs.archive_names(), ("A.bsa", "B.BSA", "G.bsa"))
+            self.assertEqual([c.origin for c in vfs.archive_files()], [OVERWRITE, "High", GAME])
+            self.assertEqual(
+                [[c.origin for c in group] for group in vfs.archive_copies()],
+                [[OVERWRITE, "Low"], ["High"], [GAME]],
+            )
+            self.assertEqual(DirVfs(root, archives=()).archive_files(), [])
+            self.assertEqual(DirVfs(root, archives=()).archive_copies(), [])
+            with self.assertRaisesRegex(ValueError, "missing archives"):
+                DirVfs(root, archives=("A.bsa", "missing.bsa")).archive_files()
+            with self.assertRaisesRegex(ValueError, "missing archives"):
+                DirVfs(root, archives=("A.bsa", "missing.bsa")).archive_copies()
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                DirVfs(root, archives=("A.bsa", "a.BSA")).archive_files()
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                DirVfs(root, archives=("A.bsa", "a.BSA")).archive_copies()
+            with self.assertRaises(ValueError):
+                DirVfs(root, archives=("../A.bsa",)).archive_files()
+            with self.assertRaises(ValueError):
+                DirVfs(root, archives=("../A.bsa",)).archive_copies()
+
+    def test_archive_copies_searches_lower_layers_for_ambiguity(self):
+        with TempTree({"mods/Low/A.bsa": "", "overwrite/a.BSA": ""}) as root:
+            vfs = DirVfs(root, archives=("A.bsa",))
+            real_scandir = os.scandir
+
+            def scan(folder):
+                if os.path.basename(folder).casefold() == "low":
+                    return nullcontext(
+                        [
+                            SimpleNamespace(name=name, path=os.path.join(folder, name))
+                            for name in ("A.bsa", "a.BSA")
+                        ]
+                    )
+                return real_scandir(folder)
+
+            with patch("keybind_manager.vfs.os.scandir", side_effect=scan):
+                self.assertEqual([c.origin for c in vfs.archive_files()], [OVERWRITE])
+                with self.assertRaisesRegex(ValueError, "Ambiguous active BSA"):
+                    vfs.archive_copies()
+
+    def test_archive_copies_rejects_invalid_lower_source_type(self):
+        files = {"mods/Low/A.bsa/child": "", "overwrite/a.BSA": ""}
+        with TempTree(files) as root:
+            vfs = DirVfs(root, archives=("A.bsa",))
+            self.assertEqual([c.origin for c in vfs.archive_files()], [OVERWRITE])
+            with self.assertRaisesRegex(ValueError, "unexpected file type"):
+                vfs.archive_copies()
+
+    def test_archive_copies_rejects_lower_escaping_link(self):
+        files = {"mods/Low/other.txt": "", "overwrite/a.BSA": "", "outside.bsa": ""}
+        with TempTree(files) as root:
+            link = os.path.join(root, "mods", "Low", "A.bsa")
+            try:
+                os.symlink(os.path.join(root, "outside.bsa"), link)
+            except OSError as exc:
+                self.skipTest(f"Symbolic links unavailable: {exc.strerror}")
+            vfs = DirVfs(root, archives=("A.bsa",))
+            self.assertEqual([c.origin for c in vfs.archive_files()], [OVERWRITE])
+            with self.assertRaisesRegex(ValueError, "outside its layer"):
+                vfs.archive_copies()
+
+    def test_archive_copies_are_bounded_and_lookup_visits_each_root_once(self):
+        files = {"mods/Low/A.bsa": "", "mods/High/A.bsa": "", "mods/High/B.bsa": ""}
+        with TempTree(files) as root:
+            vfs = DirVfs(root, ["Low", "High"], archives=("A.bsa", "B.bsa"))
+            with patch("keybind_manager.vfs.os.scandir", wraps=os.scandir) as scan:
+                self.assertEqual(
+                    [[c.origin for c in group] for group in vfs.archive_copies()],
+                    [["High", "Low"], ["High"]],
+                )
+            self.assertEqual(scan.call_count, 2)
+            with patch("keybind_manager.vfs.MAX_ARCHIVE_COPIES", 2):
+                with self.assertRaisesRegex(ValueError, "copy count exceeds limit"):
+                    vfs.archive_copies()
+
+    def test_archive_presence_without_manifest_does_not_establish_scope(self):
+        with TempTree({"game/A.bsa": ""}) as root:
+            self.assertEqual(DirVfs(root).archive_files(), [])
+
 
 class _Dir:
     def __init__(self, path):
@@ -88,6 +255,9 @@ class _Game:
 
     def documentsDirectory(self):
         return _Dir(os.path.join(self.root, "docs"))
+
+    def dataDirectory(self):
+        return _Dir(os.path.join(self.root, "game"))
 
 
 class _Mod:
@@ -131,8 +301,55 @@ class _Organizer:
     def modsPath(self):
         return os.path.join(self.root, "mods")
 
+    def profile(self):
+        return _Dir(os.path.join(self.root, "profile"))
+
 
 class TestOrganizerVfsOutsideData(unittest.TestCase):
+    def test_save_sources_use_active_roots_and_manifest(self):
+        files = {
+            "game/Vanilla.bsa": "",
+            "game/keys.json": "",
+            "mods/Off/Hidden.bsa": "",
+            "mods/Off/keys.json": "",
+            "mods/Low/Active.bsa": "",
+            "mods/Low/keys.json": "",
+            "mods/High/active.BSA": "",
+            "mods/High/Keys.json": "",
+            "overwrite/keys.json": "",
+            "profile/archives.txt": "Vanilla.bsa\nActive.bsa\n",
+        }
+        with TempTree(files) as root:
+            vfs = OrganizerVfs(_Organizer(root, {"Off": False, "Low": True, "High": True}))
+            self.assertEqual(
+                [c.origin for c in vfs.data_file("keys.json")], [OVERWRITE, "High", "Low", GAME]
+            )
+            self.assertEqual([c.origin for c in vfs.archive_files()], [GAME, "High"])
+            self.assertEqual(
+                [[c.origin for c in group] for group in vfs.archive_copies()],
+                [[GAME], ["High", "Low"]],
+            )
+            with open(
+                os.path.join(root, "profile", "archives.txt"), "a", encoding="utf-8"
+            ) as stream:
+                stream.write("Hidden.bsa\n")
+            with self.assertRaisesRegex(ValueError, "missing archives"):
+                vfs.archive_files()
+
+    def test_foreign_mod_is_not_a_second_game_data_root(self):
+        with TempTree({"game/Vanilla.bsa": "", "profile/archives.txt": "Vanilla.bsa\n"}) as root:
+            org = _Organizer(root, {"Unmanaged: Vanilla": True})
+
+            class Foreign(_Mod):
+                def isForeign(self):
+                    return True
+
+            foreign = Foreign(os.path.join(root, "game"))
+            with patch.object(org._mods, "getMod", return_value=foreign):
+                vfs = OrganizerVfs(org)
+                self.assertEqual([layer.origin for layer in vfs.data_layers()], [GAME])
+                self.assertEqual([copy.origin for copy in vfs.archive_files()], [GAME])
+
     def test_only_active_profile_or_shared_saves_are_listed(self):
         from keybind_manager.vfs import profile_saves
 

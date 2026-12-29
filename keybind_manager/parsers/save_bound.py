@@ -19,24 +19,30 @@ BASE_SCRIPTS = {"ski_configbase.pex", "mcm_configbase.pex"}
 REASON = "plain SkyUI MCM: keys are stored in the save, check them in-game"
 
 
+def helper_owners(vfs: Vfs) -> set[str]:
+    """Identify owners whose MCM Helper declarations take precedence."""
+    owners = set()
+    for folder in vfs.list_dirs(CONFIG_ROOT):
+        for fn in ("config.json", "keybinds.json", "settings.ini"):
+            owner = owner_of(vfs, f"{CONFIG_ROOT}/{folder}/{fn}")
+            if owner:
+                owners.add(owner)
+    return owners
+
+
 class SaveBoundParser:
     name = KIND
 
     def parse(self, vfs: Vfs) -> ParseResult:
         result = ParseResult()
-        helper_owners = set()
-        for folder in vfs.list_dirs(CONFIG_ROOT):
-            for fn in ("config.json", "keybinds.json", "settings.ini"):
-                owner = owner_of(vfs, f"{CONFIG_ROOT}/{folder}/{fn}")
-                if owner:
-                    helper_owners.add(owner)
+        excluded = helper_owners(vfs)
         flagged = []
         for vfs_path in vfs.find("Scripts", "*.pex"):
             if vfs_path.rsplit("/", 1)[-1].casefold() in BASE_SCRIPTS:
                 continue
             copies = vfs.origins(vfs_path)
             owner = copies[-1].origin if copies else None
-            if not owner or owner in helper_owners or owner in flagged:
+            if not owner or owner in excluded or owner in flagged:
                 continue
             try:
                 with open(copies[0].real_path, "rb") as f:

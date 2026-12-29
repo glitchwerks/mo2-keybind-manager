@@ -19,6 +19,7 @@ class SetIn(Enum):
 
     MOD_DEFAULT = "Mod default"  # MCM/Config/<Mod>/... shipped default
     PLUGIN_DEFAULT = "Plugin default"  # initial value on a Papyrus script
+    SCRIPT_DECLARATION = "Script declaration"  # non-editable compiled Papyrus provenance
     SAVE = "Save game"  # selected Skyrim ESS or its SKSE co-save
     MOD_FILE = "Mod file"  # any other file inside a mod folder
     OVERWRITE = "Overwrite"  # MO2's Overwrite folder (MCM user files)
@@ -83,7 +84,11 @@ class SourceRef:
     @property
     def can_open(self) -> bool:
         """Only offer the text editor for sources it can display."""
-        return bool(self.real_path) and self.set_in not in (SetIn.PLUGIN_DEFAULT, SetIn.SAVE)
+        return bool(self.real_path) and self.set_in not in (
+            SetIn.PLUGIN_DEFAULT,
+            SetIn.SCRIPT_DECLARATION,
+            SetIn.SAVE,
+        )
 
 
 @dataclass(frozen=True)
@@ -129,6 +134,7 @@ class CantRead:
     mod: str
     reason: str
     picker_note: str = ""
+    partial: bool = False  # at least one control was recovered; other controls remain uncertain
 
 
 @dataclass

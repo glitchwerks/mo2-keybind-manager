@@ -80,7 +80,7 @@ class TestSaveKeys(unittest.TestCase):
             files["saves/Hero.ess"] = data
         with TempTree(files) as root:
             path = Path(root, "saves/Hero.ess")
-            snap = capture(DirVfs(root, load_order=("OBody.esp",)))
+            snap = capture(DirVfs(root, load_order=("OBody.esp",)), include_save_sources=True)
             result = scan(snap, save_path=str(path), profile="NAC")
             if data is not None:
                 self.assertEqual(path.read_bytes(), data)

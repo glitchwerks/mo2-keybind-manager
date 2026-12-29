@@ -18,7 +18,16 @@ import fnmatch
 
 from .parsers import enb, plugin_defaults, reshade
 from .parsers.mcm_common import CONFIG_ROOT
-from .vfs import FileCopy, PluginFiles, Vfs, norm, read_error
+from .vfs import (
+    FileCopy,
+    PluginFiles,
+    Vfs,
+    lookup_archive_copies,
+    lookup_archive_files,
+    lookup_data_file,
+    norm,
+    read_error,
+)
 
 # (folder, pattern): files directly in the folder whose every copy is kept.
 FOLDERS = (
@@ -59,6 +68,9 @@ class SnapshotVfs:
         self.plugins: dict[str, PluginFiles] = {}
         self.plugin_rules = plugin_defaults.load_rules()
         self.plugin_errors: dict[str, str] = {}
+        self._data_layers: list[FileCopy] | None = None
+        self._archive_names: tuple[str, ...] | None = None
+        self._save_source_errors: dict[str, str] = {}
 
     def plugin_files(self, declaring: str) -> PluginFiles:
         """Return the captured load order without calling the organizer."""
@@ -106,8 +118,34 @@ class SnapshotVfs:
             self.misses.add(f"root_files({name})")
         return list(self._roots.get(key, []))
 
+    def data_layers(self) -> list[FileCopy]:
+        """Return only the physical Data roots captured on the organizer thread."""
+        if "data_layers" in self._save_source_errors:
+            raise ValueError(self._save_source_errors["data_layers"])
+        if self._data_layers is None:
+            self.misses.add("data_layers()")
+            raise ValueError("Data layers not captured")
+        return list(self._data_layers)
 
-def capture(vfs: Vfs) -> SnapshotVfs:
+    def data_file(self, vfs_path: str) -> list[FileCopy]:
+        return lookup_data_file(self.data_layers(), vfs_path)
+
+    def archive_names(self) -> tuple[str, ...]:
+        if "archive_names" in self._save_source_errors:
+            raise ValueError(self._save_source_errors["archive_names"])
+        if self._archive_names is None:
+            self.misses.add("archive_names()")
+            raise ValueError("Active BSA manifest not captured")
+        return self._archive_names
+
+    def archive_files(self) -> list[FileCopy]:
+        return lookup_archive_files(self.data_layers(), self.archive_names())
+
+    def archive_copies(self) -> list[list[FileCopy]]:
+        return lookup_archive_copies(self.data_layers(), self.archive_names())
+
+
+def capture(vfs: Vfs, *, include_save_sources: bool = False) -> SnapshotVfs:
     """Ask ``vfs`` (on its own thread) for everything the parsers read."""
     files: dict[str, list[FileCopy]] = {}
     names: dict[str, str] = {}
@@ -145,4 +183,15 @@ def capture(vfs: Vfs) -> SnapshotVfs:
             snap.plugins[name] = vfs.plugin_files(name)
         except Exception as exc:  # Keep unrelated sources available.
             snap.plugin_errors[name] = read_error(exc)
+    if include_save_sources:
+        # Only copy active layer roots and the declared archive names. The worker
+        # resolves physical BSA winners and exact JSON paths from these records.
+        try:
+            snap._data_layers = list(vfs.data_layers())
+        except Exception as exc:  # Keep unrelated sources available.
+            snap._save_source_errors["data_layers"] = read_error(exc)
+        try:
+            snap._archive_names = tuple(vfs.archive_names())
+        except Exception as exc:  # Keep loose Data evidence available.
+            snap._save_source_errors["archive_names"] = read_error(exc)
     return snap

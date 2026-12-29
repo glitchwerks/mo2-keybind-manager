@@ -74,12 +74,15 @@ confirm a key (`keybind_manager/vfs.py:L204-L222`,
 `keybind_manager/ui/dialog.py:L498-L524`, `tests/test_save_keys.py:L78-L128`,
 `tests/test_plugin_defaults.py:L284-L311`, `tests/test_hotkey_handlers.py:L201-L215`).
 
-The save-bound MCM detector looks for script evidence to flag possible gaps.
-It does not decode arbitrary SkyUI controls. A confirmed save row removes
-the matching generic limitation for its owner. MCM Helper keymaps backed by
-GlobalValue or PropertyValue have a separate limitation
-(`keybind_manager/parsers/save_bound.py:L14-L49`,
-`keybind_manager/scanner.py:L80-L83`, `keybind_manager/parsers/mcm_keymaps.py:L101-L108`).
+The save-bound MCM detector identifies candidate owners. The selected-save
+worker analyzes winning compiled scripts, including uniquely attributable
+active archive entries, for named SkyUI keymaps. Current values require a
+verified typed saved member, saved global or exact JSON store. MCM Helper
+saved globals and integer auto-properties use their config locator and exact
+attachment. Existing explicit sources retain priority. Plain MCMs with
+recovered controls keep a partial coverage limitation. Helper limitations
+track unresolved declared controls. See [offline key discovery](generic-key-discovery.md)
+and issue [#103](https://github.com/glitchwerks/mo2-keybind-manager/issues/103).
 
 ### Behavior handlers and conflict checks
 

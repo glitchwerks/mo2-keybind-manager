@@ -131,7 +131,9 @@ Overwrite or the plugin itself.
 | Plugin default | Enabled ESP, ESM and ESL quest records | OBody NG's Presets list key, including changes from patches |
 | Save game | Selected Skyrim SE/AE `.ess` | OBody NG's Presets list key for the selected character |
 | Extended Hotkey System (EHS) | Matching `.skse` co-save beside the selected `.ess` | Saved keyboard and mouse Favorites for normal and vampire forms |
-| Can't read | Other plain SkyUI MCMs and `GlobalValue` or `PropertyValue` keymaps | check these keys in game |
+| Papyrus MCM keymaps | Winning loose or archived `.pex`, selected `.ess`, and verified `JsonUtil` stores | named keymaps with a uniquely resolved current integer value |
+| MCM Helper saved keymaps | `config.json`, selected `.ess` and winning script metadata | exact saved globals and verified integer auto-properties |
+| Can't read | Remaining plain SkyUI MCMs and unsupported save-bound keymaps | partially read mods retain their unresolved coverage warning |
 
 **Vanilla controls** appear under the provider of the winning `controlmap.txt`.
 Each copy replaces the whole map. A value of `0xff` leaves that device unbound,
@@ -181,6 +183,15 @@ The setting starts off and is remembered when you close the dialog. A saved
 key always takes precedence, even when it matches the default. **Unbound**
 suppresses the default entirely.
 The mod can still appear under **Known limits** when the saved key is unknown.
+
+Selecting a save also discovers named SkyUI keymap controls from compiled
+Papyrus scripts and reads their uniquely identified saved integer values,
+globals or exact declared JSON stores. MCM Helper's saved global and integer
+auto-property controls use their declared locator. These rows show their
+source and declaration in the details pane. Mods with further possible
+controls remain under **Known limits** as partially read. Script conditions,
+modifiers, ambiguous attachments and custom computed values can require
+in-game verification. No native companion is required.
 
 Select the row to see the declaring plugin, quest, script property and winning
 file. You can show a binary plugin or save in its folder or copy its path.
@@ -289,8 +300,9 @@ and context rules to the resulting rows before user overrides and conflict
 checks. Add synthetic cases to `tests/test_hotkey_handlers.py`.
 
 For SKSE co-saves, use `iter_records` in `keybind_manager/parsers/skse_cosave.py`.
-Pass the plugin ID in on-disk byte order, its expected record count and a
-label for diagnostics. Consume the entire iterator before reporting bindings.
+Pass the plugin ID in on-disk byte order, a label for diagnostics and an exact
+record count when the source has a fixed count. Consume the entire iterator
+before reporting bindings.
 The reader checks container boundaries and skips other plugins. Keep record
 tags, supported versions and payload validation in the mod handler.
 
@@ -325,6 +337,26 @@ Install the pinned Ruff development tool with
 `python -m ruff check .` and `python -m ruff format --check .` before pushing.
 See the [Python standards](docs/CONTRIBUTING.md#python-standards) for conventions
 and the testing instructions for automatic fixes.
+
+### Offline keybind discovery (#103)
+
+Run `python -m tools.probe_cosave_records --help` to inventory all co-save
+record metadata, `python -m tools.probe_key_registrations --help` to inspect
+saved key and control subscriptions against a local MO2 profile, and
+`python -m tools.probe_discovery_coverage --help` to summarize existing local
+registration and MCM observation reports. Use
+`python -m tools.probe_pex_calls --help` to inspect typed calls in candidate
+loose Papyrus scripts, and `python -m tools.probe_pex_saved_values --help`
+to resolve typed member, reference and indexed array candidates against selected saves.
+`python -m tools.probe_pex_coverage --help` compares candidate-level results.
+`python -m tools.probe_jsonutil_keymaps --help` measures typed external JSON controls.
+The PEX diagnostic also accepts a profile archive list and actual game Data
+folder for unique BSA script lookup. `python -m tools.probe_global_keymaps --help`
+resolves typed Papyrus globals from the selected saves, and
+`python -m tools.probe_papyrus_gap_coverage --help` combines the scoped offline
+evidence, including unresolved controls and named saved key values.
+The [offline discovery guide](docs/design/generic-key-discovery.md) covers
+the commands, evidence limits and private diagnostic reports.
 
 ### Testing dialog interactions
 

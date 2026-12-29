@@ -3,13 +3,55 @@
 import json
 import unittest
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 
+from keybind_manager.model import BindStatus, CantRead, ScanResult
 from tests import test_dialog as ui
-from tests.helpers import TempTree
+from tests.helpers import TempTree, bind
 from tests.test_plugin_defaults import BASE, plugin
 from tests.test_save_keys import save_bytes
 from tools import kbm_live_checks as live
+
+
+class TestGenericSavedMetrics(unittest.TestCase):
+    def test_sanitized_metrics_include_all_sources_and_distinct_owners(self):
+        def row(id, kind, code, mod, status=BindStatus.SET_IN_GAME):
+            b = bind(id, code, mod=mod, status=status)
+            return replace(b, source=replace(b.source, kind=kind))
+
+        rows = [
+            row(1, "Papyrus keymap", 24, "Private A"),
+            row(2, "Papyrus keymap", None, "Private A", BindStatus.UNBOUND),
+            row(3, "Papyrus JSON keymap", 25, "Private A"),
+            row(4, "MCM saved keymap", 26, "Private B"),
+            row(5, "MCM keymap", 27, "Private C"),
+        ]
+        result = ScanResult(
+            rows,
+            [],
+            {},
+            cant_read=[
+                CantRead("Private A", "Partial", partial=True),
+                CantRead("Private C", "Partial", partial=True),
+                CantRead("Private B", "Unknown"),
+            ],
+        )
+        metrics = live._generic_saved_metrics(result)
+        self.assertEqual(
+            metrics,
+            {
+                "by_kind": {
+                    "Papyrus keymap": {"rows": 2, "assigned": 1, "unbound": 1, "owners": 1},
+                    "Papyrus JSON keymap": {"rows": 1, "assigned": 1, "unbound": 0, "owners": 1},
+                    "MCM saved keymap": {"rows": 1, "assigned": 1, "unbound": 0, "owners": 1},
+                },
+                "rows": 4,
+                "owners": 2,
+                "partial_owners": 1,
+            },
+        )
+        self.assertNotIn("Private", json.dumps(metrics))
 
 
 @unittest.skipIf(ui.QApplication is None, "PyQt6 not available")
@@ -61,6 +103,7 @@ class TestLiveChecks(unittest.TestCase):
         self.assertEqual(report["blockers"], [])
         self.assertEqual(report["initial_scan"], "pass")
         self.assertEqual(report["baseline"]["binds"], 19)
+        self.assertEqual(report["generic_saved_baseline"], "pass")
         self.assertEqual(report["table_group_folds"], "pass")
         self.assertEqual(report["dense_conflict_headers"], "pass")
         self.assertEqual(report["group_header_widths"], [1280, 1800])
@@ -197,6 +240,9 @@ class TestLiveChecks(unittest.TestCase):
             report = self.run_live(make=make, save=str(path))
             self.assertEqual(report["blockers"], [])
             self.assertEqual(report["save"], "pass")
+            self.assertEqual(report["generic_saved_baseline"], "pass")
+            self.assertEqual(report["generic_saved_clear"], "pass")
+            self.assertEqual(report["generic_saved"]["rows"], 0)
             self.assertGreaterEqual(report["assumed"], 1)
             self.assertEqual(report["replaced_defaults"], 1)
             self.assertGreaterEqual(report["saved_overlaps"], 1)

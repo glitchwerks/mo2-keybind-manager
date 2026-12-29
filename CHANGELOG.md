@@ -5,6 +5,13 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- With a selected save, recover named Papyrus MCM keymaps from verified saved
+  members, globals and JSON stores, plus MCM Helper saved globals and integer
+  auto-properties. Show recovered keys, explicit clears, source evidence and
+  partial coverage in the dialog (#103).
+
 ## [1.6.0] - 2026-12-27
 
 ### Changed

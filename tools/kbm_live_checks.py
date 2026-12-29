@@ -139,6 +139,33 @@ def _totals(d):
     return asdict(summary(d.result))
 
 
+def _generic_saved_metrics(result):
+    from keybind_manager.model import BindStatus
+
+    kinds = ("Papyrus keymap", "Papyrus JSON keymap", "MCM saved keymap")
+    by_kind = {}
+    owners = set()
+    for kind in kinds:
+        rows = [b for b in result.binds if b.source.kind == kind]
+        kind_owners = {b.mod for b in rows}
+        owners.update(kind_owners)
+        by_kind[kind] = {
+            "rows": len(rows),
+            "assigned": sum(
+                b.chord is not None and b.status is BindStatus.SET_IN_GAME for b in rows
+            ),
+            "unbound": sum(b.status is BindStatus.UNBOUND for b in rows),
+            "owners": len(kind_owners),
+        }
+    partial = {c.mod for c in result.cant_read if c.partial}
+    return {
+        "by_kind": by_kind,
+        "rows": sum(metrics["rows"] for metrics in by_kind.values()),
+        "owners": len(owners),
+        "partial_owners": len(owners & partial),
+    }
+
+
 def _press(widget, key):
     """Send real key events without requiring Qt6Test.dll in MO2."""
     from PyQt6.QtCore import QCoreApplication, QEvent, Qt
@@ -402,6 +429,7 @@ def _saved(d, path, report, guard):
     )
     report["saved_bindings"] = len(saved)
     report["save_warnings"] = len(d.result.warnings)
+    report["generic_saved"] = _generic_saved_metrics(d.result)
     report["saved_overlaps"] = sum(
         any(f.severity is Severity.OVERLAP for f in d.result.by_bind.get(b.id, [])) for b in saved
     )
@@ -413,6 +441,11 @@ def _saved(d, path, report, guard):
         not d.save_box.currentData() and _totals(d) == report["baseline"],
         "Clearing the save did not restore baseline",
     )
+    require(
+        not _generic_saved_metrics(d.result)["rows"],
+        "Generic saved rows remain after clearing save",
+    )
+    report["generic_saved_clear"] = "pass"
     report["save"] = "pass" if replaced else "skip — no matching plugin default"
     report["overlap"] = "pass" if report["saved_overlaps"] else "skip — no saved overlap"
 
@@ -482,6 +515,11 @@ def run(target: Target, identify, read, make, save=None) -> dict:
                 and len(d.model.rows) == baseline["binds"],
                 "Expected an unfiltered no-save baseline",
             )
+            require(
+                not _generic_saved_metrics(d.result)["rows"],
+                "Generic saved rows in no-save baseline",
+            )
+            report["generic_saved_baseline"] = "pass"
             step = "Table groups"
             _table_groups(d, report)
             step = "Categories"
