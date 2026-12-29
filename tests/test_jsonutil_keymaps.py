@@ -288,6 +288,65 @@ class TestJsonUtilKeymaps(unittest.TestCase):
                 self.assertEqual(len(rows), 0 if mutated else 1)
                 self.assertEqual(limit.partial, not mutated)
 
+    def test_full_scanner_uses_winning_external_json_helper_effect(self):
+        from tests import test_generic_saved as fixture
+        from tests.test_pex import PexFixture
+
+        api = PexFixture()
+        native = [
+            api.function(
+                name,
+                [],
+                flags=3,
+                return_type="Int",
+                params=[("file", "String"), ("key", "String"), ("value", "Int")],
+            )
+            for name in ("GetIntValue", "SetIntValue")
+        ]
+        api_pex = api.file([api.object([("", native)], name="JsonUtil")])
+        f = KeymapFixture()
+        code = [
+            _lookup(f, f.text("Sample")),
+            f.keymap(f.ident("temp")),
+            f.call(25, [f.ident("External"), f.ident("ChangeKey"), f.ident("dst")], []),
+        ]
+        fn = f.function("OnPageReset", code, locals_=[("temp", "Int")])
+        menu = f.file([f.object([("", [fn])])])
+
+        def external(mutated):
+            helper = KeymapFixture()
+            write = _mutation(
+                helper,
+                "SetIntValue",
+                helper.text("./sample.json"),
+                helper.text("MY_KEY" if mutated else "Other"),
+                helper.integer(44),
+            )
+            function = helper.function("ChangeKey", [write, b"\x1a\x00"], flags=1)
+            return helper.file([helper.object([("", [function])], name="External", parent="")])
+
+        for mutated in (False, True):
+            for overridden in (False, True):
+                with self.subTest(mutated=mutated, overridden=overridden):
+                    files = {
+                        "mods/Plain/Scripts/Sample.pex": menu,
+                        "mods/API/Scripts/JsonUtil.pex": api_pex,
+                        "mods/External/Scripts/External.pex": external(
+                            not mutated if overridden else mutated
+                        ),
+                        "mods/Plain/SKSE/Plugins/StorageUtilData/Sample.json": '{"int":{"my_key":44}}',
+                        "saves/Generic.ess": fixture.complete_ess(fixture.sample_state(33)),
+                    }
+                    if overridden:
+                        files["overwrite/Scripts/External.pex"] = external(mutated)
+                    result = fixture.TestGenericSaveScanner()._scan(files)
+                    rows = [row for row in result.binds if row.mod == "Plain"]
+                    (limit,) = [item for item in result.cant_read if item.mod == "Plain"]
+                    self.assertEqual(len(rows), 0 if mutated else 1)
+                    self.assertEqual(limit.partial, not mutated)
+                    if not mutated:
+                        self.assertEqual(rows[0].chord, fixture.KeyChord(44))
+
     def test_static_exact_path_or_typed_member(self):
         f = KeymapFixture()
         script = f.script(

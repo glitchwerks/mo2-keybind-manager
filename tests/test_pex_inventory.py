@@ -253,3 +253,96 @@ class TestVfsPexInventory(unittest.TestCase):
         report = scan_vfs_candidates(_CapturedVfs([provider, layer]), {"Menu"})
         self.assertEqual(report["sites"][0]["owner"], "Menu")
         self.assertFalse(report["jsonutil_sites"])
+
+    def test_inventory_follows_reachable_external_helpers(self):
+        for variant in (
+            "static",
+            "method",
+            "inherited",
+            "transitive",
+            "stable",
+            "unreachable",
+            "invalid",
+        ):
+            with self.subTest(variant=variant):
+                f = KeymapFixture()
+                lookup = f.call(
+                    25,
+                    [f.ident("JsonUtil"), f.ident("GetIntValue"), f.ident("temp")],
+                    [f.text("Settings"), f.text("key"), f.integer(-1)],
+                )
+                call = f.call(
+                    23 if variant in {"method", "inherited"} else 25,
+                    [f.ident("Change"), f.ident("external"), f.ident("dst")]
+                    if variant in {"method", "inherited"}
+                    else [f.ident("External"), f.ident("Change"), f.ident("dst")],
+                    [],
+                )
+                code = [lookup, f.keymap(f.ident("temp"))]
+                if variant == "unreachable":
+                    code.append(f.jump(2))
+                code.append(call)
+                fn = f.function("OnPageReset", code, locals_=[("temp", "Int")])
+                menu = self.loose(
+                    "Menu",
+                    "Sample.pex",
+                    f.file(
+                        [f.object([("", [fn])], fields=[f.field("external", "External", b"\x00")])]
+                    ),
+                )
+                api = PexFixture()
+                getter = api.function(
+                    "GetIntValue",
+                    [],
+                    flags=3,
+                    return_type="Int",
+                    params=[("file", "String"), ("key", "String"), ("missing", "Int")],
+                )
+                provider = self.loose(
+                    "API", "JsonUtil.pex", api.file([api.object([("", [getter])], name="JsonUtil")])
+                )
+                g = KeymapFixture()
+                mutation = g.call(
+                    25,
+                    [g.ident("JsonUtil"), g.ident("SetIntValue"), g.ident("dst")],
+                    [
+                        g.text("Settings"),
+                        g.text("other" if variant == "stable" else "key"),
+                        g.integer(44),
+                    ],
+                )
+                helper_code = [mutation, b"\x1a\x00"]
+                if variant == "transitive":
+                    helper_code = [
+                        g.call(25, [g.ident("Inner"), g.ident("Change"), g.ident("dst")], []),
+                        b"\x1a\x00",
+                    ]
+                change = g.function(
+                    "Change", helper_code, flags=0 if variant in {"method", "inherited"} else 1
+                )
+                if variant == "inherited":
+                    external = g.object([], name="External", parent="Base")
+                    base = g.object([("", [change])], name="Base", parent="Quest")
+                    self.loose("Helper", "Base.pex", g.file([base]))
+                else:
+                    external = g.object([("", [change])], name="External", parent="Quest")
+                if variant == "transitive":
+                    inner = g.object(
+                        [("", [g.function("Change", [mutation, b"\x1a\x00"], flags=1)])],
+                        name="Inner",
+                        parent="Quest",
+                    )
+                    self.loose("Helper", "Inner.pex", g.file([inner]))
+                helpers = self.loose(
+                    "Helper",
+                    "External.pex",
+                    b"invalid" if variant in {"invalid", "unreachable"} else g.file([external]),
+                )
+                report = scan_vfs_candidates(_CapturedVfs([provider, helpers, menu]), {"Menu"})
+                self.assertEqual(
+                    len(report["jsonutil_sites"]), int(variant in {"stable", "unreachable"})
+                )
+                if variant == "invalid":
+                    self.assertTrue(report["summary"]["ancestor_errors"])
+                if variant == "unreachable":
+                    self.assertFalse(report["summary"]["ancestor_errors"])

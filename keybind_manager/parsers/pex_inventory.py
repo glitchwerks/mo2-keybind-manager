@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import struct
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
@@ -14,7 +14,20 @@ from ..vfs import GAME, MAX_ARCHIVE_COPIES, OVERWRITE, FileCopy, Vfs
 from .ess import LIMIT, Reader, Save
 from .jsonutil_keymaps import find_jsonutil_keymaps
 from .pex import MAX_PEX_BYTES, Operand, PexError, PexFunction, PexObject, parse_pex
-from .pex_keymaps import _INPUT_METHODS, _KEYMAP_METHODS, _REGISTRATION_METHODS, find_keymap_calls
+from .pex_keymaps import (
+    _CALL_OPCODES,
+    _FRAMEWORK_BASES,
+    _INPUT_METHODS,
+    _KEYMAP_METHODS,
+    _REGISTRATION_METHODS,
+    MAX_ANALYSIS_STATES,
+    MAX_DEF_USE_STATES,
+    MAX_HELPER_DEPTH,
+    _Flow,
+    _identifier,
+    _Scripts,
+    find_keymap_calls,
+)
 from .save_bound import BASE_SCRIPTS, NEEDLE
 from .save_keys import _definitions
 
@@ -480,91 +493,147 @@ def _archive_warnings(archive_scope: dict | None) -> list[str]:
     return warnings
 
 
-def _receiver_classes(script, winners) -> set[str]:
-    """Find declared types of non-self property receivers requiring metadata."""
-    result = set()
-    for obj in script.objects:
-        fields = {field.name.casefold(): field.type.casefold() for field in obj.fields}
-        for function in obj.functions:
-            locals_ = {
-                item.name.casefold(): item.type.casefold()
-                for item in (*function.parameters, *function.locals)
-            }
-            for instruction in function.instructions:
-                if instruction.opcode != "PROPGET":
-                    continue
-                receiver = instruction.operands[1]
-                if receiver.kind != "identifier" or not isinstance(receiver.value, str):
-                    continue
-                name = receiver.value.casefold()
-                type_ = locals_.get(name, fields.get(name, ""))
-                if name != "self" and type_ + ".pex" in winners:
-                    result.add(type_)
-    return result
-
-
 def _ancestors(script, winners, cache: dict[str, PexObject | None], errors: Counter):
-    """Resolve identified loose ancestors and property receiver class metadata."""
-    pending = sorted(_receiver_classes(script, winners)) + [obj.parent for obj in script.objects]
+    """Collect winning classes and reachable helper bodies needed by input sites."""
+    originals = {obj.name.casefold(): obj for obj in script.objects}
     seen = set()
     result = {}
     result_items = 0
     result_bytes = 0
-    while pending and len(seen) < MAX_ANCESTORS:
-        name = pending.pop().casefold()
-        if not name or name in seen:
-            continue
-        seen.add(name)
+
+    def fail(reason: str):
+        errors[reason] += 1
+        raise PexError(reason)
+
+    def remember(name: str, obj: PexObject | None) -> None:
+        items, bytes_ = _metadata_items(obj), _metadata_bytes(obj)
+        if (
+            len(cache) >= MAX_ANCESTORS * 4
+            or sum(_metadata_items(item) for item in cache.values()) + items
+            > MAX_ANCESTOR_CACHE_ITEMS
+            or sum(_metadata_bytes(item) for item in cache.values()) + bytes_
+            > MAX_ANCESTOR_CACHE_BYTES
+        ):
+            cache.clear()
+        cache[name] = obj
+
+    def read_dependency(name: str) -> PexObject | None:
+        if name in originals:
+            return originals[name]
+        provider = winners.get(name + ".pex")
+        if provider is None:
+            return None
         if name not in cache:
-            provider = winners.get(name + ".pex")
-            obj = None
-            if provider is not None:
-                try:
-                    parent = _read_script(provider[1])
-                    matches = [item for item in parent.objects if item.name.casefold() == name]
-                    if len(matches) == 1:
-                        metadata = matches[0]
-                        # Compact eligible getter bodies are retained for the
-                        # analyzer to prove. Discard other decoded code.
-                        obj = replace(
-                            metadata,
-                            fields=tuple(
-                                replace(field, default=Operand("none", None))
-                                for field in metadata.fields
-                            ),
-                            states=(),
-                            auto_state="",
-                            functions=tuple(_compact_function(fn) for fn in metadata.functions),
-                        )
-                        if (
-                            _metadata_items(obj) > MAX_ANCESTOR_CACHE_ITEMS
-                            or _metadata_bytes(obj) > MAX_ANCESTOR_CACHE_BYTES
-                        ):
-                            errors["ancestor metadata budget exceeded"] += 1
-                            obj = None
-                except (OSError, PexError) as exc:
-                    errors[str(exc) if isinstance(exc, PexError) else "ancestor read failed"] += 1
-            # A failed or missing lookup can recur across many candidate scripts.
-            cached_items = sum(_metadata_items(item) for item in cache.values())
-            cached_bytes = sum(_metadata_bytes(item) for item in cache.values())
-            if (
-                len(cache) >= MAX_ANCESTORS * 4
-                or cached_items + _metadata_items(obj) > MAX_ANCESTOR_CACHE_ITEMS
-                or cached_bytes + _metadata_bytes(obj) > MAX_ANCESTOR_CACHE_BYTES
-            ):
-                cache.clear()
-            cache[name] = obj
-        obj = cache[name]
-        if obj is not None:
-            result_items += _metadata_items(obj)
-            result_bytes += _metadata_bytes(obj)
-            if result_items > MAX_ANCESTOR_CACHE_ITEMS or result_bytes > MAX_ANCESTOR_CACHE_BYTES:
-                errors["ancestor metadata budget exceeded"] += 1
+            try:
+                parsed = _read_script(provider[1])
+                matches = [obj for obj in parsed.objects if obj.name.casefold() == name]
+                if len(matches) != 1:
+                    raise PexError("ambiguous dependency declaration")
+                metadata = matches[0]
+                # Preserve parsed helper bodies within the existing cache caps.
+                # Framework methods have their own known contracts.
+                obj = replace(
+                    metadata,
+                    fields=tuple(
+                        replace(field, default=Operand("none", None)) for field in metadata.fields
+                    ),
+                    states=(),
+                    auto_state="",
+                    functions=(
+                        tuple(_compact_function(fn) for fn in metadata.functions)
+                        if name in _FRAMEWORK_BASES
+                        else metadata.functions
+                    ),
+                )
+            except OSError:
+                remember(name, None)
+                fail("ancestor read failed")
+            except PexError as exc:
+                remember(name, None)
+                fail(str(exc))
+            items, bytes_ = _metadata_items(obj), _metadata_bytes(obj)
+            if items > MAX_ANCESTOR_CACHE_ITEMS or bytes_ > MAX_ANCESTOR_CACHE_BYTES:
+                remember(name, None)
+                fail("ancestor metadata budget exceeded")
+            remember(name, obj)
+        if cache[name] is None:
+            fail("unreadable or unsupported dependency")
+        return cache[name]
+
+    def load_chain(name: str) -> None:
+        nonlocal result_items, result_bytes
+        name = name.casefold()
+        while name and name not in seen:
+            if len(seen) >= MAX_ANCESTORS:
+                fail("ancestor lookup budget exceeded")
+            seen.add(name)
+            obj = read_dependency(name)
+            if obj is None:
                 break
-            result[name] = obj
-            pending.append(obj.parent)
-    if pending:
-        errors["ancestor lookup budget exceeded"] += 1
+            if name not in originals:
+                result_items += _metadata_items(obj)
+                result_bytes += _metadata_bytes(obj)
+                if (
+                    result_items > MAX_ANCESTOR_CACHE_ITEMS
+                    or result_bytes > MAX_ANCESTOR_CACHE_BYTES
+                ):
+                    fail("ancestor metadata budget exceeded")
+                result[name] = obj
+            name = obj.parent.casefold()
+
+    for obj in script.objects:
+        load_chain(obj.parent)
+
+    # Only functions containing a potential input call seed dependency discovery.
+    # Follow their reachable helper/accessor bodies, not every method in a class.
+    pending = deque(
+        (obj, fn, 0)
+        for obj in script.objects
+        for fn in obj.functions
+        if any(
+            ins.opcode in _CALL_OPCODES
+            and (_identifier(ins.operands[1 if ins.opcode == "CALLSTATIC" else 0]) or "").casefold()
+            in _INPUT_NAMES
+            for ins in fn.instructions
+        )
+    )
+    if not pending:
+        return result
+    scheduled = {id(fn) for _, fn, _ in pending}
+    budget = [MAX_ANALYSIS_STATES]
+    scripts = _Scripts(script, result)
+    while pending:
+        obj, fn, depth = pending.popleft()
+        if len(scheduled) > MAX_DEF_USE_STATES or budget[0] < len(fn.instructions):
+            fail("callable dependency budget exceeded")
+        budget[0] -= len(fn.instructions)
+        flow = _Flow(scripts, obj, fn, budget)
+        if flow.graph is None:
+            continue
+        calls = [
+            fn.instructions[index]
+            for index in sorted(flow.graph[1])
+            if fn.instructions[index].opcode in _CALL_OPCODES | {"PROPGET", "PROPSET"}
+        ]
+        before = len(result)
+        for instruction in calls:
+            receiver = flow._helper_receiver(instruction)
+            if receiver and receiver.casefold() not in {"input", "jsonutil"}:
+                load_chain(receiver)
+        if len(result) != before:
+            scripts = _Scripts(script, result)
+            flow = _Flow(scripts, obj, fn, budget)
+        if depth >= MAX_HELPER_DEPTH:
+            # Calls beyond the shared depth cap fail their effect proof.
+            continue
+        for instruction in calls:
+            helpers = flow._helper_targets(instruction)
+            for owner, helper in helpers or ():
+                if id(helper) not in scheduled:
+                    if len(scheduled) >= MAX_DEF_USE_STATES:
+                        fail("callable dependency budget exceeded")
+                    scheduled.add(id(helper))
+                    pending.append((owner, helper, depth + 1))
     return result
 
 
@@ -592,7 +661,8 @@ def _metadata_items(obj: PexObject | None) -> int:
         + len(obj.functions)
         + len(obj.states)
         + sum(
-            len(fn.locals)
+            len(fn.parameters)
+            + len(fn.locals)
             + len(fn.instructions)
             + sum(len(ins.operands) + len(ins.arguments) for ins in fn.instructions)
             for fn in obj.functions
@@ -611,7 +681,7 @@ def _metadata_bytes(obj: PexObject | None) -> int:
     )
     for fn in obj.functions:
         chars += len(fn.name) + len(fn.accessor or "") + len(fn.return_type) + len(fn.state)
-        chars += sum(len(local.name) + len(local.type) for local in fn.locals)
+        chars += sum(len(local.name) + len(local.type) for local in (*fn.parameters, *fn.locals))
         for ins in fn.instructions:
             chars += len(ins.opcode) + sum(
                 len(op.kind) + (len(op.value) if isinstance(op.value, str) else 0)
@@ -729,8 +799,8 @@ def _analyze_inventory(
             detail["parsed_associated_scripts"] += 1
             detail["associated_raw_input_calls"].update(raw_calls)
             detail["associated_input_handler_names"].update(handler_names)
-        ancestors = _ancestors(script, winners, ancestor_cache, ancestor_errors)
         try:
+            ancestors = _ancestors(script, winners, ancestor_cache, ancestor_errors)
             found = find_keymap_calls(script, ancestors=ancestors)
         except PexError as exc:
             analysis_failures += 1
