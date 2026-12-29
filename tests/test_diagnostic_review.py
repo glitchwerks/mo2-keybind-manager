@@ -110,6 +110,67 @@ class TestRegistrationDestinations(unittest.TestCase):
             self.assertEqual(json.loads(output.read_text())["registration_count"], 2)
             self.assertTrue(request.read_text().startswith("KBM1\n"))
 
+    def test_missing_request_parent_does_not_block_corrected_retry(self):
+        with TempTree(_registration_fixture()) as tmp:
+            root = Path(tmp)
+            output = root / "report.json"
+            request = root / "missing" / "request.txt"
+            with self.assertRaises(FileNotFoundError):
+                _registration_cli(root, output, request)
+            self.assertFalse(output.exists())
+            self.assertFalse(request.exists())
+            request.parent.mkdir()
+            _registration_cli(root, output, request)
+            self.assertEqual(json.loads(output.read_text())["registration_count"], 2)
+            self.assertTrue(request.read_text().startswith("KBM1\n"))
+
+    def test_race_inserting_request_after_validation_preserves_it(self):
+        with TempTree(_registration_fixture()) as tmp:
+            root = Path(tmp)
+            output, request = root / "report.json", root / "request.txt"
+            original_open = Path.open
+
+            def insert_request(path, mode="r", *args, **kwargs):
+                if path == request.resolve() and mode == "x":
+                    with original_open(path, "x", encoding="utf-8") as stream:
+                        stream.write("created by someone else")
+                return original_open(path, mode, *args, **kwargs)
+
+            with patch.object(Path, "open", insert_request), self.assertRaises(FileExistsError):
+                _registration_cli(root, output, request)
+            self.assertFalse(output.exists())
+            self.assertEqual(request.read_text(), "created by someone else")
+
+    def test_failed_creation_preserves_a_replacement_of_reserved_output(self):
+        with TempTree(_registration_fixture()) as tmp:
+            root = Path(tmp)
+            output = (root / "report.json").resolve()
+            request = (root / "missing" / "request.txt").resolve()
+            reserved = root / "original-reservation"
+            original_open, original_stat = Path.open, Path.stat
+            request_failed = False
+
+            def fail_request(path, mode="r", *args, **kwargs):
+                nonlocal request_failed
+                if path == request and mode == "x":
+                    request_failed = True
+                return original_open(path, mode, *args, **kwargs)
+
+            def replace_reservation(path, *args, **kwargs):
+                if path == output and request_failed and not reserved.exists():
+                    output.rename(reserved)
+                    output.write_text("replacement file")
+                return original_stat(path, *args, **kwargs)
+
+            with (
+                patch.object(Path, "open", fail_request),
+                patch.object(Path, "stat", replace_reservation),
+                self.assertRaises(FileNotFoundError),
+            ):
+                _registration_cli(root, output, request)
+            self.assertEqual(output.read_text(), "replacement file")
+            self.assertTrue(reserved.exists())
+
     def test_destination_created_during_analysis_is_not_overwritten(self):
         with TempTree(_registration_fixture()) as tmp:
             root = Path(tmp)

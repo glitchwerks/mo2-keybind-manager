@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 from contextlib import ExitStack
 from dataclasses import asdict
@@ -262,6 +263,32 @@ def _new_destinations(output: Path, request: Path | None) -> list[Path]:
     return resolved
 
 
+def _write_destinations(destinations: list[Path], payloads: list[str]) -> None:
+    """Create all artifacts exclusively and remove only our files on failure."""
+    created: list[tuple[Path, os.stat_result]] = []
+    try:
+        with ExitStack() as stack:
+            streams = []
+            for path in destinations:
+                stream = stack.enter_context(path.open("x", encoding="utf-8"))
+                created.append((path, os.fstat(stream.fileno())))
+                streams.append(stream)
+            for stream, payload in zip(streams, payloads):
+                stream.write(payload)
+    except OSError as error:
+        # The streams have closed, which permits cleanup on Windows. Check
+        # identity before unlinking in case another process replaced a file.
+        for path, identity in created:
+            try:
+                if os.path.samestat(path.stat(follow_symlinks=False), identity):
+                    path.unlink()
+            except FileNotFoundError:
+                pass
+            except OSError as cleanup_error:
+                error.add_note(f"Unable to clean up {path}: {cleanup_error}")
+        raise
+
+
 def main() -> None:
     """Produce a private JSON report and optionally a game-load request."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -309,10 +336,7 @@ def main() -> None:
     # Recheck both after analysis, then exclusively create both before writing.
     # Exclusive creation also protects files appearing after this last check.
     destinations = _new_destinations(args.output, args.request)
-    with ExitStack() as stack:
-        streams = [stack.enter_context(path.open("x", encoding="utf-8")) for path in destinations]
-        for stream, payload in zip(streams, payloads):
-            stream.write(payload)
+    _write_destinations(destinations, payloads)
     summary = {
         key: value
         for key, value in report.items()

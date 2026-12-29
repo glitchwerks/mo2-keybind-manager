@@ -99,6 +99,7 @@ def scan(
             else:
                 binds.extend(generic.result.binds)
                 warnings.extend(generic.result.warnings)
+                cant_read.extend(generic.result.cant_read)
                 if generic.result.binds:
                     unavailable = (
                         f"{os.path.basename(save_path)}: no supported save-bound mods enabled"

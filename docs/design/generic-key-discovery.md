@@ -433,6 +433,13 @@ The production path runs only when the dialog has a selected ESS. The UI
 captures active physical Data layers and the archive manifest. The worker
 then resolves winning PEX declarations and current typed values, including
 exact saved globals, saved integer members and verified JSON stores.
+Archive-only plain MCM discovery checks unique winning archived PEX names
+that occur in the selected ESS definitions, within a bounded payload budget.
+Owners discovered this way retain a coverage limitation when their values
+cannot be resolved. Archive-only menus absent from those definitions remain
+outside this discovery path, and scans without a selected save continue
+to use the loose-only MCM detector (`keybind_manager/parsers/pex_inventory.py`,
+`keybind_manager/parsers/save_bound.py`).
 Explicit parser results take precedence. An explicit clear yields an
 unbound row. A plain MCM with recovered controls keeps its partial coverage
 limitation because other pages and computed values may remain unresolved.

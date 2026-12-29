@@ -3,10 +3,13 @@
 import json
 import struct
 import unittest
+from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from keybind_manager import view
 from keybind_manager.model import GAMEPLAY, BindStatus, Keybind, KeyChord, SetIn, SourceRef
+from keybind_manager.parsers.bsa_scripts import BsaScriptError, read_bsa_script
 from keybind_manager.parsers.generic_saved import scan_generic_saved
 from keybind_manager.parsers.plugin_defaults import load_rules
 from keybind_manager.scanner import _merge_defaults, scan, to_json
@@ -99,6 +102,127 @@ class TestGenericSaveScanner(unittest.TestCase):
             if save:
                 self.assertEqual(path.read_bytes(), files["saves/Generic.ess"])
             return result
+
+    def test_archive_only_plain_mcm_is_discovered_with_selected_save(self):
+        bsa = archive([(b"Scripts", [(b"Sample.pex", sample_file(), 0)])])
+        for code in (33, 888):
+            with self.subTest(code=code):
+                files = {
+                    "mods/Archived/only.bsa": bsa,
+                    "saves/Generic.ess": complete_ess(sample_state(code)),
+                }
+                without = self._scan(files, archives=("only.bsa",), save=False)
+                self.assertFalse(any(b.mod == "Archived" for b in without.binds))
+                result = self._scan(files, archives=("only.bsa",))
+                rows = [b for b in result.binds if b.mod == "Archived"]
+                limits = [c for c in result.cant_read if c.mod == "Archived"]
+                self.assertEqual(len(limits), 1)
+                (limit,) = limits
+                if code == 33:
+                    (binding,) = rows
+                    self.assertEqual(binding.chord, KeyChord(33))
+                    self.assertIn("only.bsa", binding.layers[0].vfs_path.lower())
+                    self.assertTrue(limit.partial)
+                else:
+                    self.assertFalse(rows)
+                    self.assertFalse(limit.partial)
+
+    def test_archive_only_discovery_requires_unique_complete_winner_and_plain_owner(self):
+        bsa = archive([(b"Scripts", [(b"Sample.pex", sample_file(), 0)])])
+        files = {
+            "mods/Archived/only.bsa": bsa,
+            "saves/Generic.ess": complete_ess(sample_state(33)),
+        }
+        variants = (
+            ({"mods/Loose/Scripts/Sample.pex": b"invalid"}, ("only.bsa",)),
+            ({"mods/Other/duplicate.bsa": bsa}, ("only.bsa", "duplicate.bsa")),
+            ({"mods/Other/failed.bsa": b"invalid"}, ("only.bsa", "failed.bsa")),
+            ({"mods/Archived/MCM/Config/Fixture/config.json": "{}"}, ("only.bsa",)),
+        )
+        for extra, archives in variants:
+            with self.subTest(extra=tuple(extra)):
+                result = self._scan({**files, **extra}, archives=archives)
+                self.assertFalse(any(b.mod == "Archived" for b in result.binds))
+                self.assertFalse(any(c.mod == "Archived" for c in result.cant_read))
+
+    def test_archive_discovery_skips_unrelated_saved_definition_names(self):
+        files = {
+            "mods/Archived/only.bsa": archive([(b"Scripts", [(b"Sample.pex", sample_file(), 0)])]),
+            "mods/Other/other.bsa": archive([(b"Scripts", [(b"Other.pex", sample_file(), 0)])]),
+            "saves/Generic.ess": complete_ess(sample_state(33)),
+        }
+        with patch(
+            "keybind_manager.parsers.bsa_scripts.read_bsa_script", wraps=read_bsa_script
+        ) as read:
+            result = self._scan(files, archives=("only.bsa", "other.bsa"))
+        self.assertTrue(any(b.mod == "Archived" for b in result.binds))
+        self.assertFalse(any(c.mod == "Other" for c in result.cant_read))
+        self.assertEqual({call.args[1] for call in read.call_args_list}, {"sample.pex"})
+
+    def test_archive_discovery_budget_reports_unresolved_coverage(self):
+        files = {
+            "mods/Archived/only.bsa": archive([(b"Scripts", [(b"Sample.pex", sample_file(), 0)])]),
+            "saves/Generic.ess": complete_ess(sample_state(33)),
+        }
+        with patch("keybind_manager.parsers.pex_inventory._MAX_DISCOVERY_BYTES", 1):
+            result = self._scan(files, archives=("only.bsa",))
+        self.assertFalse(any(b.mod == "Archived" for b in result.binds))
+        self.assertIn("Papyrus: archive-only MCM discovery incomplete", result.warnings)
+
+    def test_archive_discovery_unreadable_payload_reports_unresolved_coverage(self):
+        files = {
+            "mods/Archived/only.bsa": archive([(b"Scripts", [(b"Sample.pex", sample_file(), 0)])]),
+            "saves/Generic.ess": complete_ess(sample_state(33)),
+        }
+        with patch(
+            "keybind_manager.parsers.bsa_scripts.read_bsa_script", side_effect=BsaScriptError("bad")
+        ):
+            result = self._scan(files, archives=("only.bsa",))
+        self.assertFalse(any(b.mod == "Archived" for b in result.binds))
+        self.assertIn("Papyrus: archive-only MCM discovery incomplete", result.warnings)
+
+    def test_archive_discovery_respects_existing_explicit_save_owner(self):
+        files = {
+            "mods/Archived/only.bsa": archive([(b"Scripts", [(b"Sample.pex", sample_file(), 0)])]),
+            "saves/Generic.ess": complete_ess(sample_state(33)),
+        }
+        existing = bind(1, 38, mod="Archived")
+        existing = replace(existing, source=replace(existing.source, set_in=SetIn.SAVE))
+        with TempTree(files) as root:
+            path = str(Path(root, "saves/Generic.ess"))
+            vfs = capture(DirVfs(root, archives=("only.bsa",)), include_save_sources=True)
+            result = scan_generic_saved(vfs, path, "Fixture", set(), [existing])
+        self.assertFalse(result.result.binds)
+        self.assertFalse(result.result.cant_read)
+
+    def test_discovered_archive_owner_preserves_known_loose_overlap_ambiguity(self):
+        f = KeymapFixture()
+        other = f.file(
+            [
+                f.object(
+                    [("", [f.function("OnPageReset", [f.keymap(f.ident("Key"))])])],
+                    name="Other",
+                    fields=[f.field("Key", "Int", f.integer(-1))],
+                )
+            ]
+        )
+        saved = papyrus_save(
+            [("Sample", "", [("::SomeKey_var", "Int")]), ("Other", "", [("Key", "Int")])],
+            [(1, "Sample", 1), (2, "Other", 2)],
+            [(1, [(3, 33)]), (2, [(3, 44)])],
+            forms=(FORM, OTHER_FORM),
+        )
+        files = {
+            "mods/Loose/Scripts/Other.pex": other,
+            "mods/Archived/only.bsa": archive(
+                [(b"Scripts", [(b"Sample.pex", sample_file(), 0), (b"Other.pex", other, 0)])]
+            ),
+            "saves/Generic.ess": complete_ess(saved),
+        }
+        result = self._scan(files, archives=("only.bsa",))
+        self.assertTrue(any(b.mod == "Archived" and b.chord == KeyChord(33) for b in result.binds))
+        self.assertFalse(any(b.mod == "Loose" for b in result.binds))
+        self.assertTrue(any(c.mod == "Loose" and not c.partial for c in result.cant_read))
 
     def test_exact_saved_member_replaces_matching_plugin_default(self):
         rule, default = rule_default("Plain")
