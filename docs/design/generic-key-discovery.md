@@ -435,11 +435,17 @@ then resolves winning PEX declarations and current typed values, including
 exact saved globals, saved integer members and verified JSON stores.
 Archive-only plain MCM discovery checks unique winning archived PEX names
 that occur in the selected ESS definitions, within a bounded payload budget.
+Saved ancestry and static attachments with incomplete class definitions also
+identify likely indirect SkyUI descendants; exact winning loose or archived
+parent chains must verify the inheritance before recovering such controls.
+For a replaced active BSA, lower copies supply declaring-owner associations
+for members present in the winner. The winning archive supplies the actual
+script; unreadable lower copies leave affected ownership unconfirmed.
 Owners discovered this way retain a coverage limitation when their values
-cannot be resolved. Archive-only menus absent from those definitions remain
-outside this discovery path, and scans without a selected save continue
-to use the loose-only MCM detector (`keybind_manager/parsers/pex_inventory.py`,
-`keybind_manager/parsers/save_bound.py`).
+cannot be resolved. Archive-only menus absent from the selected definitions
+remain outside discovery, and scans without a selected save continue to use
+the loose-marker MCM detector (`keybind_manager/parsers/pex_inventory.py`,
+`keybind_manager/parsers/save_bound.py`, `keybind_manager/vfs.py`).
 Explicit parser results take precedence. An explicit clear yields an
 unbound row. A plain MCM with recovered controls keeps its partial coverage
 limitation because other pages and computed values may remain unresolved.

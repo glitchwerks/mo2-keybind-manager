@@ -127,6 +127,167 @@ class TestGenericSaveScanner(unittest.TestCase):
                     self.assertFalse(rows)
                     self.assertFalse(limit.partial)
 
+    def test_replaced_archive_uses_winning_payload_and_lowest_declaring_owner(self):
+        f = KeymapFixture()
+        patched = f.file(
+            [
+                f.object(
+                    [
+                        (
+                            "",
+                            [
+                                f.function(
+                                    "OnPageReset",
+                                    [f.keymap(f.ident("::SomeKey_var"), label="Patched")],
+                                )
+                            ],
+                        )
+                    ],
+                    fields=[f.field("::SomeKey_var", "Int", f.integer(-1))],
+                )
+            ]
+        )
+        files = {
+            "mods/Original/only.bsa": archive([(b"Scripts", [(b"Sample.pex", sample_file(), 0)])]),
+            "mods/Patch/only.bsa": archive([(b"Scripts", [(b"Sample.pex", patched, 0)])]),
+            "saves/Generic.ess": complete_ess(sample_state(33)),
+        }
+        result = self._scan(files, archives=("only.bsa",))
+        rows = [b for b in result.binds if b.mod in ("Original", "Patch")]
+        self.assertEqual(
+            [(b.mod, b.action, b.chord) for b in rows], [("Original", "Patched", KeyChord(33))]
+        )
+        self.assertEqual(rows[0].layers[0].origin, "Patch")
+        self.assertTrue(any(c.mod == "Original" and c.partial for c in result.cant_read))
+
+    def test_unreadable_lower_archive_does_not_claim_winning_provider_as_owner(self):
+        files = {
+            "mods/Original/only.bsa": b"invalid",
+            "mods/Patch/only.bsa": archive([(b"Scripts", [(b"Sample.pex", sample_file(), 0)])]),
+            "saves/Generic.ess": complete_ess(sample_state(33)),
+        }
+        result = self._scan(files, archives=("only.bsa",))
+        self.assertFalse(any(b.mod in ("Original", "Patch") for b in result.binds))
+        self.assertTrue(any("archive origin inventory incomplete" in w for w in result.warnings))
+
+    def test_replaced_archive_never_falls_back_to_member_missing_from_winner(self):
+        files = {
+            "mods/Original/only.bsa": archive([(b"Scripts", [(b"Sample.pex", sample_file(), 0)])]),
+            "mods/Patch/only.bsa": archive([(b"Scripts", [(b"Other.pex", sample_file(), 0)])]),
+            "saves/Generic.ess": complete_ess(sample_state(33)),
+        }
+        result = self._scan(files, archives=("only.bsa",))
+        self.assertFalse(any(b.mod in ("Original", "Patch") for b in result.binds))
+
+    def test_mixed_loose_archive_origins_cannot_assign_overriding_mod(self):
+        original = archive([(b"Scripts", [(b"Sample.pex", sample_file(), 0)])])
+        omitted = archive([(b"Scripts", [(b"Other.pex", sample_file(), 0)])])
+        files = {
+            "mods/Original/only.bsa": original,
+            "mods/Patch/Scripts/Sample.pex": sample_file(),
+            "saves/Generic.ess": complete_ess(sample_state(33)),
+        }
+        for replacement in (None, original, omitted):
+            with self.subTest(replaced=replacement is not None, omitted=replacement is omitted):
+                variant = dict(files)
+                if replacement is not None:
+                    variant["mods/Patch/only.bsa"] = replacement
+                result = self._scan(variant, archives=("only.bsa",))
+                self.assertFalse(any(b.mod in ("Original", "Patch") for b in result.binds))
+                self.assertTrue(any(c.mod == "Patch" and not c.partial for c in result.cant_read))
+                self.assertTrue(any("mixed loose/archive" in w for w in result.warnings))
+
+    def test_indirect_plain_mcm_child_is_recovered_via_winning_parent(self):
+        child, base, saved = self._indirect_menu()
+        incomplete = papyrus_save(
+            [("Sample", "", [("Key", "Int")])], [(1, "Sample", 1)], [(1, [(3, 33)])], forms=(FORM,)
+        )
+        for archived, state in (
+            (False, saved),
+            (True, saved),
+            (False, incomplete),
+            (True, incomplete),
+        ):
+            with self.subTest(archived=archived, full_hierarchy=state is saved):
+                files = {
+                    "mods/Child/Scripts/Sample.pex": child,
+                    "saves/Generic.ess": complete_ess(state),
+                }
+                if archived:
+                    files["mods/Library/base.bsa"] = archive(
+                        [(b"Scripts", [(b"CustomBase.pex", base, 0)])]
+                    )
+                    archives = ("base.bsa",)
+                else:
+                    files["mods/Library/Scripts/CustomBase.pex"] = base
+                    archives = ()
+                without = self._scan(files, archives=archives, save=False)
+                self.assertFalse(any(c.mod == "Child" for c in without.cant_read))
+                result = self._scan(files, archives=archives)
+                rows = [b for b in result.binds if b.mod == "Child"]
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0].chord, KeyChord(33))
+                self.assertTrue(any(c.mod == "Child" and c.partial for c in result.cant_read))
+
+    def test_indirect_plain_mcm_cannot_use_missing_ambiguous_or_wrong_parent(self):
+        child, base, saved = self._indirect_menu()
+        f = PexFixture()
+        unrelated = f.file([f.object([], name="CustomBase", parent="Quest")])
+        bsa = archive([(b"Scripts", [(b"CustomBase.pex", base, 0)])])
+        files = {
+            "mods/Child/Scripts/Sample.pex": child,
+            "saves/Generic.ess": complete_ess(saved),
+        }
+        variants = (
+            ({}, ()),
+            ({"mods/Library/Scripts/CustomBase.pex": unrelated}, ()),
+            ({"mods/Library/Scripts/CustomBase.pex": b"invalid"}, ()),
+            ({"mods/Library/a.bsa": bsa, "mods/Other/b.bsa": bsa}, ("a.bsa", "b.bsa")),
+        )
+        for extra, archives in variants:
+            with self.subTest(extra=tuple(extra)):
+                result = self._scan({**files, **extra}, archives=archives)
+                self.assertFalse(any(b.mod == "Child" for b in result.binds))
+                self.assertFalse(any(c.mod == "Child" and c.partial for c in result.cant_read))
+
+    def test_indirect_plain_mcm_retains_original_loose_owner_under_patch(self):
+        child, base, saved = self._indirect_menu()
+        files = {
+            "mods/Child/Scripts/Sample.pex": child,
+            "mods/Patch/Scripts/Sample.pex": child,
+            "mods/Library/Scripts/CustomBase.pex": base,
+            "saves/Generic.ess": complete_ess(saved),
+        }
+        result = self._scan(files)
+        rows = [b for b in result.binds if b.mod in ("Child", "Patch")]
+        self.assertEqual([(b.mod, b.chord) for b in rows], [("Child", KeyChord(33))])
+        self.assertEqual(rows[0].layers[0].origin, "Patch")
+
+    def _indirect_menu(self):
+        f = KeymapFixture()
+        child = f.file(
+            [
+                f.object(
+                    [("", [f.function("OnPageReset", [f.keymap(f.ident("Key"))])])],
+                    parent="CustomBase",
+                    fields=[f.field("Key", "Int", f.integer(-1))],
+                )
+            ]
+        )
+        f = PexFixture()
+        base = f.file([f.object([], name="CustomBase", parent="SKI_ConfigBase")])
+        saved = papyrus_save(
+            [
+                ("SKI_ConfigBase", "", []),
+                ("CustomBase", "SKI_ConfigBase", []),
+                ("Sample", "CustomBase", [("Key", "Int")]),
+            ],
+            [(1, "Sample", 1)],
+            [(1, [(3, 33)])],
+            forms=(FORM,),
+        )
+        return child, base, saved
+
     def test_archive_only_discovery_requires_unique_complete_winner_and_plain_owner(self):
         bsa = archive([(b"Scripts", [(b"Sample.pex", sample_file(), 0)])])
         files = {
@@ -167,7 +328,7 @@ class TestGenericSaveScanner(unittest.TestCase):
         with patch("keybind_manager.parsers.pex_inventory._MAX_DISCOVERY_BYTES", 1):
             result = self._scan(files, archives=("only.bsa",))
         self.assertFalse(any(b.mod == "Archived" for b in result.binds))
-        self.assertIn("Papyrus: archive-only MCM discovery incomplete", result.warnings)
+        self.assertIn("Papyrus: selected-save MCM discovery incomplete", result.warnings)
 
     def test_archive_discovery_unreadable_payload_reports_unresolved_coverage(self):
         files = {
@@ -179,7 +340,7 @@ class TestGenericSaveScanner(unittest.TestCase):
         ):
             result = self._scan(files, archives=("only.bsa",))
         self.assertFalse(any(b.mod == "Archived" for b in result.binds))
-        self.assertIn("Papyrus: archive-only MCM discovery incomplete", result.warnings)
+        self.assertIn("Papyrus: selected-save MCM discovery incomplete", result.warnings)
 
     def test_archive_discovery_respects_existing_explicit_save_owner(self):
         files = {

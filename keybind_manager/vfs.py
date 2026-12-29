@@ -37,6 +37,7 @@ GAME_ROOT = "Game root"
 ROOT_BUILDER_DIR = "Root"  # Root Builder deploys <mod>/Root/* to the game folder
 MOD_ACTIVE = 0x2  # mobase.ModState.ACTIVE
 MAX_ARCHIVES = 1024
+MAX_ARCHIVE_COPIES = 4 * MAX_ARCHIVES
 MAX_ARCHIVE_LIST_BYTES = 1024 * 1024
 MAX_DATA_PATH_LENGTH = 1024
 MAX_DATA_LAYERS = 10_000
@@ -85,6 +86,9 @@ class Vfs(Protocol):
 
     def archive_files(self) -> list[FileCopy]:
         """Every declared active BSA winner, or an error for incomplete scope."""
+
+    def archive_copies(self) -> list[list[FileCopy]]:
+        """Physical copies of each declared active BSA, in manifest and priority order."""
 
 
 def norm(vfs_path: str) -> str:
@@ -245,9 +249,21 @@ def lookup_archive_files(
     layers: Iterable[FileCopy], archive_names: Iterable[str]
 ) -> list[FileCopy]:
     """Resolve the manifest's loose BSA winners with a single pass over each root."""
+    return [group[0] for group in lookup_archive_copies(layers, archive_names, winners_only=True)]
+
+
+def lookup_archive_copies(
+    layers: Iterable[FileCopy], archive_names: Iterable[str], *, winners_only: bool = False
+) -> list[list[FileCopy]]:
+    """Resolve bounded archive copies by manifest name, highest-priority copy first.
+
+    Lower copies supply provenance even though they do not supply active payloads.
+    Winners-only lookups stop once every active archive has a winning file.
+    """
     names = _validate_archive_names(archive_names)
     pending = {name.casefold() for name in names}
-    winners = {}
+    groups: dict[str, list[FileCopy]] = {name.casefold(): [] for name in names}
+    copy_count = 0
     for layer in layers:
         if not pending:
             break
@@ -261,12 +277,18 @@ def lookup_archive_files(
                     matches[entry.name.casefold()].append(entry.path)
         for key, paths in matches.items():
             if len(paths) != 1:
-                raise ValueError("Ambiguous active BSA winner")
-            winners[key] = FileCopy(_confined(paths[0], root, directory=False), layer.origin)
-            pending.remove(key)
-    if pending:
-        raise ValueError(f"Active BSA manifest unresolved ({len(pending)} missing archives)")
-    return [winners[name.casefold()] for name in names]
+                kind = "winner" if winners_only else "copy"
+                raise ValueError(f"Ambiguous active BSA {kind}")
+            if copy_count >= MAX_ARCHIVE_COPIES:
+                raise ValueError("Active BSA copy count exceeds limit")
+            groups[key].append(FileCopy(_confined(paths[0], root, directory=False), layer.origin))
+            copy_count += 1
+            if winners_only:
+                pending.remove(key)
+    missing = sum(not group for group in groups.values())
+    if missing:
+        raise ValueError(f"Active BSA manifest unresolved ({missing} missing archives)")
+    return list(groups.values())
 
 
 def set_in_for(vfs: Vfs, vfs_path: str, real_path: str) -> SetIn:
@@ -384,6 +406,9 @@ class DirVfs:
 
     def archive_files(self) -> list[FileCopy]:
         return lookup_archive_files(self.data_layers(), self.archive_names())
+
+    def archive_copies(self) -> list[list[FileCopy]]:
+        return lookup_archive_copies(self.data_layers(), self.archive_names())
 
 
 def profile_saves(organizer, profile: str) -> list[str]:
@@ -564,3 +589,6 @@ class OrganizerVfs:
 
     def archive_files(self) -> list[FileCopy]:
         return lookup_archive_files(self.data_layers(), self.archive_names())
+
+    def archive_copies(self) -> list[list[FileCopy]]:
+        return lookup_archive_copies(self.data_layers(), self.archive_names())

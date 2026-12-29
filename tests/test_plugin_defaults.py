@@ -131,7 +131,10 @@ class TestPluginDefaults(unittest.TestCase):
         with TempTree(files) as root:
             path = Path(root) / "rules.json"
             with patch.object(plugin_defaults, "RULES_PATH", path, create=True):
-                snap = capture(DirVfs(root, load_order=("Example.esm", "OBody.esp")))
+                snap = capture(
+                    DirVfs(root, load_order=("Example.esm", "OBody.esp")),
+                    include_save_sources=True,
+                )
                 path.write_text("[]", encoding="utf-8")
                 result = scan(snap, save_path=str(Path(root) / "Hero.ess"))
         rows = [

@@ -10,7 +10,7 @@ from pathlib import Path
 from stat import S_ISDIR, S_ISREG
 from typing import TYPE_CHECKING
 
-from ..vfs import GAME, OVERWRITE, FileCopy, Vfs
+from ..vfs import GAME, MAX_ARCHIVE_COPIES, OVERWRITE, FileCopy, Vfs
 from .ess import LIMIT, Reader, Save
 from .jsonutil_keymaps import find_jsonutil_keymaps
 from .pex import MAX_PEX_BYTES, Operand, PexError, PexFunction, PexObject, parse_pex
@@ -30,6 +30,18 @@ MAX_SITES = 65_536
 MAX_ARCHIVES = 1024
 _MAX_DISCOVERY_ASSOCIATIONS = 4 * MAX_SCRIPT_NAMES
 _MAX_DISCOVERY_BYTES = 64 * 1024 * 1024
+_NON_MENU_ROOTS = frozenset(
+    {
+        "form",
+        "quest",
+        "alias",
+        "referencealias",
+        "locationalias",
+        "activemagiceffect",
+        "objectreference",
+        "actor",
+    }
+)
 _GETTER_OPCODES = {"NOP", "ASSIGN", "CAST", "PROPGET", "CALLMETHOD", "RETURN"}
 _INPUT_NAMES = set(_INPUT_METHODS) | set(_KEYMAP_METHODS) | set(_REGISTRATION_METHODS)
 _INPUT_HANDLERS = {
@@ -46,6 +58,7 @@ _INPUT_HANDLERS = {
 class _ArchivedScript:
     index: BsaScriptIndex
     member: str
+    declaring_provider: str | None
 
 
 @dataclass
@@ -53,10 +66,15 @@ class _ProviderIndex:
     """Bounded physical script associations for owners discovered after indexing."""
 
     names: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
+    loose_origins: dict[str, str] = field(default_factory=dict)
     remaining: int = _MAX_DISCOVERY_ASSOCIATIONS
     complete: bool = True
 
-    def add(self, provider: str, name: str) -> None:
+    def add(self, provider: str, name: str, *, loose: bool = False) -> None:
+        if loose:
+            # The physical layers are visited highest-priority first. Match
+            # the loose detector's lowest declaring origin, not the winner.
+            self.loose_origins[name] = provider
         if not self.complete or name in self.names[provider]:
             return
         if self.remaining == 0:
@@ -67,16 +85,20 @@ class _ProviderIndex:
         self.remaining -= 1
 
 
-def _read_script(path: Path | _ArchivedScript):
+def _read_script_data(path: Path | _ArchivedScript) -> bytes:
     if isinstance(path, _ArchivedScript):
         from .bsa_scripts import BsaScriptError, read_bsa_script
 
         try:
-            return parse_pex(read_bsa_script(path.index, path.member))
+            return read_bsa_script(path.index, path.member)
         except BsaScriptError as exc:
             raise PexError(str(exc)) from exc
     with path.open("rb") as file:
-        return parse_pex(file.read(MAX_PEX_BYTES + 1))
+        return file.read(MAX_PEX_BYTES + 1)
+
+
+def _read_script(path: Path | _ArchivedScript):
+    return parse_pex(_read_script_data(path))
 
 
 def _scripts_directory(base: Path) -> Path | None:
@@ -132,7 +154,7 @@ def _index_loose_layers(
                 if provider in candidates:
                     candidate_files[name].add(provider)
                 if sources is not None:
-                    sources.add(provider, name)
+                    sources.add(provider, name, loose=True)
                 if len(winners) > MAX_SCRIPT_NAMES or len(candidate_files) > MAX_CANDIDATE_FILES:
                     raise OverflowError("Loose PEX inventory budget exceeded")
         except FileNotFoundError:
@@ -147,24 +169,51 @@ def _index_loose_layers(
 
 
 def _index_archive_files(
-    archives, candidates, winners, candidate_files, *, loose_complete=True, sources=None
+    archives,
+    candidates,
+    winners,
+    candidate_files,
+    *,
+    loose_complete=True,
+    sources=None,
+    archive_copies=None,
+    unresolved_origins=None,
+    mixed_origins=None,
 ):
     """Index unique archived PEX winners from a complete active archive inventory.
 
-    Loose files always win. Multiple archives containing the same script name
-    are unresolved because the archive list does not prove per-file priority.
+    Loose files always win. Multiple distinct active archives containing the
+    same script name are unresolved because the manifest does not prove
+    per-file priority. Replaced copies of an active archive contribute only
+    origin associations for members also in its winning copy or an active
+    loose winner. A verified distinct archive origin and lowest loose provider
+    cannot establish a common declaring owner.
     """
     from .bsa_scripts import BsaScriptError, index_bsa_scripts
 
     names = [Path(copy.real_path).name.casefold() for copy in archives]
     if len(names) > MAX_ARCHIVES or len(names) != len(set(names)):
         raise ValueError("Duplicate or excessive active archive list")
+    groups = [[copy] for copy in archives] if archive_copies is None else archive_copies
+    if (
+        len(groups) != len(archives)
+        or sum(len(group) for group in groups) > MAX_ARCHIVE_COPIES
+        or any(
+            not group
+            or group[0] != archive
+            or any(Path(copy.real_path).name.casefold() != name for copy in group)
+            for group, archive, name in zip(groups, archives, names)
+        )
+    ):
+        raise ValueError("Invalid active BSA copy groups")
     archive_scripts = {}
     originals = defaultdict(set)
     ambiguous = set()
     errors = Counter()
+    origin_errors = Counter()
     scanned = 0
-    for archive in archives:
+    for group in groups:
+        archive = group[0]
         provider = archive.origin
         try:
             index = index_bsa_scripts(Path(archive.real_path))
@@ -172,6 +221,34 @@ def _index_archive_files(
             errors[str(exc) if isinstance(exc, BsaScriptError) else "archive read failed"] += 1
             continue
         scanned += 1
+        declaring = dict.fromkeys(index.members, provider)
+        origins_complete = True
+        for lower in group[1:]:
+            try:
+                lower_index = index_bsa_scripts(Path(lower.real_path))
+            except (BsaScriptError, OSError) as exc:
+                origin_errors[
+                    str(exc) if isinstance(exc, BsaScriptError) else "archive read failed"
+                ] += 1
+                origins_complete = False
+                continue
+            for member in lower_index.members:
+                if member not in index.members and member not in winners:
+                    continue
+                declaring[member] = lower.origin
+                if sources is not None:
+                    sources.add(lower.origin, member)
+                if lower.origin in candidates:
+                    originals[member].add(lower.origin)
+        if not origins_complete and unresolved_origins is not None:
+            unresolved_origins.update(declaring)
+        if sources is not None and mixed_origins is not None:
+            mixed_origins.update(
+                member
+                for member, archive_owner in declaring.items()
+                if member in sources.loose_origins
+                and sources.loose_origins[member] != archive_owner
+            )
         for member in index.members:
             if sources is not None:
                 sources.add(provider, member)
@@ -182,7 +259,12 @@ def _index_archive_files(
                     del archive_scripts[member]
                     ambiguous.add(member)
                 else:
-                    archive_scripts[member] = (provider, _ArchivedScript(index, member))
+                    archive_scripts[member] = (
+                        provider,
+                        _ArchivedScript(
+                            index, member, declaring[member] if origins_complete else None
+                        ),
+                    )
             if len(archive_scripts) + len(ambiguous) + len(winners) > MAX_SCRIPT_NAMES:
                 raise ValueError("Archived PEX inventory budget exceeded")
     complete = loose_complete and scanned == len(names)
@@ -210,11 +292,54 @@ def _index_archive_files(
         "archive_candidate_script_names": len(originals),
         "unresolved_archive_candidate_script_names": sum(name not in winners for name in originals),
         "errors": dict(errors),
+        "origin_errors": dict(origin_errors),
+    }
+
+
+def _saved_menu_scope(save: Save) -> tuple[set[bytes], set[bytes]]:
+    """Use saved class ancestry and incomplete static attachments as discovery hints."""
+    if len(save.papyrus) > LIMIT:
+        raise ValueError("Papyrus data exceeds the 128 MiB limit")
+    reader = Reader(save.papyrus)
+    strings, definitions = _definitions(reader)
+    children = defaultdict(list)
+    for name, (parent, _) in definitions.items():
+        children[parent].append(name)
+
+    def descendants(roots: Iterable[int]) -> set[int]:
+        seen = set()
+        pending = list(roots)
+        while pending:
+            name = pending.pop()
+            if name not in seen:
+                seen.add(name)
+                pending.extend(children[name])
+        return seen
+
+    menus = descendants(i for i, name in enumerate(strings) if name == b"ski_configbase")
+    known_roots = {name.encode() for name in _NON_MENU_ROOTS}
+    incomplete = descendants(
+        name
+        for name, (parent, _) in definitions.items()
+        if (parent not in definitions or not strings[parent])
+        and strings[name] not in known_roots
+        and strings[parent] not in known_roots
+    )
+    # Old/synthetic ESS metadata can omit the ancestor class declarations.
+    # Probe such classes only when the save contains a static attachment.
+    records = reader.take(reader.uint() * 20)
+    for eid, name, ref in struct.iter_unpack("<QI4x3sx", records):
+        if eid and name in incomplete and name not in menus:
+            form = save.resolve(int.from_bytes(ref, "big"))
+            if form is not None and 0 < form < 0xFF000000:
+                menus.add(name)
+    return {strings[name] for name in definitions}, {
+        strings[name] for name in menus if name in definitions
     }
 
 
 def _archive_menu_owners(
-    save: Save, winners, candidates: set[str], excluded: set[str]
+    saved_names: set[bytes], winners, candidates: set[str], excluded: set[str]
 ) -> tuple[set[str], int]:
     """Check only archived winners whose class appears in the selected ESS definitions.
 
@@ -225,10 +350,6 @@ def _archive_menu_owners(
     """
     from .bsa_scripts import BsaScriptError, read_bsa_script
 
-    if len(save.papyrus) > LIMIT:
-        raise ValueError("Papyrus data exceeds the 128 MiB limit")
-    strings, definitions = _definitions(Reader(save.papyrus))
-    saved_names = {strings[name] for name in definitions}
     owners = set()
     failures = 0
     remaining = _MAX_DISCOVERY_BYTES
@@ -236,9 +357,10 @@ def _archive_menu_owners(
     for name, (provider, path) in winners.items():
         if (
             not isinstance(path, _ArchivedScript)
-            or provider in candidates
-            or provider in excluded
-            or provider in owners
+            or path.declaring_provider is None
+            or path.declaring_provider in candidates
+            or path.declaring_provider in excluded
+            or path.declaring_provider in owners
             or name in BASE_SCRIPTS
             or name[:-4].encode("utf-8") not in saved_names
         ):
@@ -255,7 +377,89 @@ def _archive_menu_owners(
         if remaining < 0:
             raise ValueError("Archive MCM discovery byte budget exceeded")
         if NEEDLE in payload.lower():
-            owners.add(provider)
+            owners.add(path.declaring_provider)
+    return owners, failures
+
+
+def _indirect_menu_owners(
+    hints: set[bytes],
+    winners,
+    sources: _ProviderIndex,
+    candidates: set[str],
+    excluded: set[str],
+    unresolved_origins: set[str],
+) -> tuple[set[str], int]:
+    """Prove winning parent chains for relevant loose or archived saved classes."""
+    parents: dict[str, str | None] = {}
+    remaining = _MAX_DISCOVERY_BYTES
+    checked = 0
+    failures = 0
+
+    def parent_of(name: str) -> str | None:
+        nonlocal remaining, checked, failures
+        if name not in parents:
+            entry = winners.get(name + ".pex")
+            parents[name] = None
+            if entry is None:
+                failures += 1
+                return None
+            checked += 1
+            if checked > MAX_CANDIDATE_FILES:
+                raise ValueError("Indirect MCM discovery script budget exceeded")
+            try:
+                payload = _read_script_data(entry[1])
+            except (OSError, PexError):
+                failures += 1
+                return None
+            remaining -= len(payload)
+            if remaining < 0:
+                raise ValueError("Indirect MCM discovery byte budget exceeded")
+            try:
+                objects = parse_pex(payload).objects
+            except PexError:
+                failures += 1
+                return None
+            matches = [obj for obj in objects if obj.name.casefold() == name]
+            if len(matches) == 1:
+                parents[name] = matches[0].parent.casefold()
+            else:
+                failures += 1
+        return parents[name]
+
+    def inherits(name: str) -> bool:
+        nonlocal failures
+        seen = set()
+        while name:
+            if name == "ski_configbase":
+                return True
+            if name in _NON_MENU_ROOTS:
+                return False
+            if name in seen or len(seen) >= MAX_ANCESTORS:
+                failures += 1
+                return False
+            seen.add(name)
+            name = parent_of(name)
+        return False
+
+    owners = set()
+    for name, (provider, path) in winners.items():
+        owner = (
+            path.declaring_provider
+            if isinstance(path, _ArchivedScript)
+            else sources.loose_origins[name]
+        )
+        script = name[:-4]
+        if (
+            owner is not None
+            and name not in unresolved_origins
+            and owner not in candidates
+            and owner not in excluded
+            and owner not in owners
+            and name not in BASE_SCRIPTS
+            and script.encode("utf-8") in hints
+            and inherits(script)
+        ):
+            owners.add(owner)
     return owners, failures
 
 
@@ -266,7 +470,13 @@ def _archive_warnings(archive_scope: dict | None) -> list[str]:
             "Papyrus archive inventory incomplete; archive-only scripts remain unresolved"
         )
     if archive_scope is not None and archive_scope.get("menu_discovery_incomplete"):
-        warnings.append("Papyrus: archive-only MCM discovery incomplete")
+        warnings.append("Papyrus: selected-save MCM discovery incomplete")
+    if archive_scope is not None and archive_scope.get("origin_errors"):
+        warnings.append(
+            "Papyrus archive origin inventory incomplete; affected declarations remain unresolved"
+        )
+    if archive_scope is not None and archive_scope.get("mixed_origin_conflicts"):
+        warnings.append("Papyrus: mixed loose/archive declaring ownership unresolved")
     return warnings
 
 
@@ -438,6 +648,7 @@ def _analyze_inventory(
     *,
     archive_scope: dict | None = None,
     production: bool = False,
+    unresolved_origins: frozenset[str] = frozenset(),
 ) -> dict:
     """Analyze exact winning sources; the associations are kept separate from ownership."""
     errors: Counter = Counter()
@@ -491,6 +702,10 @@ def _analyze_inventory(
         # Do not pick a candidate owner from overlapping associations or an
         # incomplete loose inventory. Keep the winning provider separately.
         source_owner = next(iter(owners)) if len(owners) == 1 and not failed_dirs else None
+        if name in unresolved_origins or (
+            isinstance(path, _ArchivedScript) and source_owner != path.declaring_provider
+        ):
+            source_owner = None
         overridden += provider not in owners
         for owner in owners:
             detail = candidate_details[owner]
@@ -701,7 +916,8 @@ class PexInventory:
     _failed_dirs: int
     _candidates: set[str]
     _archive_scope: dict
-    archive_menu_owners: frozenset[str] = frozenset()
+    discovered_menu_owners: frozenset[str] = frozenset()
+    _unresolved_origins: frozenset[str] = frozenset()
 
     def archive_warnings(self) -> list[str]:
         """Report catalog/discovery issues even with no candidate scripts."""
@@ -716,6 +932,7 @@ class PexInventory:
             self._candidates,
             archive_scope=self._archive_scope,
             production=True,
+            unresolved_origins=self._unresolved_origins,
         )
 
     def find_object(self, script: str) -> PexObject | None:
@@ -738,7 +955,7 @@ def build_vfs_inventory(
     candidates: set[str],
     *,
     save: Save | None = None,
-    exclude_archive_owners: Iterable[str] = (),
+    exclude_menu_owners: Iterable[str] = (),
 ) -> PexInventory:
     """Index a captured VFS without organizer access or runtime data.
 
@@ -750,29 +967,52 @@ def build_vfs_inventory(
     winners, candidate_files, failed_dirs = _index_loose_layers(
         vfs.data_layers(), candidates, strict=True, sources=sources
     )
+    unresolved_origins = set()
+    mixed_origins = set()
     try:
+        groups = vfs.archive_copies()
+        if any(not group for group in groups):
+            raise ValueError("Invalid active BSA copy groups")
         archive_scope = _index_archive_files(
-            vfs.archive_files(),
+            [group[0] for group in groups],
             candidates,
             winners,
             candidate_files,
             loose_complete=not failed_dirs,
             sources=sources,
+            archive_copies=groups,
+            unresolved_origins=unresolved_origins,
+            mixed_origins=mixed_origins,
         )
     except (OSError, ValueError):
         archive_scope = {"complete": False, "errors": {"active archive inventory unavailable": 1}}
+    unresolved_origins.update(mixed_origins)
     discovered = set()
-    if (
-        save is not None
-        and archive_scope["complete"]
-        and archive_scope["unique_archive_script_winners"]
-    ):
+    if save is not None and not failed_dirs:
         try:
             if not sources.complete:
-                raise ValueError("Archive MCM discovery association budget exceeded")
-            owners, failures = _archive_menu_owners(
-                save, winners, candidates, set(exclude_archive_owners)
-            )
+                raise ValueError("MCM discovery association budget exceeded")
+            saved_names, hints = _saved_menu_scope(save)
+            excluded = set(exclude_menu_owners)
+            owners = set()
+            failures = 0
+            if archive_scope["complete"] and archive_scope["unique_archive_script_winners"]:
+                try:
+                    owners, failures = _archive_menu_owners(
+                        saved_names, winners, candidates, excluded
+                    )
+                except ValueError:
+                    # A separate inheritance budget can still establish exact
+                    # parent chains when direct archive probing was incomplete.
+                    failures += 1
+            try:
+                linked, linked_failures = _indirect_menu_owners(
+                    hints, winners, sources, candidates | owners, excluded, unresolved_origins
+                )
+                owners.update(linked)
+                failures += linked_failures
+            except ValueError:
+                failures += 1
             # Add all known associations for newly flagged owners against the
             # original winner catalog. An overlapping loose candidate must
             # not remain uniquely owned simply because its other provider
@@ -792,8 +1032,15 @@ def build_vfs_inventory(
                 archive_scope["menu_discovery_incomplete"] = True
         except (ValueError, struct.error, IndexError):
             archive_scope["menu_discovery_incomplete"] = True
+    archive_scope["mixed_origin_conflicts"] = len(mixed_origins.intersection(candidate_files))
     return PexInventory(
-        winners, candidate_files, failed_dirs, candidates, archive_scope, frozenset(discovered)
+        winners,
+        candidate_files,
+        failed_dirs,
+        candidates,
+        archive_scope,
+        frozenset(discovered),
+        frozenset(unresolved_origins),
     )
 
 

@@ -359,24 +359,33 @@ def scan_generic_saved(
         if any(c.source == SRC_SAVE for c in mod.keymaps)
     ]
     try:
-        if not candidates and not helper_mods and not vfs.archive_names():
+        known_sources = bool(candidates or helper_mods)
+        archives = bool(vfs.archive_names()) if not known_sources else False
+        if not known_sources and not archives and not vfs.find("Scripts", "*.pex"):
             return out
         try:
-            save = read_save(path, include_globals=True)
-        except (ValueError, struct.error) as exc:
-            save = read_save(path)
-            out.result.warnings.append(f"Saved global values unavailable: {read_error(exc)}")
+            try:
+                save = read_save(path, include_globals=True)
+            except (ValueError, struct.error) as exc:
+                save = read_save(path)
+                out.result.warnings.append(f"Saved global values unavailable: {read_error(exc)}")
+        except (OSError, ValueError, struct.error, zlib.error):
+            if not known_sources and not archives:
+                # No declared save-bound MCM to warn about; the ordinary
+                # save parser or other handler reports its own read errors.
+                return out
+            raise
         explicit = {b.mod for b in existing if b.source.set_in is SetIn.SAVE}
         inventory = build_vfs_inventory(
             vfs,
             candidates | {mod.owner for mod in helper_mods},
             save=save,
-            exclude_archive_owners=save_bound.helper_owners(vfs) | explicit,
+            exclude_menu_owners=save_bound.helper_owners(vfs) | explicit,
         )
-        candidates = candidates | inventory.archive_menu_owners
+        candidates = candidates | inventory.discovered_menu_owners
         out.result.cant_read.extend(
             CantRead(owner, save_bound.REASON)
-            for owner in sorted(inventory.archive_menu_owners, key=str.casefold)
+            for owner in sorted(inventory.discovered_menu_owners, key=str.casefold)
         )
         if candidates:
             report = inventory.scan()

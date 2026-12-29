@@ -66,7 +66,7 @@ class TestHotkeyHandlers(unittest.TestCase):
             files["saves/Hero.skse"] = data
         with TempTree(files) as root:
             path = Path(root, "saves/Hero.ess")
-            snap = capture(DirVfs(root))
+            snap = capture(DirVfs(root), include_save_sources=True)
             result = scan(snap, save_path=str(path), profile="NAC")
             self.assertFalse(snap.misses)
             if data is not None:
@@ -96,7 +96,7 @@ class TestHotkeyHandlers(unittest.TestCase):
     def test_mouse_slot_is_conditional_and_only_saved_assignment_counts(self):
         files = {**FILES, MAP: "Hotkey1\t0xff\t0x04\t0x0004\nJump\t0xff\t0x05\t0xff\n"}
         with TempTree(files) as root:
-            snap = capture(DirVfs(root))
+            snap = capture(DirVfs(root), include_save_sources=True)
             save = Path(root, "saves/Hero.ess")
             for data, status, owners in (
                 (None, BindStatus.UNCONFIRMED, []),
@@ -123,7 +123,7 @@ class TestHotkeyHandlers(unittest.TestCase):
     def test_excluded_handler_still_replaces_slots_but_omits_rows_and_notices(self):
         files = {**FILES, "saves/Hero.skse": cosave(keys((1, 0, 57, 8)))}
         with TempTree(files) as root:
-            snap = capture(DirVfs(root))
+            snap = capture(DirVfs(root), include_save_sources=True)
             for path, skipped in (("", 1), (str(Path(root, "saves/Hero.ess")), 2)):
                 with self.subTest(path=path):
                     result = scan(snap, save_path=path, frameworks=[("My EHS", ["myehs"])])
@@ -138,7 +138,7 @@ class TestHotkeyHandlers(unittest.TestCase):
         files = {**FILES, "saves/Hero.skse": cosave(keys((1, 0, 57, 8)))}
         with TempTree(files) as root:
             result = scan(
-                capture(DirVfs(root)),
+                capture(DirVfs(root), include_save_sources=True),
                 save_path=str(Path(root, "saves/Hero.ess")),
                 contexts=[(["myehs"], "Inventory", {"EHS/Normal/item slot 8"})],
             )
@@ -209,7 +209,10 @@ class TestHotkeyHandlers(unittest.TestCase):
         files = {**FILES, "saves/Hero.skse": cosave(keys((1, 0, 2, 4)))}
         del files["saves/Hero.ess"]
         with TempTree(files) as root:
-            result = scan(capture(DirVfs(root)), save_path=str(Path(root, "saves/Hero.ess")))
+            result = scan(
+                capture(DirVfs(root), include_save_sources=True),
+                save_path=str(Path(root, "saves/Hero.ess")),
+            )
             self.assertFalse(viewer_key.uses(result.binds, 2))
             self.assertTrue(result.warnings)
 
@@ -236,7 +239,7 @@ class TestHotkeyHandlers(unittest.TestCase):
             "saves/Hero.skse": cosave(keys((2, 0, 63, 0x123))),
         }
         with TempTree(files) as root:
-            snap = capture(DirVfs(root, load_order=("OBody.esp",)))
+            snap = capture(DirVfs(root, load_order=("OBody.esp",)), include_save_sources=True)
             save = Path(root, "saves/Hero.ess")
             result = scan(snap, save_path=str(save), profile="NAC")
             self.assertEqual([f.severity for f in result.findings], [Severity.CONFLICT])

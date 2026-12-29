@@ -119,6 +119,9 @@ class _CapturedVfs:
             raise ValueError("Incomplete archive list")
         return list(self.archives)
 
+    def archive_copies(self):
+        return [[copy] for copy in self.archive_files()]
+
 
 class TestVfsPexInventory(unittest.TestCase):
     def setUp(self):

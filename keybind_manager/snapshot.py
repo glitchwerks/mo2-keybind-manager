@@ -22,6 +22,7 @@ from .vfs import (
     FileCopy,
     PluginFiles,
     Vfs,
+    lookup_archive_copies,
     lookup_archive_files,
     lookup_data_file,
     norm,
@@ -139,6 +140,9 @@ class SnapshotVfs:
 
     def archive_files(self) -> list[FileCopy]:
         return lookup_archive_files(self.data_layers(), self.archive_names())
+
+    def archive_copies(self) -> list[list[FileCopy]]:
+        return lookup_archive_copies(self.data_layers(), self.archive_names())
 
 
 def capture(vfs: Vfs, *, include_save_sources: bool = False) -> SnapshotVfs:

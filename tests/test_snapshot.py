@@ -88,6 +88,7 @@ class TestSnapshot(unittest.TestCase):
         files = {
             "archives.txt": "A.bsa\n",
             "mods/Mod/A.bsa": "",
+            "overwrite/a.BSA": "",
             "mods/Mod/SKSE/Plugins/StorageUtilData/keys.json": "{}",
             "overwrite/skse/plugins/storageutildata/KEYS.JSON": "{}",
         }
@@ -96,7 +97,11 @@ class TestSnapshot(unittest.TestCase):
             snap = capture(wrapped, include_save_sources=True)
             wrapped.closed = True
             calls = wrapped.calls
-            self.assertEqual([c.origin for c in snap.archive_files()], ["Mod"])
+            self.assertEqual([c.origin for c in snap.archive_files()], ["Overwrite"])
+            self.assertEqual(
+                [[c.origin for c in group] for group in snap.archive_copies()],
+                [["Overwrite", "Mod"]],
+            )
             self.assertEqual(
                 [c.origin for c in snap.data_file("SKSE/Plugins/StorageUtilData/keys.json")],
                 ["Overwrite", "Mod"],
@@ -113,6 +118,8 @@ class TestSnapshot(unittest.TestCase):
                 snap.data_file("keys.json")
             with self.assertRaisesRegex(ValueError, "not captured"):
                 snap.archive_names()
+            with self.assertRaisesRegex(ValueError, "not captured"):
+                snap.archive_copies()
             self.assertEqual(snap.misses, {"data_layers()", "archive_names()"})
 
     def test_missing_archive_does_not_mask_loose_data(self):
@@ -121,6 +128,8 @@ class TestSnapshot(unittest.TestCase):
             snap = capture(DirVfs(root), include_save_sources=True)
             with self.assertRaisesRegex(ValueError, "missing archives"):
                 snap.archive_files()
+            with self.assertRaisesRegex(ValueError, "missing archives"):
+                snap.archive_copies()
             self.assertEqual(snap.data_file("keys.json")[0].origin, "Mod")
             self.assertFalse(snap.misses)
 
@@ -129,6 +138,8 @@ class TestSnapshot(unittest.TestCase):
             snap = capture(DirVfs(root), include_save_sources=True)
             with self.assertRaisesRegex(ValueError, "Invalid"):
                 snap.archive_files()
+            with self.assertRaisesRegex(ValueError, "Invalid"):
+                snap.archive_copies()
             self.assertEqual(snap.data_file("keys.json")[0].origin, "Mod")
             self.assertFalse(snap.misses)
 
