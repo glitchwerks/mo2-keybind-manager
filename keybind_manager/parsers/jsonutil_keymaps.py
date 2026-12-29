@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from .pex import Operand, PexObject, PexScript
 from .pex_keymaps import (
     MAX_ANALYSIS_STATES,
+    MAX_DEF_USE_STATES,
+    MAX_HELPER_DEPTH,
     KeymapCandidate,
     _Flow,
     _predecessors,
@@ -88,6 +90,65 @@ def _normalized_filename(filename: str | None) -> str | None:
         return None
 
 
+def _reachable_mutations(flow: _Flow) -> list[tuple[str, tuple[Operand, ...]]] | None:
+    """Collect known JsonUtil mutations through reachable parsed helper bodies.
+
+    Helper arguments and members remain dynamic targets. Recursion, missing
+    parsed accessor evidence or budget exhaustion leave the proof unresolved.
+    """
+    mutations = []
+    active = set()
+    visited = set()
+
+    def visit(current: _Flow, depth: int) -> bool:
+        identity = id(current.function)
+        if identity in active:
+            return False
+        if identity in visited:
+            return True
+        if (
+            depth > MAX_HELPER_DEPTH
+            or len(active) + len(visited) >= MAX_DEF_USE_STATES
+            or current.graph is None
+            or not current.function.instructions
+        ):
+            return False
+        current.budget[0] -= len(current.function.instructions)
+        if current.budget[0] < 0:
+            return False
+        active.add(identity)
+        for index in current.graph[1]:
+            instruction = current.function.instructions[index]
+            if instruction.opcode == "CALLSTATIC" and _ident(instruction.operands[0]) == "jsonutil":
+                method = _ident(instruction.operands[1])
+                if method in _JSON_MUTATORS:
+                    mutations.append((method, instruction.arguments))
+                    continue
+            if instruction.opcode not in {
+                "CALLSTATIC",
+                "CALLMETHOD",
+                "CALLPARENT",
+                "PROPGET",
+                "PROPSET",
+            }:
+                continue
+            helpers = current._helper_targets(instruction)
+            if helpers is None:
+                return False
+            for obj, fn in helpers:
+                if id(fn) in visited:
+                    continue
+                if len(fn.instructions) > current.budget[0] or not visit(
+                    _Flow(current.scripts, obj, fn, current.budget), depth + 1
+                ):
+                    return False
+        active.remove(identity)
+        visited.add(identity)
+        return True
+
+    return mutations if visit(flow, 0) else None
+
+
 def _may_change_value(
     mutations: list[tuple[str, tuple[Operand, ...]]],
     filename: str | None,
@@ -138,7 +199,8 @@ def find_jsonutil_keymaps(
     The preceding call must be the only reachable predecessor. A file operand
     is accepted only as a literal or a direct, unmodified String member;
     the caller must recover that member from the selected save independently.
-    A reachable known mutation must be disjoint from the candidate store/key.
+    A reachable known mutation, including one in a parsed helper, must be
+    disjoint from the candidate store/key.
     """
     if not _native_contract(jsonutil):
         return ()
@@ -157,18 +219,8 @@ def find_jsonutil_keymaps(
                 continue
             predecessors, reachable = graph
             names = [item.name.casefold() for item in (*func.parameters, *func.locals)]
-            mutations = []
-            for index in reachable:
-                instruction = func.instructions[index]
-                if (
-                    instruction.opcode != "CALLSTATIC"
-                    or _ident(instruction.operands[0]) != "jsonutil"
-                ):
-                    continue
-                method = _ident(instruction.operands[1])
-                if method in _JSON_MUTATORS:
-                    mutations.append((method, instruction.arguments))
             flow = None
+            mutations = None
             for index, instruction in enumerate(func.instructions):
                 site = candidates.get((obj.name, func.name, func.state, instruction.offset))
                 if (
@@ -204,7 +256,12 @@ def find_jsonutil_keymaps(
                 if default.kind != "int" or type(default.value) is not int:
                     continue
                 filename = _literal(file_arg)
-                if _may_change_value(mutations, filename, key.value, budget):
+                if flow is None:
+                    if scripts is None:
+                        scripts = _Scripts(script, ancestors)
+                    flow = _Flow(scripts, obj, func, budget)
+                    mutations = _reachable_mutations(flow)
+                if mutations is None or _may_change_value(mutations, filename, key.value, budget):
                     continue
                 member = None
                 if filename is None:
@@ -220,10 +277,6 @@ def find_jsonutil_keymaps(
                     # exact reachable auto-property setters. Keep the current
                     # JSON locator contract restricted to fields declared by
                     # this script; inherited fields require a richer locator.
-                    if scripts is None:
-                        scripts = _Scripts(script, ancestors)
-                    if flow is None:
-                        flow = _Flow(scripts, obj, func, budget)
                     value = flow.resolve(file_arg, index - 1, "string")
                     if (
                         value.kind != "member"

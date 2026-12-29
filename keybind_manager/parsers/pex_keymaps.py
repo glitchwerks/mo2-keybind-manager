@@ -151,6 +151,9 @@ class _Scripts:
         self.helper_results: dict[
             tuple[str, str, bool], tuple[tuple[PexObject, PexFunction], ...]
         ] = {}
+        self.accessor_results: dict[
+            tuple[str, str, str], tuple[tuple[PexObject, PexFunction], ...] | None
+        ] = {}
         for key, obj in self.objects.items():
             self.charge(1 + len(obj.fields) + len(obj.properties) + len(obj.functions))
             fields: dict[str, list[PexField]] = {}
@@ -310,6 +313,42 @@ class _Scripts:
                     break
             self.helper_results[key] = tuple(bodies)
         return self.helper_results[key]
+
+    def accessor_bodies(
+        self, receiver: str, name: str, accessor: str
+    ) -> tuple[tuple[PexObject, PexFunction], ...] | None:
+        """Known custom accessor bodies; None denotes an unresolved parsed declaration."""
+        self.charge()
+        key = receiver.casefold(), name, accessor
+        if key not in self.accessor_results:
+            result = ()
+            for kind, obj in self.hierarchy(receiver):
+                if kind.casefold() in _FRAMEWORK_BASES:
+                    break
+                if obj is None:
+                    continue
+                props = self.properties[obj.name.casefold()].get(name, [])
+                if not props:
+                    continue
+                result = None
+                flag = 1 if accessor == "get" else 2
+                if len(props) == 1 and props[0].flags & flag:
+                    prop = props[0]
+                    if prop.auto_member:
+                        if self.property_member(obj, name) is not None:
+                            result = ()
+                    else:
+                        self.charge(len(obj.functions))
+                        matches = [
+                            fn
+                            for fn in obj.functions
+                            if fn.accessor == accessor and fn.name.casefold() == name
+                        ]
+                        if len(matches) == 1 and not matches[0].flags & 3:
+                            result = ((obj, matches[0]),)
+                break
+            self.accessor_results[key] = result
+        return self.accessor_results[key]
 
 
 _BASE_NAMES = {
@@ -521,24 +560,55 @@ class _Flow:
                     return True
         return False
 
+    def _helper_receiver(self, instruction: Instruction) -> str | None:
+        """Receiver class for a parsed helper or property accessor."""
+        if instruction.opcode == "CALLSTATIC":
+            return _identifier(instruction.operands[0])
+        if instruction.opcode == "CALLPARENT":
+            return self.obj.parent
+        return _receiver_type(self.scripts, self.obj, self.local_types, instruction.operands[1])
+
+    def _helper_targets(
+        self, instruction: Instruction, declaring: str | None = None
+    ) -> tuple[tuple[PexObject, PexFunction], ...] | None:
+        """Compatible parsed helper bodies; None means an unproven local accessor."""
+        opcode = instruction.opcode
+        if opcode not in _CALL_OPCODES and opcode not in {"PROPGET", "PROPSET"}:
+            return ()
+        receiver = self._helper_receiver(instruction)
+        method = _identifier(instruction.operands[1 if opcode == "CALLSTATIC" else 0])
+        if not receiver or not method:
+            return ()
+        receivers = [receiver]
+        if opcode in {"CALLMETHOD", "PROPGET", "PROPSET"}:
+            # A base-typed receiver may dispatch to a known derived override.
+            for candidate in (self.obj.name, declaring or self.obj.name):
+                if candidate.casefold() != receiver.casefold() and any(
+                    name.casefold() == receiver.casefold()
+                    for name, _ in self.scripts.hierarchy(candidate)
+                ):
+                    receivers.append(candidate)
+        targets = []
+        for receiver_type in receivers:
+            if opcode in {"PROPGET", "PROPSET"}:
+                found = self.scripts.accessor_bodies(
+                    receiver_type, method.casefold(), "get" if opcode == "PROPGET" else "set"
+                )
+            else:
+                found = self.scripts.helper_bodies(
+                    receiver_type, method.casefold(), opcode == "CALLSTATIC"
+                )
+            if found is None:
+                return None
+            targets.extend(found)
+        return tuple(targets)
+
     def _call_may_mutate(
         self, instruction: Instruction, key: tuple[str, str] | None, *, array: bool = False
     ) -> bool:
-        """Follow parsed helper bodies that could affect the saved locator."""
-        opcode = instruction.opcode
-        if opcode == "CALLSTATIC":
-            receiver = _identifier(instruction.operands[0])
-            method = _identifier(instruction.operands[1])
-        else:
-            receiver = (
-                self.obj.parent
-                if opcode == "CALLPARENT"
-                else _receiver_type(
-                    self.scripts, self.obj, self.local_types, instruction.operands[1]
-                )
-            )
-            method = _identifier(instruction.operands[0])
-        if not receiver or not method:
+        """Follow parsed callable bodies that could affect the saved locator."""
+        receiver = self._helper_receiver(instruction)
+        if receiver is None:
             return False
         if key is not None and not array and not self.scripts.may_share_instance(receiver, key[0]):
             # A disjoint receiver can still access the object passed to it.
@@ -550,50 +620,41 @@ class _Flow:
                 )
             ):
                 return False
-        receivers = [receiver]
-        if opcode == "CALLMETHOD":
-            # A base-typed receiver may dispatch to a known derived override.
-            for candidate in (self.obj.name, key[0] if key is not None else self.obj.name):
-                if candidate.casefold() != receiver.casefold() and any(
-                    name.casefold() == receiver.casefold()
-                    for name, _ in self.scripts.hierarchy(candidate)
-                ):
-                    receivers.append(candidate)
-        for receiver_type in receivers:
-            for obj, fn in self.scripts.helper_bodies(
-                receiver_type, method.casefold(), opcode == "CALLSTATIC"
+        targets = self._helper_targets(instruction, key[0] if key is not None else None)
+        if targets is None:
+            return True
+        for obj, fn in targets:
+            cache_key = id(fn), key
+            if cache_key in self.callee_effects:
+                if self.callee_effects[cache_key] is not False:
+                    return True  # Mutation or an in-progress recursive analysis.
+                continue
+            if (
+                self.helper_depth >= MAX_HELPER_DEPTH
+                or len(self.callee_effects) >= MAX_DEF_USE_STATES
+                or not fn.instructions
+                or self.budget[0] < len(fn.instructions)
             ):
-                cache_key = id(fn), key
-                if cache_key in self.callee_effects:
-                    if self.callee_effects[cache_key] is not False:
-                        return True  # Mutation or an in-progress recursive analysis.
-                    continue
-                if (
-                    self.helper_depth >= MAX_HELPER_DEPTH
-                    or len(self.callee_effects) >= MAX_DEF_USE_STATES
-                    or not fn.instructions
-                    or self.budget[0] < len(fn.instructions)
-                ):
-                    return True
-                self.budget[0] -= len(fn.instructions)
-                self.callee_effects[cache_key] = None
-                flow = _Flow(
-                    self.scripts,
-                    obj,
-                    fn,
-                    self.budget,
-                    callee_effects=self.callee_effects,
-                    helper_depth=self.helper_depth + 1,
-                )
-                if flow.graph is None:
-                    result = True
-                elif key is None:
-                    result = flow._may_mutate_global_value()
-                else:
-                    result = flow._may_write_member(*key)
-                self.callee_effects[cache_key] = result
-                if result:
-                    return True
+                return True
+            self.budget[0] -= len(fn.instructions)
+            self.callee_effects[cache_key] = None
+            flow = _Flow(
+                self.scripts,
+                obj,
+                fn,
+                self.budget,
+                callee_effects=self.callee_effects,
+                helper_depth=self.helper_depth + 1,
+            )
+            if flow.graph is None:
+                result = True
+            elif key is None:
+                result = flow._may_mutate_global_value()
+            else:
+                result = flow._may_write_member(*key)
+            self.callee_effects[cache_key] = result
+            if result:
+                return True
         return False
 
     def _may_write_member(self, declaring_script: str, member: str) -> bool:
@@ -629,7 +690,7 @@ class _Flow:
                     if any(self._may_alias_array_member(target, index) for target in targets):
                         written = True
                         break
-                if instruction.opcode in _CALL_OPCODES and self._call_may_mutate(
+                if instruction.opcode in _CALL_OPCODES | {"PROPGET"} and self._call_may_mutate(
                     instruction, key, array=array
                 ):
                     written = True
@@ -692,7 +753,9 @@ class _Flow:
         for index in reachable:
             instruction = self.function.instructions[index]
             opcode = instruction.opcode
-            if opcode in _CALL_OPCODES and self._call_may_mutate(instruction, None):
+            if opcode in _CALL_OPCODES | {"PROPGET", "PROPSET"} and self._call_may_mutate(
+                instruction, None
+            ):
                 self.global_mutation = True
                 return True
             name = (

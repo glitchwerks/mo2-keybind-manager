@@ -720,6 +720,36 @@ class TestPexKeymaps(unittest.TestCase):
         self.assertEqual(expression.kind, "reference_member")
         self.assertEqual((expression.member, expression.receiver_member), ("hidden", "controller"))
 
+    def test_custom_getter_side_effect_may_change_saved_member(self):
+        for variant in ("write", "stable", "auto", "recursive", "empty", "unreachable"):
+            with self.subTest(variant=variant):
+                f = KeymapFixture()
+                read = b"\x1c" + f.ident("Change") + f.ident("self") + f.ident("unused")
+                code = [f.assign("temp", f.ident("key"))]
+                if variant == "unreachable":
+                    code.append(f.jump(2))
+                code.extend([read, f.keymap(f.ident("temp"))])
+                fn = f.function("OnPageReset", code, locals_=[("temp", "Int"), ("unused", "Int")])
+                ret = b"\x1a" + f.integer(0)
+                getter_code = {
+                    "stable": [ret],
+                    "recursive": [read, ret],
+                    "empty": [],
+                }.get(variant, [f.assign("key", f.integer(44)), ret])
+                prop = (
+                    f.property("Change", "Int", "other")
+                    if variant == "auto"
+                    else f.getter("Change", getter_code, locals_=[("unused", "Int")])
+                )
+                obj = f.object(
+                    [("", [fn])],
+                    fields=[f.field(name, "Int", f.integer(30)) for name in ("key", "other")],
+                    properties=[prop],
+                )
+                (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
+                expected = "member" if variant in ("stable", "auto", "unreachable") else "unknown"
+                self.assertEqual(candidate.key_expression.kind, expected)
+
     def test_custom_getter_returning_global_property_cast_resolves_reference(self):
         target = KeymapFixture()
         code = [

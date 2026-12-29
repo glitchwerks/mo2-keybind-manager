@@ -42,6 +42,110 @@ def _mutation(f, method, *arguments):
 
 
 class TestJsonUtilKeymaps(unittest.TestCase):
+    def test_parsed_helper_json_mutation_requires_disjoint_store_key(self):
+        for variant in (
+            "direct",
+            "transitive",
+            "cycle",
+            "static",
+            "parent",
+            "parameter",
+            "state",
+            "other_file",
+            "other_key",
+            "unreachable",
+            "stable",
+        ):
+            with self.subTest(variant=variant):
+                f = KeymapFixture()
+                ret = b"\x1a\x00"
+                method = "ChangeKey"
+                helper_call = f.call(23, [f.ident(method), f.ident("self"), f.ident("dst")], [])
+                if variant == "static":
+                    helper_call = f.call(
+                        25, [f.ident("Sample"), f.ident(method), f.ident("dst")], []
+                    )
+                elif variant == "parent":
+                    helper_call = f.call(24, [f.ident(method), f.ident("dst")], [])
+                elif variant == "parameter":
+                    helper_call = f.call(
+                        23, [f.ident(method), f.ident("self"), f.ident("dst")], [f.text("Sample")]
+                    )
+                code = [_lookup(f, f.text("Sample")), f.keymap(f.ident("temp"))]
+                if variant == "unreachable":
+                    code.append(f.jump(2))
+                code.append(helper_call)
+                fn = f.function("OnPageReset", code, locals_=[("temp", "Int")])
+                file = (
+                    f.ident("file")
+                    if variant == "parameter"
+                    else f.text("Other" if variant == "other_file" else "./sample.json")
+                )
+                key = f.text("Other" if variant == "other_key" else "MY_KEY")
+                mutation = _mutation(f, "SetIntValue", file, key, f.integer(44))
+                helper_code = [mutation, ret]
+                if variant == "transitive":
+                    helper_code = [
+                        f.call(23, [f.ident("Inner"), f.ident("self"), f.ident("dst")], []),
+                        ret,
+                    ]
+                elif variant == "cycle":
+                    helper_code = [helper_call, ret]
+                elif variant in ("state", "stable"):
+                    helper_code = [ret]
+                helper = f.function(
+                    method,
+                    helper_code,
+                    flags=1 if variant == "static" else 0,
+                    params=[("file", "String")] if variant == "parameter" else [],
+                )
+                functions = [("", [fn, helper, f.function("Inner", [mutation, ret])])]
+                if variant == "state":
+                    functions.append(("Alternate", [f.function(method, [mutation, ret])]))
+                if variant == "parent":
+                    objects = [
+                        f.object([("", [fn])], parent="Base"),
+                        f.object([("", [helper])], name="Base"),
+                    ]
+                else:
+                    objects = [f.object(functions)]
+                sites = find_jsonutil_keymaps(parse_pex(f.file(objects)), _jsonutil())
+                self.assertEqual(
+                    len(sites),
+                    1 if variant in ("other_file", "other_key", "unreachable", "stable") else 0,
+                )
+
+    def test_parsed_json_mutation_in_custom_property_body(self):
+        for variant in ("get", "set", "disjoint", "auto"):
+            with self.subTest(variant=variant):
+                f = KeymapFixture()
+                code = [_lookup(f, f.text("Sample")), f.keymap(f.ident("temp"))]
+                mutation = _mutation(
+                    f,
+                    "SetIntValue",
+                    f.text("Other" if variant == "disjoint" else "Sample"),
+                    f.text("My_Key"),
+                    f.integer(44),
+                )
+                if variant == "set":
+                    code.append(b"\x1d" + f.ident("Change") + f.ident("self") + f.integer(1))
+                    prop = f.setter("Change", [mutation, b"\x1a\x00"])
+                else:
+                    code.append(b"\x1c" + f.ident("Change") + f.ident("self") + f.ident("unused"))
+                    prop = (
+                        f.property("Change", "Int", "other")
+                        if variant == "auto"
+                        else f.getter("Change", [mutation, b"\x1a" + f.integer(1)])
+                    )
+                fn = f.function("OnPageReset", code, locals_=[("temp", "Int"), ("unused", "Int")])
+                obj = f.object(
+                    [("", [fn])], fields=[f.field("other", "Int", f.integer(30))], properties=[prop]
+                )
+                self.assertEqual(
+                    len(find_jsonutil_keymaps(parse_pex(f.file([obj])), _jsonutil())),
+                    1 if variant in ("disjoint", "auto") else 0,
+                )
+
     def test_reachable_json_integer_mutation_invalidates_named_keymap(self):
         for method in (
             "SetIntValue",
@@ -156,20 +260,24 @@ class TestJsonUtilKeymaps(unittest.TestCase):
             for name in ("GetIntValue", "SetIntValue")
         ]
         api_pex = api.file([api.object([("", native)], name="JsonUtil")])
-        for mutated in (False, True):
+        for mutated in (None, "direct", "helper"):
             with self.subTest(mutated=mutated):
                 f = KeymapFixture()
                 code = [_lookup(f, f.text("Sample")), f.keymap(f.ident("temp"))]
-                if mutated:
+                mutation = _mutation(
+                    f, "SetIntValue", f.text("Sample"), f.text("My_Key"), f.integer(44)
+                )
+                helper = f.function("ChangeKey", [mutation, b"\x1a\x00"])
+                if mutated == "direct":
+                    code.append(mutation)
+                elif mutated == "helper":
                     code.append(
-                        _mutation(
-                            f, "SetIntValue", f.text("Sample"), f.text("My_Key"), f.integer(44)
-                        )
+                        f.call(23, [f.ident("ChangeKey"), f.ident("self"), f.ident("dst")], [])
                     )
                 fn = f.function("OnPageReset", code, locals_=[("temp", "Int")])
                 result = fixture.TestGenericSaveScanner()._scan(
                     {
-                        "mods/Plain/Scripts/Sample.pex": f.file([f.object([("", [fn])])]),
+                        "mods/Plain/Scripts/Sample.pex": f.file([f.object([("", [fn, helper])])]),
                         "mods/API/Scripts/JsonUtil.pex": api_pex,
                         "mods/Plain/SKSE/Plugins/StorageUtilData/Sample.json": '{"int":{"my_key":44}}',
                         "saves/Generic.ess": fixture.complete_ess(fixture.sample_state(33)),
