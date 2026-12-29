@@ -51,8 +51,6 @@ _SCALAR_RESULT_OPCODES = frozenset(
         "ARRAY_CREATE",
         "ARRAY_LENGTH",
         "ARRAY_GETELEMENT",
-        "ARRAY_FINDELEMENT",
-        "ARRAY_RFINDELEMENT",
     }
 )
 _GETTER_OPCODES = frozenset({"NOP", "ASSIGN", "CAST", "PROPGET", "CALLMETHOD", "RETURN"})
@@ -358,7 +356,7 @@ def _writes(instruction: Instruction, name: str) -> bool:
         return False
     if opcode in {"CALLMETHOD", "CALLSTATIC", "PROPGET"}:
         operands = instruction.operands[2:3]
-    elif opcode == "CALLPARENT":
+    elif opcode in {"CALLPARENT", "ARRAY_FINDELEMENT", "ARRAY_RFINDELEMENT"}:
         operands = instruction.operands[1:2]
     elif opcode in _SCALAR_RESULT_OPCODES or opcode == "ARRAY_SETELEMENT":
         operands = instruction.operands[:1]

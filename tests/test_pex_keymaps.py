@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from keybind_manager.parsers.pex import parse_pex
-from keybind_manager.parsers.pex_keymaps import find_keymap_calls
+from keybind_manager.parsers.pex import _OPCODES, Instruction, Operand, parse_pex
+from keybind_manager.parsers.pex_keymaps import _writes, find_keymap_calls
 from tests.test_pex import PexFixture, be, sample_file
 from tools.probe_pex_calls import _output_path, scan_loose_candidates
 
@@ -135,6 +135,74 @@ class TestPexKeymaps(unittest.TestCase):
         ]
         expression = find_keymap_calls(f.script(instructions))[0].key_expression
         self.assertEqual((expression.kind, expression.value), ("literal", 42))
+
+    def test_write_targets_cover_skyrim_opcode_table(self):
+        # Skyrim instruction operand roles checked against Champollion's
+        # PscDecompiler::createNodesForBlocks operation decoder.
+        no_write = {"NOP", "JMP", "JMPT", "JMPF", "RETURN", "PROPSET"}
+        second = {"CALLPARENT", "ARRAY_FINDELEMENT", "ARRAY_RFINDELEMENT"}
+        third = {"CALLMETHOD", "CALLSTATIC", "PROPGET"}
+        for opcode, arity in _OPCODES:
+            with self.subTest(opcode=opcode):
+                operands = tuple(Operand("identifier", str(index)) for index in range(arity))
+                instruction = Instruction(0, opcode, operands)
+                writes = [index for index in range(arity) if _writes(instruction, str(index))]
+                expected = (
+                    []
+                    if opcode in no_write
+                    else [1]
+                    if opcode in second
+                    else [2]
+                    if opcode in third
+                    else [0]
+                )
+                self.assertEqual(writes, expected)
+
+    def test_array_search_clobbers_result_but_does_not_mutate_receiver(self):
+        for opcode in (0x22, 0x23):
+            for variant in ("local_result", "field_result", "array_receiver", "unreachable"):
+                with self.subTest(opcode=opcode, variant=variant):
+                    f = KeymapFixture()
+                    result = (
+                        "Key"
+                        if variant == "field_result"
+                        else "found"
+                        if variant == "array_receiver"
+                        else "temp"
+                    )
+                    search = (
+                        bytes([opcode])
+                        + f.ident("values")
+                        + f.ident(result)
+                        + f.integer(17)
+                        + f.integer(0)
+                    )
+                    if variant == "array_receiver":
+                        read = b"\x20" + f.ident("temp") + f.ident("values") + f.integer(0)
+                    else:
+                        read = f.assign("temp", f.ident("Key"))
+                    code = [read]
+                    if variant == "unreachable":
+                        code.append(f.jump(2))
+                    code.extend([search, f.keymap(f.ident("temp"))])
+                    fn = f.function(
+                        "OnPageReset", code, locals_=[("temp", "Int"), ("found", "Int")]
+                    )
+                    obj = f.object(
+                        [("", [fn])],
+                        fields=[
+                            f.field("Key", "Int", f.integer(30)),
+                            f.field("values", "Int[]", b"\x00"),
+                        ],
+                    )
+                    (candidate,) = find_keymap_calls(parse_pex(f.file([obj])))
+                    expected = {
+                        "local_result": "unknown",
+                        "field_result": "unknown",
+                        "array_receiver": "array_member",
+                        "unreachable": "member",
+                    }[variant]
+                    self.assertEqual(candidate.key_expression.kind, expected)
 
     def test_exact_global_get_value_int_recovers_reference_member(self):
         f = KeymapFixture()
