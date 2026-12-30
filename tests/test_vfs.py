@@ -382,6 +382,22 @@ class TestOrganizerVfsOutsideData(unittest.TestCase):
             self.assertEqual(
                 profile_saves(org, "NAC"), [os.path.join(root, "profile", "saves", "A.ess")]
             )
+            with patch("keybind_manager.vfs.os.scandir") as scandir:
+                survivor = SimpleNamespace(
+                    name="A.ess",
+                    path="A.ess",
+                    is_file=lambda: True,
+                    stat=lambda: SimpleNamespace(st_mtime_ns=1),
+                )
+
+                def disappeared():
+                    raise FileNotFoundError("deleted during enumeration")
+
+                removed = SimpleNamespace(
+                    name="B.ess", path="B.ess", is_file=lambda: True, stat=disappeared
+                )
+                scandir.return_value.__iter__.return_value = iter((removed, survivor))
+                self.assertEqual(profile_saves(org, "NAC"), ["A.ess"])
             org.local = False
             self.assertEqual(profile_saves(org, "NAC"), [os.path.join(root, "shared", "B.ESS")])
             with self.assertRaises(ValueError):

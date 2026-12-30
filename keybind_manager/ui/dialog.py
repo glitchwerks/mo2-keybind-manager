@@ -31,7 +31,6 @@ from PyQt6.QtGui import QDesktopServices, QFont, QGuiApplication, QIcon, QKeySeq
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
-    QComboBox,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -79,6 +78,7 @@ from .bind_model import (
 )
 from .mod_contexts import ModContextsWindow
 from .paint import make_icon
+from .save_browser import SaveBrowserDialog
 from .sidebar import ContextSidebar, ModList
 from .widgets import DetailPane, DiamondDivider, KeysPopup, SegmentedControl
 
@@ -153,6 +153,8 @@ class KeybindDialog(QDialog):
         self._vfs_source = vfs_source
         self._profile = profile
         self._saves = saves
+        self.selected_save = ""
+        self._save_browser: SaveBrowserDialog | None = None
         self._save_warning = ""
         self._store = store or Store()
         self.result: ScanResult | None = None  # visible contexts and mods
@@ -270,13 +272,13 @@ class KeybindDialog(QDialog):
         self.assume_defaults.setChecked(self._store.get("assume_defaults", "") == "1")
         self.assume_defaults.toggled.connect(self._apply_contexts)
         top.addWidget(self.assume_defaults)
-        self.save_box = QComboBox()
-        self.save_box.setAccessibleName("Skyrim save")
-        self.save_box.setFixedWidth(280)
-        self.save_box.setMaxVisibleItems(14)
-        self.save_box.currentIndexChanged.connect(lambda: self.rescan())
+        self.save_button = QPushButton("Browse saves… · No save selected")
+        self.save_button.setAccessibleName("Browse saves")
+        self.save_button.setFixedWidth(280)
+        self.save_button.clicked.connect(self._open_save_browser)
+        self.save_button.setEnabled(False)
         top.addWidget(QLabel("Save"))
-        top.addWidget(self.save_box)
+        top.addWidget(self.save_button)
         self.viewer_button = QPushButton("Viewer key…")
         self.viewer_button.setVisible(self._viewer_settings is not None)
         self.viewer_button.setEnabled(False)
@@ -630,33 +632,47 @@ class KeybindDialog(QDialog):
 
     def _refresh_saves(self) -> str:
         """Preserve selection by path when saves change order on disk."""
-        selected = self.save_box.currentData() or ""
         self._save_warning = ""
         try:
             paths = self._saves() if self._saves else []
         except OSError:
             paths = []
             self._save_warning = "Unable to list saves for this profile."
-        if selected and selected not in paths:
+        if self.selected_save and self.selected_save not in paths:
             if not self._save_warning:
-                self._save_warning = f"{os.path.basename(selected)} is no longer in this profile."
-            selected = ""
-        self.save_box.blockSignals(True)
-        try:
-            self.save_box.clear()
-            self.save_box.addItem("No save selected" if paths else "No saves found", "")
-            for path in paths:
-                self.save_box.addItem(view.save_caption(os.path.basename(path)), path)
-                self.save_box.setItemData(
-                    self.save_box.count() - 1, path, Qt.ItemDataRole.ToolTipRole
+                self._save_warning = (
+                    f"{os.path.basename(self.selected_save)} is no longer in this profile."
                 )
-            self.save_box.setCurrentIndex(self.save_box.findData(selected))
-            self.save_box.setToolTip(
-                selected or "Select a save to check MCM and Favorites hotkeys."
+            self.selected_save = ""
+        if self.selected_save:
+            caption = view.save_caption(os.path.basename(self.selected_save))
+            metrics = self.save_button.fontMetrics()
+            suffix = " · Browse…"
+            width = self.save_button.width() - 24 - metrics.horizontalAdvance(suffix)
+            self.save_button.setText(
+                metrics.elidedText(caption, Qt.TextElideMode.ElideRight, width) + suffix
             )
-        finally:
-            self.save_box.blockSignals(False)
-        return selected
+            self.save_button.setToolTip(self.selected_save)
+        else:
+            self.save_button.setText("Browse saves… · No save selected")
+            self.save_button.setToolTip("Select a save to check MCM and Favorites hotkeys.")
+        return self.selected_save
+
+    def _open_save_browser(self) -> None:
+        if self._closing or self._scan_active or self._save_browser or self._saves is None:
+            return
+        browser = SaveBrowserDialog(self, self._saves, self.selected_save, self._profile)
+        self._save_browser = browser
+        browser.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        browser.finished.connect(self._save_browser_finished)
+        browser.open()
+
+    def _save_browser_finished(self, code: int) -> None:
+        browser = self._save_browser
+        self._save_browser = None
+        if browser is not None and not self._closing and code == QDialog.DialogCode.Accepted:
+            self.selected_save = browser.selected_path
+            self.rescan()
 
     def _open_viewer_key(self):
         from ..viewer_key import load
@@ -671,11 +687,11 @@ class KeybindDialog(QDialog):
         ViewerKeyDialog(self, settings, self._full.binds, " ".join(notes)).open()
 
     def rescan(self) -> None:
-        if self._closing or self._scan_active:
+        if self._closing or self._scan_active or self._save_browser is not None:
             return
         self._scan_active = True
         self.rescan_btn.setEnabled(False)
-        self.save_box.setEnabled(False)
+        self.save_button.setEnabled(False)
         self.viewer_button.setEnabled(False)
         if self._pages.currentWidget() is self._initial_page:
             self.retry_btn.setEnabled(False)
@@ -706,7 +722,7 @@ class KeybindDialog(QDialog):
         """Restore controls only when rescan() can accept the next selection."""
         self._scan_active = False
         self.rescan_btn.setEnabled(True)
-        self.save_box.setEnabled(self.save_box.count() > 1)
+        self.save_button.setEnabled(self._saves is not None)
         self.retry_btn.setEnabled(True)
 
     def _scanned(self, result: ScanResult) -> None:
@@ -1250,6 +1266,8 @@ class KeybindDialog(QDialog):
 
     def done(self, code: int) -> None:
         self._closing = True
+        if self._save_browser is not None:
+            self._save_browser.reject()
         self._save()
         self.contexts_window.hide()
         worker = self._worker
