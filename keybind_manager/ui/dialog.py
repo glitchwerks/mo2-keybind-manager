@@ -649,9 +649,8 @@ class KeybindDialog(QDialog):
             metrics = self.save_button.fontMetrics()
             suffix = " · Browse…"
             width = self.save_button.width() - 24 - metrics.horizontalAdvance(suffix)
-            self.save_button.setText(
-                metrics.elidedText(caption, Qt.TextElideMode.ElideRight, width) + suffix
-            )
+            elided = metrics.elidedText(caption, Qt.TextElideMode.ElideRight, width)
+            self.save_button.setText(elided.replace("&", "&&") + suffix)
             self.save_button.setToolTip(self.selected_save)
         else:
             self.save_button.setText("Browse saves… · No save selected")

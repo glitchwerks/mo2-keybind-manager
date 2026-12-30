@@ -90,11 +90,11 @@ class SaveBrowserDialog(QDialog):
 
     def __init__(
         self,
-        parent,
+        parent: QWidget | None,
         saves: Callable[[], list[str]],
         selected_path: str,
         profile: str,
-    ):
+    ) -> None:
         super().__init__(parent)
         theme.load_fonts()
         self.setObjectName("detailsBox")
@@ -239,7 +239,7 @@ class SaveBrowserDialog(QDialog):
             button.setAutoDefault(False)
         return buttons
 
-    def refresh(self):
+    def refresh(self) -> None:
         """Restart discovery on the UI thread and parse only small batches of headers."""
         self._catalog_timer.stop()
         self._target_path = self._current_path() or self.selected_path

@@ -1471,6 +1471,23 @@ class TestDialog(unittest.TestCase):
             self.assertTrue(d.result.warnings)
             self.assertFalse(d._current().counts)
 
+    def test_selected_save_caption_escapes_literal_ampersands(self):
+        from .helpers import TempTree
+        from .test_save_keys import save_bytes
+
+        name = "Save7_01234567_0_412642_C&D_000011_20260203152812_1_1.ess"
+        with TempTree({f"saves/{name}": save_bytes()}) as root:
+            path = os.path.join(root, "saves", name)
+            d = self.open(root=root, saves=lambda: [path])
+            self.choose_save(d, path)
+            self.assertTrue(d._worker.wait(5000))
+            self.app.processEvents()
+
+            self.assertEqual(d.save_button.text(), "Save7 · A&&B · C&&D · Browse…")
+            self.assertTrue(d.save_button.shortcut().isEmpty())
+            self.assertEqual(d.selected_save, path)
+            self.assertEqual(d.save_button.toolTip(), path)
+
     def test_viewer_key_tracks_cosave_selection_and_unknown_assignments(self):
         from pathlib import Path
 
