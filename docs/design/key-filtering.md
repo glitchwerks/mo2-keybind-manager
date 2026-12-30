@@ -46,8 +46,8 @@ values ignore case. `mod:` and `action:` match substrings. `source:` and `setin:
 match complete labels. `modifier:` takes
 `shift`, `ctrl`, `alt` or `none`. The filter folds left and right modifier
 names together. Conflict checks preserve the underlying codes
-(`keybind_manager/query.py:L45-L54` and `L128-L145`,
-`keybind_manager/view.py:L483-L494`, `keybind_manager/conflicts.py:L54-L67`).
+(`keybind_manager/query.py:L45-L54` and `L129-L152`,
+`keybind_manager/view.py:L539-L547`, `keybind_manager/conflicts.py:L54-L67`).
 
 The operators are uppercase. `NOT` or a leading minus binds first, then
 `AND` (also implicit between terms), then `OR`. Parentheses override that order.
@@ -123,6 +123,6 @@ a modifier gets the modifier warning. Same-mod notes alone do not qualify
 MO2 remembers device, grouping, key labels, group names, modifiers, source kinds and provenance.
 The text query, summary category and Issues only start fresh. A jump to a binding outside
 the current filters clears them and selects All. Hidden contexts remain hidden
-(`keybind_manager/ui/dialog.py:L1313-L1339`).
+(`keybind_manager/ui/dialog.py:L1358-L1374`, `L1558-L1603`).
 
 [Architecture](README.md) · [Query tests](../../tests/test_query.py) · [Key filter tests](../../tests/test_view_key_filter.py)
