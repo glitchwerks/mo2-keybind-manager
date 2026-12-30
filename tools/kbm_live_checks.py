@@ -498,6 +498,46 @@ def _unified_browsing(d, report):
     require(
         d.device.value() == "All" and set(d.model.rows) == expected, "Device removal changed scope"
     )
+
+    require(d.save_button.isEnabled(), "Save browser control is not available")
+    query = "modifier:none"
+    flt = view.Filter(query)
+    query_rows = {b.id for b in d.result.binds if b.id in expected and flt.accepts(b, d.result)}
+    for key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+        d.filter_box.setFocus()
+        d.filter_box.setText(query)
+        _press(d.filter_box, key)
+        QApplication.processEvents()
+        require(d._save_browser is None, "Search Enter opened the save browser")
+        require(
+            any(
+                b.property("facet") == "query" and b.toolTip() == query
+                for b in d.chip_row.findChildren(QPushButton, "filterChip")
+            ),
+            "Search Enter did not commit a query chip",
+        )
+        require(set(d.model.rows) == query_rows, "Committed search did not filter scope")
+        d.filter_box.setText(query + " OR")
+        _press(d.filter_box, key)
+        QApplication.processEvents()
+        require(d._save_browser is None, "Invalid search Enter opened the save browser")
+        require(d.filter_box.property("queryError"), "Invalid search lost validation feedback")
+        require(set(d.model.rows) == query_rows, "Invalid search changed the last valid rows")
+        remove = next(
+            (
+                b
+                for b in d.chip_row.findChildren(QToolButton, "filterChipRemove")
+                if b.property("facet") == "query"
+            ),
+            None,
+        )
+        require(remove is not None and remove.isVisible(), "Query removal action missing")
+        remove.click()
+        require(
+            not d.filter_box.text() and set(d.model.rows) == expected and _totals(d) == baseline,
+            "Query removal changed scope or analysis",
+        )
+
     d.open_filters("Findings")
     findings = d.filter_panel.findings
     item = next(

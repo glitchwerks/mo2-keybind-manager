@@ -2741,6 +2741,66 @@ class TestKeyFilterDialog(unittest.TestCase):
         self.assertEqual(d.filter_box.text(), "")
         wait_for(lambda: len(self.binds(d)) == 19, "all bindings after clearing")
 
+    def open_search_with_saves(self):
+        d = self.open(saves=lambda: [])
+        d.show()
+        d.activateWindow()
+        wait_for(d.save_button.isEnabled, "save browser control enabled")
+        d.filter_box.setFocus()
+        wait_for(d.filter_box.hasFocus, "search box focus")
+        return d
+
+    def test_search_enter_commits_removable_query_without_opening_save_browser(self):
+        for key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            with self.subTest(key=key):
+                d = self.open_search_with_saves()
+                try:
+                    d.device.set_value("Keyboard")
+                    d._refresh()
+                    before = self.binds(d)
+                    result = d.result
+                    QTest.keyClicks(d.filter_box, "key:g")
+                    QTest.keyClick(d.filter_box, key)
+                    self.assertIsNone(d._save_browser, "Enter opened the save browser")
+                    self.assertCountEqual(self.binds(d), ["Target lock", "Toggle HUD", "Toggle UI"])
+                    self.assertFalse(d._filter_timer.isActive())
+                    active = chip(d, "query")
+                    self.assertIsNotNone(active)
+                    self.assertIn("key:g", active.text())
+                    self.assertEqual(d.filter_box.text(), "key:g")
+
+                    wait_for(active.isVisible, "committed query chip")
+                    click(chip(d, "query", remove=True))
+                    self.assertIsNone(chip(d, "query"))
+                    self.assertEqual(d.filter_box.text(), "")
+                    self.assertEqual(d.device.value(), "Keyboard")
+                    self.assertIsNotNone(chip(d, "device"))
+                    self.assertEqual(self.binds(d), before)
+                    self.assertIs(d.result, result)
+                    self.assertIsNone(d._save_browser)
+                finally:
+                    d.reject()
+
+    def test_search_enter_keeps_invalid_query_feedback_and_last_valid_filter(self):
+        for key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            with self.subTest(key=key):
+                d = self.open_search_with_saves()
+                try:
+                    QTest.keyClicks(d.filter_box, "key:g")
+                    matches = ["Target lock", "Toggle HUD", "Toggle UI"]
+                    wait_for(lambda: sorted(self.binds(d)) == matches, "valid query")
+                    QTest.keyClicks(d.filter_box, " OR")
+                    QTest.keyClick(d.filter_box, key)
+                    self.assertIsNone(d._save_browser, "Enter opened the save browser")
+                    self.assertEqual(d.filter_box.text(), "key:g OR")
+                    self.assertTrue(d.filter_box.property("queryError"))
+                    self.assertTrue(d.filter_box.toolTip())
+                    self.assertFalse(d._filter_timer.isActive())
+                    self.assertCountEqual(self.binds(d), matches)
+                    self.assertEqual(chip(d, "query").text(), "Applied: key:g")
+                finally:
+                    d.reject()
+
     def test_mouse_selects_key_and_modifier_then_clears_both(self):
         d = self.open()
         d.show()

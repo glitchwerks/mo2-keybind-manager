@@ -53,8 +53,10 @@ The operators are uppercase. `NOT` or a leading minus binds first, then
 `AND` (also implicit between terms), then `OR`. Parentheses override that order.
 Ctrl+F focuses the box. Typing restarts a 150 ms timer. A malformed expression
 gets an outline and tooltip with the error position. The dialog retains the
-last valid query until the input is fixed or cleared
-(`tests/test_query.py:L125-L232`, `keybind_manager/ui/dialog.py:L1187-L1215`). The [in-game viewer](in-game-keybind-viewer.md)
+last valid query until the input is fixed or cleared. **Enter** or keypad
+**Enter** applies a valid query immediately and shows a removable Search chip.
+Editing the query resumes live search. Remove the chip to clear only the text query (#119)
+(`tests/test_query.py:L125-L232`, `keybind_manager/ui/dialog.py:L1222-L1251`). The [in-game viewer](in-game-keybind-viewer.md)
 has its own search implementation.
 
 ## Keys
