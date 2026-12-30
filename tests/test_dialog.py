@@ -633,6 +633,42 @@ class TestDialog(unittest.TestCase):
         self.assertFalse(d.sidebar_collapsed)
         self.assertTrue(d.scope_sidebar.isAncestorOf(d.sidebar))
 
+    def test_filter_tabs_have_label_padding_at_minimum_width(self):
+        d = self.shown(self.open())
+        open_filters(d, "Scope")
+        panel = d.filter_panel
+        panel.resize(panel.minimumSize().expandedTo(panel.minimumSizeHint()))
+        self.app.processEvents()
+        bar = panel.tabs.tabBar()
+        labels = ["Scope", "Keys", "Device", "Findings", "Source", "Set in"]
+        self.assertEqual([bar.tabText(i) for i in range(bar.count())], labels)
+        for i, label in enumerate(labels):
+            with self.subTest(label=label):
+                rect = bar.tabRect(i)
+                self.assertTrue(bar.rect().contains(rect))
+                self.assertGreaterEqual(
+                    rect.width() - bar.fontMetrics().horizontalAdvance(label), 16
+                )
+
+        click(panel.done_button)
+        self.open_visibility(d, 0)
+        visibility_bar = d.visibility_dialog.tabs.tabBar()
+        for i in range(visibility_bar.count()):
+            text_width = visibility_bar.fontMetrics().horizontalAdvance(visibility_bar.tabText(i))
+            self.assertEqual(visibility_bar.tabRect(i).width() - text_width, 8)
+
+    def test_filter_tabs_keep_keyboard_navigation(self):
+        d = self.shown(self.open())
+        open_filters(d, "Scope")
+        bar = d.filter_panel.tabs.tabBar()
+        bar.setFocus()
+        for i in range(1, bar.count()):
+            QTest.keyClick(bar, Qt.Key.Key_Right)
+            self.assertEqual(bar.currentIndex(), i)
+        for i in range(bar.count() - 2, -1, -1):
+            QTest.keyClick(bar, Qt.Key.Key_Left)
+            self.assertEqual(bar.currentIndex(), i)
+
     def test_the_sidebar_lists_contexts_and_mods_with_counts(self):
         d = self.open()
         tree = d.sidebar.rows
