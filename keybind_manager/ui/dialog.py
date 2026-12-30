@@ -494,7 +494,7 @@ class KeybindDialog(QDialog):
             label = self.pills[self._category].text()
             facets.append(("finding", label, label, "Findings"))
         if self.conflicts_only.isChecked():
-            facets.append(("issues", "Issues only", "Issues only", "Findings"))
+            facets.append(("issues", "Issues only", "Issues only", "Issues only"))
         for facet, values, tab in (
             ("source", self.sources, "Source"),
             ("setin", self.set_ins, "Set in"),
@@ -540,7 +540,9 @@ class KeybindDialog(QDialog):
         self._chip_layout.activate()
 
     def _edit_filter(self, tab: str) -> None:
-        if tab == "Scope" and not self.sidebar_collapsed:
+        if tab == "Issues only":
+            self.conflicts_only.setFocus()
+        elif tab == "Scope" and not self.sidebar_collapsed:
             self.scope_pane.search.setFocus()
         elif tab:
             self.open_filters(tab)

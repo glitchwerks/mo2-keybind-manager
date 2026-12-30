@@ -13,7 +13,7 @@ changes where a binding applies (#34).
 | Click a context or mod, or press **Enter** | Replace the selection with that whole context or that mod within it. |
 | **Ctrl**-click or **Space** | Toggle a context or mod. A partially selected context shows the number of selected mods out of the total. |
 | **Shift**-click | Select a range from the anchor in tree order, skipping collapsed groups. |
-| In **Visibility → Contexts**, toggle a checkbox or press **Space**, **H** or **X** | Toggle visibility for the context. Hidden rows can be restored in Visibility. They cannot be selected in the scope tree. |
+| In **Visibility → Contexts**, click the eye or press **Space**, **H** or **X** | Toggle visibility for the context. Hidden rows can be restored in Visibility. They cannot be selected in the scope tree. |
 | In **Visibility → Mods**, toggle a checkbox or press **Space** or **X** | Show or hide that mod across all contexts. The mod stays in this tab for restoration (#77). |
 | In **Visibility**, choose **Restore all** | Include all hidden contexts and mods in analysis. Browsing filters remain applied. |
 | Right-click the tree, then choose **Expand All** or **Collapse All** (#51) | Expand or collapse every context, including Global when visible. Filters, selection and visibility stay unchanged. Rescans preserve expansion until the dialog closes. |
