@@ -5,6 +5,8 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-30
+
 ### Added
 
 - Browse the active profile's saves in a dedicated searchable window with
