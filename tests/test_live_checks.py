@@ -15,6 +15,28 @@ from tools import kbm_live_checks as live
 
 
 class TestGenericSavedMetrics(unittest.TestCase):
+    def test_source_metrics_count_only_winning_rows_and_explicit_clears(self):
+        from keybind_manager.model import SetIn
+
+        original = bind(1, 24, mod="Private owner")
+        default = replace(original.source, kind="Quest script", set_in=SetIn.PLUGIN_DEFAULT)
+        source = replace(original.source, kind="Skyrim save", set_in=SetIn.SAVE)
+        rows = [
+            replace(original, source=source, layers=(default,)),
+            replace(original, id=2, chord=None, status=BindStatus.UNBOUND, source=source),
+        ]
+        metrics = live._source_metrics(ScanResult(rows, [], {}))
+        self.assertEqual(
+            metrics,
+            {
+                "rows": 2,
+                "by_source": {"Skyrim save": 2},
+                "by_set_in": {"Save game": 2},
+                "saved_unbound": 1,
+            },
+        )
+        self.assertNotIn("Private", json.dumps(metrics))
+
     def test_sanitized_metrics_include_all_sources_and_distinct_owners(self):
         def row(id, kind, code, mod, status=BindStatus.SET_IN_GAME):
             b = bind(id, code, mod=mod, status=status)
@@ -70,6 +92,8 @@ class TestLiveChecks(unittest.TestCase):
             "group_by": "Mod",
             "modifiers": "shift",
             "key_filter": ["G"],
+            "source_filters": ["MCM keymap"],
+            "set_in_filters": ["Mod default"],
         }
         self.initial = deepcopy(self.settings)
         self.opened = []
@@ -114,6 +138,24 @@ class TestLiveChecks(unittest.TestCase):
         self.assertEqual(report["unified_layout_widths"], [1280, 1800])
         self.assertEqual(report["inspector"], "pass")
         self.assertGreater(report["scope_rows"], 0)
+        self.assertEqual(
+            report["source_baseline"]["by_source"],
+            {
+                "MCM hotkey": 3,
+                "MCM keymap": 5,
+                "SKSE plugin": 6,
+                "controlmap.txt": 5,
+            },
+        )
+        self.assertEqual(
+            report["source_baseline"]["by_set_in"],
+            {
+                "Mod default": 3,
+                "Mod file": 10,
+                "Overwrite": 6,
+            },
+        )
+        self.assertEqual(report["source_baseline"]["status"], "pass")
         self.assertEqual(report["filtered_rescan"], "pass")
         self.assertEqual(report["conflict_owner"], "pass")
         self.assertTrue(report["restored"])
@@ -265,6 +307,11 @@ class TestLiveChecks(unittest.TestCase):
                 {"metadata": True, "thumbnail": True, "cosave": True},
             )
             self.assertEqual(report["generic_saved"]["rows"], 0)
+            self.assertEqual(report["source_saved"]["by_source"]["Skyrim save"], 1)
+            self.assertEqual(report["source_saved"]["by_set_in"]["Save game"], 1)
+            self.assertEqual(report["source_saved"]["saved_unbound"], 0)
+            self.assertEqual(report["source_saved"]["status"], "pass")
+            self.assertEqual(report["source_saved"]["save_clear"], "pass")
             self.assertGreaterEqual(report["assumed"], 1)
             self.assertEqual(report["replaced_defaults"], 1)
             self.assertGreaterEqual(report["saved_overlaps"], 1)
@@ -275,6 +322,32 @@ class TestLiveChecks(unittest.TestCase):
             self.assertEqual(path.read_bytes(), files["private.ess"])
             self.assertEqual(other.read_bytes(), files["other-private.ess"])
             self.assertEqual(other.with_suffix(".skse").read_bytes(), files["other-private.skse"])
+
+    def test_selected_save_source_evidence_includes_explicit_clear(self):
+        files = {
+            BASE: plugin(),
+            "clear-private.ess": save_bytes(-1),
+            "mods/Map/Interface/Controls/PC/controlmap.txt": "Jump\t0x39\t0xff\t0xff\t1\t0\t0\t0x8\n",
+        }
+        with TempTree(files) as root:
+            path = Path(root, "clear-private.ess")
+
+            def make(store):
+                return ui.KeybindDialog(
+                    lambda: ui.DirVfs(root, load_order=("OBody.esp",)),
+                    "Synthetic",
+                    store,
+                    version="1.5.0",
+                    saves=lambda: [str(path)],
+                )
+
+            report = self.run_live(make=make, save=str(path))
+            self.assertEqual(report["blockers"], [])
+            self.assertEqual(report["source_saved"]["saved_unbound"], 1)
+            self.assertEqual(report["source_saved"]["by_set_in"]["Save game"], 1)
+            self.assertEqual(report["source_saved"]["save_clear"], "pass")
+            self.assertEqual(report["source_saved"]["status"], "pass")
+            self.assertEqual(path.read_bytes(), files["clear-private.ess"])
 
     def test_disappearing_save_never_falls_back_to_another(self):
         report = self.run_live(save="missing.ess")

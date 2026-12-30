@@ -530,10 +530,22 @@ class TestFilterKeyGroups(unittest.TestCase):
         names = [f.name for f in dataclasses.fields(view.Filter) if f.init]
         self.assertEqual(
             names,
-            ["text", "device", "conflicts_only", "modifiers", "keys", "key_groups", "summary_ids"],
+            [
+                "text",
+                "device",
+                "conflicts_only",
+                "modifiers",
+                "keys",
+                "key_groups",
+                "summary_ids",
+                "sources",
+                "set_ins",
+            ],
         )
         self.assertIsNone(view.Filter().summary_ids)
         self.assertEqual(view.Filter().key_groups, frozenset())
+        self.assertEqual(view.Filter().sources, frozenset())
+        self.assertEqual(view.Filter().set_ins, frozenset())
 
     def test_summary_ids_intersect_groups_and_distinguish_empty_from_unfiltered(self):
         self.assertEqual(ids(view.Filter(summary_ids=frozenset())), set())

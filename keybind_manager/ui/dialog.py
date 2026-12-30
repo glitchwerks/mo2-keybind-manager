@@ -92,6 +92,7 @@ from .mod_contexts import ModContextsWindow
 from .paint import make_icon
 from .save_browser import SaveBrowserDialog
 from .sidebar import ContextSidebar, ModList
+from .source_filters import SourceFacet
 from .widgets import DetailPane, DiamondDivider, KeysPopup, SegmentedControl
 
 # Workers still running when their dialog closed: kept alive until they finish,
@@ -409,7 +410,9 @@ class KeybindDialog(QDialog):
             self,
             "Search syntax",
             "Search mods, actions or keys. Try key:F11, mod:example, "
-            'action:"open map", or modifier:shift. Combine terms with uppercase '
+            'action:"open map", modifier:shift, source:"Papyrus keymap", '
+            'or setin:"Save game". Source and setin match the winning source. '
+            "Combine terms with uppercase "
             "AND, OR, NOT and parentheses. Add filters to narrow further.",
         )
 
@@ -442,7 +445,7 @@ class KeybindDialog(QDialog):
         return self.chip_row
 
     def open_filters(self, tab: str = "Scope") -> None:
-        self._update_key_counts()
+        self._update_filter_counts()
         self._sync_findings()
         self.filter_panel.open_tab(tab)
 
@@ -492,6 +495,13 @@ class KeybindDialog(QDialog):
             facets.append(("finding", label, label, "Findings"))
         if self.conflicts_only.isChecked():
             facets.append(("issues", "Issues only", "Issues only", "Issues only"))
+        for facet, values, tab in (
+            ("source", self.sources, "Source"),
+            ("setin", self.set_ins, "Set in"),
+        ):
+            if values:
+                label = f"{tab}: {', '.join(sorted(values, key=str.casefold))}"
+                facets.append((facet, label, label, tab))
         self.chip_row.setVisible(bool(facets) or bool(self.filter_box.text()))
         self.active_label.setVisible(bool(facets))
         if facets == getattr(self, "_active_facets", None):
@@ -555,6 +565,10 @@ class KeybindDialog(QDialog):
             self._set_category("")
         elif facet == "issues":
             self.conflicts_only.setChecked(False)
+        elif facet == "source":
+            self.source_facet.set_checked(())
+        elif facet == "setin":
+            self.set_in_facet.set_checked(())
         self._refresh()
 
     def clear_filters(self) -> None:
@@ -572,6 +586,8 @@ class KeybindDialog(QDialog):
             self.keys_popup.set_checked((), (), ())
             self.device.set_value("All")
             self.conflicts_only.setChecked(False)
+            self.source_facet.set_checked(())
+            self.set_in_facet.set_checked(())
         self._set_category("")
 
     @property
@@ -585,6 +601,14 @@ class KeybindDialog(QDialog):
     @property
     def key_groups(self) -> frozenset[str]:
         return self.keys_popup.checked_groups()
+
+    @property
+    def sources(self) -> frozenset[str]:
+        return self.source_facet.checked()
+
+    @property
+    def set_ins(self) -> frozenset[str]:
+        return self.set_in_facet.checked()
 
     def set_key_filter(self, keys) -> None:
         """Check exactly these bare key labels."""
@@ -605,7 +629,7 @@ class KeybindDialog(QDialog):
         """Keep the active facet chips and results in step with the key picker."""
         self._refresh()
 
-    def _update_key_counts(self) -> None:
+    def _update_filter_counts(self) -> None:
         """Count each list's entries over what the other filters and the sidebar leave."""
         if self.result is None:
             return
@@ -617,6 +641,8 @@ class KeybindDialog(QDialog):
         ]
         tree = view.grouped_key_counts(binds, flt, self.result)
         self.keys_popup.set_counts(tree, view.modifier_counts(binds, flt, self.result))
+        self.source_facet.set_counts(view.source_counts(binds, flt, self.result))
+        self.set_in_facet.set_counts(view.set_in_counts(binds, flt, self.result))
 
     def _build_body(self) -> QWidget:
         body = QWidget()
@@ -678,7 +704,18 @@ class KeybindDialog(QDialog):
         self.sidebar = ContextSidebar(allow_visibility=False)
         self.sidebar.selection_changed.connect(self._refresh)
         self.scope_pane = ScopePane(self.sidebar)
-        self.filter_panel = FilterPanel(self, self.scope_pane, self.keys_popup, self.device)
+        self.source_facet = SourceFacet("Source")
+        self.source_facet.changed.connect(self._refresh)
+        self.set_in_facet = SourceFacet("Set in")
+        self.set_in_facet.changed.connect(self._refresh)
+        self.filter_panel = FilterPanel(
+            self,
+            self.scope_pane,
+            self.keys_popup,
+            self.device,
+            self.source_facet,
+            self.set_in_facet,
+        )
         self.filter_panel.finding_chosen.connect(self._set_category)
         self.filter_panel.pin_requested.connect(self._pin_from_picker)
         self.mods = ModList()
@@ -1171,6 +1208,8 @@ class KeybindDialog(QDialog):
             self.key_filter,
             self.key_groups,
             self._summary_rows.get(self._category),
+            self.sources,
+            self.set_ins,
         )
 
     def _query_text(self) -> str:
@@ -1208,7 +1247,7 @@ class KeybindDialog(QDialog):
         self._set_selection_text(len(binds))
         self._refresh_filter_chips()
         self._sync_findings()
-        self._update_key_counts()
+        self._update_filter_counts()
         groups = view.group(
             binds, self.result, self.grouping.currentText(), self._sort_col, self._descending
         )
@@ -1529,6 +1568,8 @@ class KeybindDialog(QDialog):
             self._store_names("modifiers"),
             self._store.get("key_groups", None) or (),
         )
+        self.source_facet.set_checked(self._store.get("source_filters", None) or ())
+        self.set_in_facet.set_checked(self._store.get("set_in_filters", None) or ())
         self._keys_changed()
         self._hidden = {
             c for c in str(self._store.get("hidden_contexts", "") or "").split("\n") if c
@@ -1549,6 +1590,8 @@ class KeybindDialog(QDialog):
         self._store.set("device", self.device.value())
         self._store.set("key_filter", sorted(self.key_filter))
         self._store.set("key_groups", sorted(self.key_groups))
+        self._store.set("source_filters", sorted(self.sources))
+        self._store.set("set_in_filters", sorted(self.set_ins))
         self._store.set("modifiers", " ".join(sorted(self.modifiers)))
         self._store.set("hidden_contexts", "\n".join(sorted(self._hidden)))
         self._store.set("context_overrides", dump_overrides(self._overrides))

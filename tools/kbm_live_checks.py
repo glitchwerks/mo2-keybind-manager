@@ -111,6 +111,8 @@ def _choices(d):
         frozenset(d._hidden),
         d.selection_text.toolTip(),
         d.sidebar.selection,
+        d.sources,
+        d.set_ins,
         d._category,
     )
 
@@ -130,6 +132,8 @@ def _choice_changes(before, after):
         "hidden contexts",
         "mod choices",
         "sidebar",
+        "sources",
+        "set in",
         "category",
     )
     return ", ".join(name for name, old, new in zip(names, before, after) if old != new)
@@ -166,6 +170,152 @@ def _generic_saved_metrics(result):
         "owners": len(owners),
         "partial_owners": len(owners & partial),
     }
+
+
+def _source_metrics(result):
+    """Report exact winning row counts without owner names or file paths."""
+    from collections import Counter
+
+    from keybind_manager.model import BindStatus, SetIn
+
+    return {
+        "rows": len(result.binds),
+        "by_source": dict(sorted(Counter(b.source.kind for b in result.binds).items())),
+        "by_set_in": dict(sorted(Counter(b.source.set_in.value for b in result.binds).items())),
+        "saved_unbound": sum(
+            b.source.set_in is SetIn.SAVE and b.status is BindStatus.UNBOUND for b in result.binds
+        ),
+    }
+
+
+def _facet_counts(facet):
+    from PyQt6.QtCore import Qt
+
+    return {
+        item.data(0, Qt.ItemDataRole.UserRole): int(item.text(1))
+        for index in range(facet.tree.topLevelItemCount())
+        for item in [facet.tree.topLevelItem(index)]
+    }
+
+
+def _choose_facet(d, tab, facet, labels):
+    from PyQt6.QtCore import Qt
+
+    d.open_filters(tab)
+    for label in labels:
+        matches = facet.tree.findItems(label, Qt.MatchFlag.MatchExactly, 0)
+        require(len(matches) == 1, "Source facet choice missing")
+        item = matches[0]
+        facet.tree.setCurrentItem(item)
+        facet.tree.scrollToItem(item)
+        _press(facet.tree, Qt.Key.Key_Space)
+    d.filter_panel.done_button.click()
+
+
+def _source_browsing(d, report, guard, *, saved=False):
+    """Verify populated counts, live facets and rescan for the current save state."""
+    from collections import Counter
+
+    from PyQt6.QtWidgets import QApplication, QToolButton
+
+    from keybind_manager.model import BindStatus, SetIn
+
+    label = "source_saved" if saved else "source_baseline"
+    metrics = report[label] = _source_metrics(d.result)
+    baseline, policy, save_path = _totals(d), d.assume_defaults.isChecked(), d.selected_save
+    require(_facet_counts(d.source_facet) == metrics["by_source"], "Source counts differ")
+    require(_facet_counts(d.set_in_facet) == metrics["by_set_in"], "Set in counts differ")
+
+    chosen = (
+        next((b for b in d.result.binds if b.source.set_in is SetIn.SAVE), None)
+        if saved
+        else d.result.binds[0]
+    )
+    require(chosen is not None, "No saved source for filter check")
+    source, provenance = chosen.source.kind, chosen.source.set_in.value
+    sources = [source]
+    other = next((value for value in metrics["by_source"] if value != source), None)
+    if other is not None:
+        sources.append(other)
+    _choose_facet(d, "Source", d.source_facet, sources)
+    expected = [b for b in d.result.binds if b.source.kind in sources]
+    require(d.sources == set(sources), "Source choices not selected")
+    require(set(d.model.rows) == {b.id for b in expected}, "Source OR selection differs")
+    require(_facet_counts(d.source_facet) == metrics["by_source"], "Own-source counts narrowed")
+    require(
+        _facet_counts(d.set_in_facet) == Counter(b.source.set_in.value for b in expected),
+        "Set in marginal counts differ",
+    )
+    _choose_facet(d, "Set in", d.set_in_facet, [provenance])
+    require(d.set_ins == {provenance}, "Set in choice not selected")
+    combined = {b.id for b in expected if b.source.set_in.value == provenance}
+    require(set(d.model.rows) == combined, "Combined source and Set in filters differ")
+    require(_totals(d) == baseline, "Source filters changed analysis")
+    metrics["combined_rows"] = len(combined)
+
+    before, filters = d.result, _choices(d)
+    guard()
+    d.rescan_btn.click()
+    _wait(d, before)
+    guard()
+    require(
+        _choices(d) == filters and _totals(d) == baseline, "Source-filtered rescan changed state"
+    )
+    require(len(d.model.rows) == len(combined), "Source-filtered rescan changed matches")
+    require(
+        _source_metrics(d.result)
+        == {k: metrics[k] for k in ("rows", "by_source", "by_set_in", "saved_unbound")},
+        "Source totals changed on rescan",
+    )
+    metrics["rescan"] = "pass"
+
+    QApplication.processEvents()
+    remove = next(
+        (
+            b
+            for b in d.chip_row.findChildren(QToolButton, "filterChipRemove")
+            if b.property("facet") == "source"
+        ),
+        None,
+    )
+    require(
+        remove is not None and remove.isVisible() and not remove.size().isEmpty(),
+        "Source chip removal missing",
+    )
+    remove.click()
+    require(not d.sources and d.set_ins == {provenance}, "Source removal changed Set in filter")
+    expected = [b for b in d.result.binds if b.source.set_in.value == provenance]
+    require(set(d.model.rows) == {b.id for b in expected}, "Source removal changed Set in matches")
+    if saved:
+        require(
+            sum(b.status is BindStatus.UNBOUND for b in expected) == metrics["saved_unbound"],
+            "Saved clears not included",
+        )
+    metrics["chip_removal"] = "pass"
+
+    d.filter_box.setText(f'source:"{source}" AND setin:"{provenance}"')
+    deadline = time.monotonic() + 3
+    while d._filter_timer.isActive() and time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    require(not d._filter_timer.isActive(), "Source query timed out")
+    require(
+        set(d.model.rows) == {b.id for b in expected if b.source.kind == source},
+        "Source query differs",
+    )
+    d.clear_filters_btn.click()
+    require(
+        not d.sources and not d.set_ins and not d.filter_box.text(), "Clear left source filters"
+    )
+    require(
+        d.selected_save == save_path and d.assume_defaults.isChecked() == policy,
+        "Clear changed save or analysis",
+    )
+    require(
+        _totals(d) == baseline and len(d.model.rows) == baseline["binds"],
+        "Clear changed source population",
+    )
+    metrics["status"] = "pass"
 
 
 def _press(widget, key):
@@ -692,6 +842,7 @@ def _saved(d, path, report, guard):
     report["saved_overlaps"] = sum(
         any(f.severity is Severity.OVERLAP for f in d.result.by_bind.get(b.id, [])) for b in saved
     )
+    _source_browsing(d, report, guard, saved=True)
     before = d.result
     browser = _open_browser(d)
     _preview_save(browser, path)
@@ -706,6 +857,15 @@ def _saved(d, path, report, guard):
         not _generic_saved_metrics(d.result)["rows"],
         "Generic saved rows remain after clearing save",
     )
+    require(
+        _source_metrics(d.result)
+        == {
+            k: report["source_baseline"][k]
+            for k in ("rows", "by_source", "by_set_in", "saved_unbound")
+        },
+        "Save clear changed source population",
+    )
+    report["source_saved"]["save_clear"] = "pass"
     report["generic_saved_clear"] = "pass"
     browser_metrics["clear"] = "pass"
     report["save"] = "pass" if replaced else "skip — no matching plugin default"
@@ -765,6 +925,8 @@ def run(target: Target, identify, read, make, save=None) -> dict:
             "key_filter": [],
             "key_groups": [],
             "modifiers": "",
+            "source_filters": [],
+            "set_in_filters": [],
             "assume_defaults": "",
             "hidden_contexts": "",
             "excluded_mods": "",
@@ -782,6 +944,8 @@ def run(target: Target, identify, read, make, save=None) -> dict:
                 "Generic saved rows in no-save baseline",
             )
             report["generic_saved_baseline"] = "pass"
+            step = "Source and provenance"
+            _source_browsing(d, report, guard)
             step = "Table groups"
             _table_groups(d, report)
             step = "Categories"
@@ -825,6 +989,8 @@ SETTINGS = (
     "key_filter",
     "key_groups",
     "modifiers",
+    "source_filters",
+    "set_in_filters",
     "hidden_contexts",
     "excluded_mods",
     "assume_defaults",

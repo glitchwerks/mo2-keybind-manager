@@ -136,7 +136,7 @@ class TestScopeAndFilters(unittest.TestCase):
         sidebar.select(("Gameplay", "Alpha"))
         parent = QWidget()
         layout = QVBoxLayout(parent)
-        panel = FilterPanel(parent, pane, QWidget(), QWidget())
+        panel = FilterPanel(parent, pane, QWidget(), QWidget(), QWidget(), QWidget())
         self.addCleanup(parent.deleteLater)
         panel.open_tab("Keys")
         self.assertEqual(panel.tabs.tabText(panel.tabs.currentIndex()), "Keys")
@@ -157,7 +157,7 @@ class TestScopeAndFilters(unittest.TestCase):
         from keybind_manager.ui.filter_panel import FilterPanel
 
         pane, _ = self.scope()
-        panel = FilterPanel(None, pane, QWidget(), QWidget())
+        panel = FilterPanel(None, pane, QWidget(), QWidget(), QWidget(), QWidget())
         self.addCleanup(panel.deleteLater)
         chosen = []
         panel.finding_chosen.connect(chosen.append)
@@ -172,7 +172,7 @@ class TestScopeAndFilters(unittest.TestCase):
         from keybind_manager.ui.filter_panel import FilterPanel
 
         pane, _ = self.scope()
-        panel = FilterPanel(None, pane, QWidget(), QWidget())
+        panel = FilterPanel(None, pane, QWidget(), QWidget(), QWidget(), QWidget())
         self.addCleanup(panel.deleteLater)
         labels = {"": "All", "conflict": "Conflicts (2)", "overlap": "Overlaps (1)"}
         panel.set_findings(labels, "")
@@ -240,7 +240,7 @@ class TestScopeAndFilters(unittest.TestCase):
         from keybind_manager.ui.filter_panel import FilterPanel
 
         pane, _ = self.scope()
-        panel = FilterPanel(None, pane, QWidget(), QWidget())
+        panel = FilterPanel(None, pane, QWidget(), QWidget(), QWidget(), QWidget())
         self.addCleanup(panel.deleteLater)
         requests = []
         panel.pin_requested.connect(lambda: requests.append(True))

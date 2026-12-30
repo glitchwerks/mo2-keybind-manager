@@ -538,7 +538,9 @@ def modifier_names(b: Keybind) -> frozenset[str]:
 
 def query_fields(b: Keybind) -> query.Fields:
     mods, key = key_parts(b)
-    return query.Fields(key, tuple(mods), b.mod, b.action, search_text(b))
+    return query.Fields(
+        key, tuple(mods), b.mod, b.action, search_text(b), b.source.kind, b.source.set_in.value
+    )
 
 
 def search_text(b: Keybind) -> str:
@@ -572,6 +574,8 @@ class Filter:
     # Key group names (KEY_GROUPS); a bind in any checked group passes, ORed with ``keys``.
     key_groups: frozenset[str] = frozenset()
     summary_ids: frozenset[int] | None = None
+    sources: frozenset[str] = frozenset()
+    set_ins: frozenset[str] = frozenset()
     # ``text`` parsed once here, not per bind; a bad one is in ``error`` and accepts all.
     parsed: query.Query = field(init=False, repr=False, compare=False)
 
@@ -583,6 +587,10 @@ class Filter:
         return self.parsed.error
 
     def accepts(self, b: Keybind, result: ScanResult) -> bool:
+        if self.sources and b.source.kind not in self.sources:
+            return False
+        if self.set_ins and b.source.set_in.value not in self.set_ins:
+            return False
         if self.summary_ids is not None and b.id not in self.summary_ids:
             return False
         if self.device != "All" and device(b) != self.device:
@@ -601,6 +609,24 @@ class Filter:
             if not (not have if query.NONE in want else want <= have):
                 return False
         return not self.parsed.active or self.parsed.matches(query_fields(b))
+
+
+def source_counts(binds, flt: Filter, result: ScanResult) -> list[tuple[str, int]]:
+    """Winning source kinds with counts under every other facet, including checked zeros."""
+    others = dataclasses.replace(flt, sources=frozenset())
+    counts = Counter(b.source.kind for b in binds if others.accepts(b, result))
+    for value in flt.sources:
+        counts.setdefault(value, 0)
+    return sorted(counts.items(), key=lambda item: item[0].casefold())
+
+
+def set_in_counts(binds, flt: Filter, result: ScanResult) -> list[tuple[str, int]]:
+    """Winning-source provenance counts, also for unbound or unknown assignments."""
+    others = dataclasses.replace(flt, set_ins=frozenset())
+    counts = Counter(b.source.set_in.value for b in binds if others.accepts(b, result))
+    for value in flt.set_ins:
+        counts.setdefault(value, 0)
+    return sorted(counts.items(), key=lambda item: item[0].casefold())
 
 
 def key_counts(binds, flt: Filter, result: ScanResult) -> list[tuple[str, int]]:

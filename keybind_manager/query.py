@@ -20,7 +20,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-FIELDS = ("key", "modifier", "mod", "action")
+FIELDS = ("key", "modifier", "mod", "action", "source", "setin")
 MODIFIER_NAMES = ("shift", "ctrl", "alt")
 NONE = "none"
 _OPERATORS = ("AND", "OR", "NOT")
@@ -35,6 +35,8 @@ class Fields:
     mod: str
     action: str
     text: str
+    source: str = ""
+    set_in: str = ""
 
 
 @dataclass(frozen=True)
@@ -143,6 +145,10 @@ def _term(tok: _Token) -> Predicate:
         return lambda f: value in {modifier_name(m) for m in f.modifiers}
     if tok.field == "mod":
         return lambda f: value in f.mod.casefold()
+    if tok.field == "source":
+        return lambda f: value == f.source.casefold()
+    if tok.field == "setin":
+        return lambda f: value == f.set_in.casefold()
     return lambda f: value in f.action.casefold()
 
 

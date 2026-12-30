@@ -24,13 +24,20 @@ previously excluded mods. Open **Visibility → Mods** to show them again.
    **Add filter → [Keys](docs/design/key-filtering.md#keys)** to browse.
 2. Use **Add filter → Scope** to pick a context or mod. Global rows can still
    appear because they can conflict with that mod. Select a summary count or
-   add a device filter to narrow further. Active filter chips let you inspect
+   add a device, Source or Set in filter to narrow further. Active filter chips let you inspect
    or remove each choice. **Clear filters** restores the visible results.
 3. Open **Visibility** to hide contexts or mods and recalculate conflicts.
    Browsing filters leave summary counts intact.
 4. Select a row to compare its winning source and any overridden copies.
    For supported character-specific controls, [choose a save](#checking-a-saved-key)
    before interpreting the results.
+
+**Source** filters the kind of winning data (such as `MCM hotkey`, `SKSE plugin`
+or `Skyrim save`). **Set in** filters where that active value came from (such as
+`Mod default`, `Overwrite` or `Save game`). A saved explicit clear still
+counts as Save game provenance even when the row is unbound. Each picker supports
+multiple choices and shows counts for the current other filters. You can also
+type `source:"MCM hotkey"` or `setin:"Save game"` directly in search.
 
 ## Why it exists
 

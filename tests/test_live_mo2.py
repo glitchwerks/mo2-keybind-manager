@@ -28,6 +28,29 @@ UNIFIED_EVIDENCE = {
     "scope_rows": 12,
     "scope_global_rows": 0,
 }
+SOURCE_EVIDENCE = {
+    "source_baseline": {
+        "rows": 2,
+        "by_source": {"SKSE plugin": 2},
+        "by_set_in": {"Mod file": 2},
+        "saved_unbound": 0,
+        "combined_rows": 2,
+        "rescan": "pass",
+        "chip_removal": "pass",
+        "status": "pass",
+    },
+    "source_saved": {
+        "rows": 2,
+        "by_source": {"Skyrim save": 1, "SKSE plugin": 1},
+        "by_set_in": {"Save game": 1, "Mod file": 1},
+        "saved_unbound": 1,
+        "combined_rows": 1,
+        "rescan": "pass",
+        "chip_removal": "pass",
+        "status": "pass",
+        "save_clear": "pass",
+    },
+}
 
 
 class TestHostRequest(unittest.TestCase):
@@ -223,6 +246,7 @@ class TestWorkflow(unittest.TestCase):
                     "categories": CATEGORIES,
                     "filtered_rescan": "pass",
                     **UNIFIED_EVIDENCE,
+                    **SOURCE_EVIDENCE,
                 }
             self.assertEqual(request["initial"], initial)
             return {"restored_after_restart": True, "blockers": []}
@@ -384,6 +408,7 @@ class TestWorkflow(unittest.TestCase):
             "categories": CATEGORIES,
             "filtered_rescan": "pass",
             **UNIFIED_EVIDENCE,
+            **SOURCE_EVIDENCE,
         }
         verify = {"restored_after_restart": True, "blockers": []}
         for name, expected, outcomes in (
@@ -393,6 +418,12 @@ class TestWorkflow(unittest.TestCase):
             ("incomplete", 3, [{**good, "categories": {}}, verify]),
             ("unified_missing", 3, [{k: v for k, v in good.items() if k != "inspector"}, verify]),
             ("layout_failed", 1, [{**good, "unified_layout_widths": [1800]}, verify]),
+            ("source_missing", 3, [{k: v for k, v in good.items() if k != "source_saved"}, verify]),
+            (
+                "source_mismatch",
+                1,
+                [{**good, "source_saved": {**SOURCE_EVIDENCE["source_saved"], "rows": 9}}, verify],
+            ),
             ("timeout", 4, [workflow.LaunchTimeout("MO2 did not exit")]),
         ):
             with self.subTest(name=name), patch.object(workflow, "_launch", side_effect=outcomes):
@@ -451,4 +482,28 @@ class TestWorkflow(unittest.TestCase):
         report["run"].update(UNIFIED_EVIDENCE)
         self.assertTrue(workflow._successful(report, True))
         report["run"]["unified_layout_widths"] = [1280]
+        self.assertFalse(workflow._successful(report, True))
+
+    def test_schema_three_requires_source_totals_for_each_requested_save_state(self):
+        report = {
+            "evidence_schema": 3,
+            "blockers": [],
+            "cleanup": True,
+            "run": {
+                "blockers": [],
+                "restored": True,
+                "categories": CATEGORIES,
+                "filtered_rescan": "pass",
+                "save": "pass",
+                **UNIFIED_EVIDENCE,
+            },
+            "verify": {"blockers": [], "restored_after_restart": True},
+        }
+        self.assertFalse(workflow._successful(report, False))
+        report["run"]["source_baseline"] = SOURCE_EVIDENCE["source_baseline"]
+        self.assertTrue(workflow._successful(report, False))
+        self.assertFalse(workflow._successful(report, True))
+        report["run"]["source_saved"] = SOURCE_EVIDENCE["source_saved"]
+        self.assertTrue(workflow._successful(report, True))
+        report["run"]["source_saved"] = {**SOURCE_EVIDENCE["source_saved"], "saved_unbound": 2}
         self.assertFalse(workflow._successful(report, True))
