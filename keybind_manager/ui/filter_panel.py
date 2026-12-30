@@ -68,12 +68,20 @@ class FilterPanel(_LiveEditor):
     pin_requested = pyqtSignal()
     finding_chosen = pyqtSignal(str)
 
-    def __init__(self, parent, scope_pane: ScopePane, keys_widget: QWidget, device_widget: QWidget):
+    def __init__(
+        self,
+        parent,
+        scope_pane: ScopePane,
+        keys_widget: QWidget,
+        device_widget: QWidget,
+        source_widget: QWidget,
+        set_in_widget: QWidget,
+    ):
         super().__init__(parent)
         self.setObjectName("filterPanel")
         self.setWindowTitle("Add filter")
         self.setWindowModality(Qt.WindowModality.WindowModal)
-        self.setMinimumSize(340, 400)
+        self.setMinimumSize(440, 400)
         self.scope_pane = scope_pane
         self.tabs = QTabWidget()
         self.tabs.setObjectName("sidebarTabs")
@@ -91,6 +99,14 @@ class FilterPanel(_LiveEditor):
         self.findings.setAccessibleName("Finding category")
         self.findings.currentItemChanged.connect(self._choose_finding)
         self._tab("Findings").addWidget(self.findings, 1)
+        source_layout = self._tab("Source")
+        source_layout.addWidget(_caption("Kind of evidence for the winning binding."))
+        source_layout.addWidget(source_widget, 1)
+        set_in_layout = self._tab("Set in")
+        set_in_layout.addWidget(
+            _caption("Where the winning value was read, including cleared keys.")
+        )
+        set_in_layout.addWidget(set_in_widget, 1)
 
         self.pin_button = QPushButton("Pin scope")
         self.pin_button.clicked.connect(self.pin_requested)

@@ -122,7 +122,7 @@ and issue [#103](https://github.com/glitchwerks/mo2-keybind-manager/issues/103).
 | View | Scope |
 | --- | --- |
 | [Visibility](context-sidebar.md) and summary | Hiding a context removes its bindings. Hiding a mod removes its bindings across contexts before both conflict passes. The Visibility dialog uses the full scan so hidden mods remain available for restoration (#77, #113). |
-| [Table and Add filter](key-filtering.md) | Selecting scope, keys, device or a finding narrows the rows alongside the search query. The summary and conflict calculation stay intact. Filter chips expose and clear browsing state (#66, #113). |
+| [Table and Add filter](key-filtering.md) | Selecting scope, keys, device, a finding, source kind or winning provenance narrows the rows alongside the search query. The summary and conflict calculation stay intact. Filter chips expose and clear browsing state (#66, #113, #114). |
 | Context rules and Viewer key | Both use the full dialog scan, including hidden contexts and mods. Shortcut checks consider eligible keys and modifiers, including supported saved keys. |
 | In-game viewer | Uses eligible chords from the launch scan after applying overrides and excluding hidden contexts. It cannot see the dialog's save or table filters. |
 

@@ -1,9 +1,10 @@
 # Key filtering
 
 The MO2 table combines a text query, keys and modifiers, device, findings,
+winning source kind and provenance,
 **Issues only** and the [scope selection](context-sidebar.md). Each condition
 must pass. Search is always available. **Add filter…** opens a chooser with
-Scope, Keys, Device and Findings pages. Active chips show the current choices.
+Scope, Keys, Device, Findings, Source and Set in pages. Active chips show the current choices.
 Select a chip to edit it or use its removal button to clear that facet.
 **Clear filters** restores the current analysis population, preserving save,
 visibility, grouping, sort and the Include assumed setting (#113,
@@ -37,9 +38,12 @@ clears the category. See `keybind_manager/scanner.py:L196-L229` and
 | `key:f modifier:shift modifier:ctrl` | F with both Shift and Ctrl, allowing additional modifiers. |
 | `(key:d OR key:f) modifier:none` | D or F without modifiers. |
 | `action:"open map" NOT mod:example` | An action containing “open map” whose mod name excludes “example”. |
+| `source:"MCM hotkey" OR source:"SKSE plugin"` | Bindings whose winning source is either kind. |
+| `setin:"Save game" NOT source:"SKSE co-save"` | Saved values or explicit clears, excluding co-save assignments. |
 
 Plain terms search the displayed chord, mod and action. Field names and
-values ignore case. `mod:` and `action:` match substrings. `modifier:` takes
+values ignore case. `mod:` and `action:` match substrings. `source:` and `setin:`
+match complete labels. `modifier:` takes
 `shift`, `ctrl`, `alt` or `none`. The filter folds left and right modifier
 names together. Conflict checks preserve the underlying codes
 (`keybind_manager/query.py:L45-L54` and `L128-L145`,
@@ -92,6 +96,22 @@ individual labels. This avoids a separate exclusion list
 (`keybind_manager/ui/widgets.py:L526-L542` and `L566-L583`,
 `tests/test_dialog.py:L1989-L2016` and `L2096-L2128`).
 
+## Source and Set in
+
+Source filters `Keybind.source.kind`. Set in filters `Keybind.source.set_in`,
+the provenance of the winning value. Earlier values in `layers` remain in
+the inspector for comparison. An explicit clear recovered from a save has
+Save game provenance and Unbound status, so it still matches a Set in
+selection of Save game (#114).
+
+Choices within one facet are alternatives. Source and Set in intersect
+each other, the search expression, scope, keys, device and findings.
+Counts in each facet ignore that facet's own checks and honor the other
+filters. Checked labels unavailable after a rescan remain selected with
+count zero. Removing a chip clears its own facet. Clear filters resets both
+facets along with the other browsing choices (#114,
+`keybind_manager/view.py:L578-L631`, `keybind_manager/ui/source_filters.py:L21-L110`).
+
 ## Row marks and persistence
 
 **Issues only** includes conflicts, overlaps, modifier warnings and unpaired
@@ -100,7 +120,7 @@ A bare key overlapping a combo marks the combo. A bare key used as
 a modifier gets the modifier warning. Same-mod notes alone do not qualify
 (`keybind_manager/view.py:L26-L29`, `L308-L329` and `L533-L540`).
 
-MO2 remembers device, grouping, key labels, group names and modifiers.
+MO2 remembers device, grouping, key labels, group names, modifiers, source kinds and provenance.
 The text query, summary category and Issues only start fresh. A jump to a binding outside
 the current filters clears them and selects All. Hidden contexts remain hidden
 (`keybind_manager/ui/dialog.py:L1313-L1339`).

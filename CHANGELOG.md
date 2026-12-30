@@ -14,6 +14,10 @@ All notable changes to this project are documented here. This project adheres to
   members, globals and JSON stores, plus MCM Helper saved globals and integer
   auto-properties. Show recovered keys, explicit clears, source evidence and
   partial coverage in the dialog (#103).
+- Filter by the winning source kind and where a value is set. Source and
+  Set in appear in Add filter, with exact counts, independent removable
+  chips and `source:` / `setin:` search fields. Saved explicit clears retain
+  Save game provenance (#114).
 
 ### Changed
 

@@ -92,13 +92,23 @@ def _ini_path(install: Path, instance: str) -> Path:
 
 PROFILE_LINE = re.compile(rb"(?m)^selected_profile=[^\r\n]*")
 REQUIRED_CATEGORIES = {"conflicts", "overlaps", "modifier", "unbound", "unpaired"}
-EVIDENCE_SCHEMA = 2
+EVIDENCE_SCHEMA = 3
 UNIFIED_FIELDS = {
     "unified_filters",
     "inspector",
     "unified_layout_widths",
     "scope_rows",
     "scope_global_rows",
+}
+SOURCE_FIELDS = {
+    "rows",
+    "by_source",
+    "by_set_in",
+    "saved_unbound",
+    "combined_rows",
+    "rescan",
+    "chip_removal",
+    "status",
 }
 
 
@@ -317,6 +327,9 @@ def execute(args: argparse.Namespace, report: dict) -> None:
                     or set(run["categories"]) != REQUIRED_CATEGORIES
                     or not {"restored", "filtered_rescan", "save"} <= run.keys()
                     or not UNIFIED_FIELDS <= run.keys()
+                    or not _source_fields_present(run.get("source_baseline"))
+                    or args.save is not None
+                    and not _source_fields_present(run.get("source_saved"), saved=True)
                 ):
                     raise EvidenceError("Required live-check evidence missing")
                 if not verify["blockers"] and "restored_after_restart" not in verify:
@@ -332,11 +345,48 @@ def execute(args: argparse.Namespace, report: dict) -> None:
                 )
 
 
+def _source_fields_present(evidence, *, saved: bool = False) -> bool:
+    return (
+        isinstance(evidence, dict)
+        and SOURCE_FIELDS <= evidence.keys()
+        and (not saved or "save_clear" in evidence)
+    )
+
+
+def _valid_source_evidence(evidence, *, saved: bool) -> bool:
+    """Validate conservation of rows across winning source and provenance counters."""
+    if not _source_fields_present(evidence, saved=saved):
+        return False
+    rows = evidence["rows"]
+    if type(rows) is not int or rows <= 0:
+        return False
+    for name in ("by_source", "by_set_in"):
+        counts = evidence[name]
+        if not isinstance(counts, dict) or not counts:
+            return False
+        if not all(type(value) is int and value > 0 for value in counts.values()):
+            return False
+        if sum(counts.values()) != rows:
+            return False
+    saves = evidence["by_set_in"].get("Save game", 0)
+    cleared = evidence["saved_unbound"]
+    combined = evidence["combined_rows"]
+    return (
+        (saves > 0) == saved
+        and (not saved or evidence.get("save_clear") == "pass")
+        and type(cleared) is int
+        and 0 <= cleared <= saves
+        and type(combined) is int
+        and 0 < combined <= rows
+        and all(evidence[name] == "pass" for name in ("rescan", "chip_removal", "status"))
+    )
+
+
 def _successful(report: dict, save_required: bool) -> bool:
     """Require fresh checks, restoration, cleanup and any requested save."""
     run = report.get("run", {})
     verify = report.get("verify", {})
-    # Schema 1 predates the unified UI. Newly executed checks always use schema 2.
+    # Historical evidence can still be assessed against the schema used at capture.
     schema = report.get("evidence_schema", 1)
     unified = (
         run.get("unified_filters") == "pass"
@@ -347,6 +397,9 @@ def _successful(report: dict, save_required: bool) -> bool:
         and 0 <= run["scope_global_rows"] <= run["scope_rows"]
         and run["scope_rows"] > 0
     )
+    source = _valid_source_evidence(run.get("source_baseline"), saved=False) and (
+        not save_required or _valid_source_evidence(run.get("source_saved"), saved=True)
+    )
     return (
         not report["blockers"]
         and report["cleanup"]
@@ -354,7 +407,14 @@ def _successful(report: dict, save_required: bool) -> bool:
         and run.get("restored") is True
         and set(run.get("categories", {})) == REQUIRED_CATEGORIES
         and run.get("filtered_rescan") == "pass"
-        and (schema == 1 or schema == EVIDENCE_SCHEMA and unified)
+        and (
+            schema == 1
+            or schema == 2
+            and unified
+            or schema == EVIDENCE_SCHEMA
+            and unified
+            and source
+        )
         and (not save_required or run.get("save") == "pass")
         and not verify.get("blockers", ["missing"])
         and verify.get("restored_after_restart") is True
