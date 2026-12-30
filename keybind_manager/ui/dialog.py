@@ -973,8 +973,16 @@ class KeybindDialog(QDialog):
             QMessageBox.warning(self, "Save changed", "Rescan the selected save before publishing.")
             return
         try:
-            self._publish_viewer(self._full, self.selected_save, self._hidden, self._hidden_mods)
+            self._publish_viewer(
+                self._full,
+                self.selected_save,
+                self._hidden,
+                self._hidden_mods,
+                self._scan_save_revision,
+            )
         except Exception as exc:  # noqa: BLE001 - organizer or output failure
+            if self.selected_save and save_revision(self.selected_save) != self._scan_save_revision:
+                self._select_save(self.selected_save)
             QMessageBox.warning(self, "Cannot publish viewer snapshot", str(exc))
             return
         mode = "Selected save" if self.selected_save else "Profile-only"

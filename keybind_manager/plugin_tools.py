@@ -99,7 +99,9 @@ class KeybindManagerTool(mobase.IPluginTool):
             raise ValueError("Missing absolute MO2 Overwrite path.")
         return root / EXPORT
 
-    def _publish_viewer_snapshot(self, profile, result, selected, hidden, hidden_mods):
+    def _publish_viewer_snapshot(
+        self, profile, result, selected, hidden, hidden_mods, expected_revision
+    ):
         """Publish the explicit successful dialog scan and remember its launch choice."""
         from .vfs import profile_saves
         from .viewer import (
@@ -117,26 +119,44 @@ class KeybindManagerTool(mobase.IPluginTool):
         target = self._viewer_target(profile)
         if not organizer.getFileOrigins(MANIFEST):
             raise ValueError("Viewer companion is no longer enabled for this profile.")
-        revision = save_revision(selected) if selected else None
+
+        def validate():
+            if self._viewer_target(profile) != target:
+                raise ValueError("Viewer output changed. Reopen Keybind Manager.")
+            if selected and (
+                expected_revision is None or save_revision(selected) != expected_revision
+            ):
+                raise ValueError("Selected save changed. Rescan first.")
+
+        validate()
         if (
             selected
             and resolve_save(
-                profile_saves(organizer, profile), PureWindowsPath(selected).name, revision or ""
+                profile_saves(organizer, profile), PureWindowsPath(selected).name, expected_revision
             )
             != selected
         ):
             raise ValueError("Selected save is no longer available. Rescan first.")
-        if selected and (
-            revision is None
-            or not save_readable(result, selected)
-            or save_revision(selected) != revision
-        ):
-            raise ValueError("Selected save could not be read or changed. Rescan or clear it.")
+        if selected and not save_readable(result, selected):
+            raise ValueError("Selected save could not be read. Rescan or clear it.")
         store = _PersistentStore(organizer, self.name())
-        choices = with_save_choice(store.get(SAVE_CHOICES, ""), profile, selected, revision)
-        target = self._viewer_target(profile)
-        publish(target, payload(result, profile, hidden, hidden_mods=hidden_mods, save=selected))
+        previous = store.get(SAVE_CHOICES, "")
+        choices = with_save_choice(previous, profile, selected, expected_revision)
+        data = payload(result, profile, hidden, hidden_mods=hidden_mods, save=selected)
+        validate()
         store.set(SAVE_CHOICES, choices)
+        try:
+            validate()
+            publish(target, data, validate=validate)
+        except Exception:
+            try:
+                store.set(SAVE_CHOICES, previous)
+            except Exception as rollback:
+                LOG.exception("Cannot restore previous Keybind Manager viewer choice")
+                raise RuntimeError(
+                    "Viewer publication failed and the previous save choice could not be restored."
+                ) from rollback
+            raise
 
     def _viewer_selection_changed(self, profile, selected):
         """Invalidate a previously published save when the dialog changes selection."""
@@ -232,8 +252,8 @@ class KeybindManagerTool(mobase.IPluginTool):
                 viewer_settings=settings_paths(organizer),
                 publish_viewer=(
                     (
-                        lambda result, save, hidden, mods: self._publish_viewer_snapshot(
-                            profile, result, save, hidden, mods
+                        lambda result, save, hidden, mods, revision: self._publish_viewer_snapshot(
+                            profile, result, save, hidden, mods, revision
                         )
                     )
                     if viewer_enabled

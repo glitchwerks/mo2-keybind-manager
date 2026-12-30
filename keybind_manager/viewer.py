@@ -172,12 +172,15 @@ def payload(
     }
 
 
-def publish(path, data):
+def publish(path, data, *, validate=None):
+    """Stage the full export before validating and atomically replacing its target."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=path.parent, delete=False) as temp:
         staged = Path(temp.name)
     try:
         staged.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        if validate is not None:
+            validate()
         staged.replace(path)
     finally:
         staged.unlink(missing_ok=True)

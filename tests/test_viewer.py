@@ -280,7 +280,9 @@ class TestViewer(unittest.TestCase):
                 patch("keybind_manager.vfs.OrganizerVfs", return_value=vfs),
                 patch("keybind_manager.vfs.profile_saves", return_value=[str(path)]),
             ):
-                self.tool._publish_viewer_snapshot(self.org.profile, result, str(path), (), ())
+                self.tool._publish_viewer_snapshot(
+                    self.org.profile, result, str(path), (), (), viewer.save_revision(str(path))
+                )
                 data = json.loads(self.file.read_bytes())
                 self.assertEqual(data["snapshot"]["mode"], "save")
                 self.assertEqual(
@@ -346,18 +348,18 @@ class TestViewer(unittest.TestCase):
         self.assertTrue(invalid["unavailable"])
         self.assertEqual(invalid["reason"], "selection_changed")
         result = scan(DirVfs(GOLDEN_DIR))
-        self.tool._publish_viewer_snapshot(self.org.profile, result, "", (), ())
+        self.tool._publish_viewer_snapshot(self.org.profile, result, "", (), (), None)
         self.assertEqual(json.loads(self.file.read_bytes())["snapshot"]["mode"], "profile")
 
     def test_publish_rejects_a_different_profile_or_save_not_in_inventory(self):
         result = scan(DirVfs(GOLDEN_DIR))
         with self.assertRaises(ValueError):
-            self.tool._publish_viewer_snapshot("Other", result, "", (), ())
+            self.tool._publish_viewer_snapshot("Other", result, "", (), (), None)
         with (
             patch("keybind_manager.vfs.profile_saves", return_value=[]),
             self.assertRaises(ValueError),
         ):
-            self.tool._publish_viewer_snapshot(self.org.profile, result, "Hero.ess", (), ())
+            self.tool._publish_viewer_snapshot(self.org.profile, result, "Hero.ess", (), (), None)
         self.assertFalse(self.file.exists())
 
     def test_publish_rejects_unreadable_save_and_profile_switch_during_inventory(self):
@@ -368,7 +370,9 @@ class TestViewer(unittest.TestCase):
             patch("keybind_manager.vfs.profile_saves", return_value=[str(path)]),
             self.assertRaises(ValueError),
         ):
-            self.tool._publish_viewer_snapshot(self.org.profile, result, str(path), (), ())
+            self.tool._publish_viewer_snapshot(
+                self.org.profile, result, str(path), (), (), viewer.save_revision(str(path))
+            )
         path.write_bytes(save_bytes())
 
         def switch_profile(*args):
@@ -379,9 +383,124 @@ class TestViewer(unittest.TestCase):
             patch("keybind_manager.vfs.profile_saves", side_effect=switch_profile),
             self.assertRaises(ValueError),
         ):
-            self.tool._publish_viewer_snapshot(self.org.profile, result, str(path), (), ())
+            self.tool._publish_viewer_snapshot(
+                self.org.profile, result, str(path), (), (), viewer.save_revision(str(path))
+            )
         self.assertFalse(self.file.exists())
         self.assertNotIn(viewer.SAVE_CHOICES, self.org.values)
+
+    def test_publish_rejects_save_or_cosave_mutated_after_dialog_revision_check(self):
+        from .test_hotkey_handlers import cosave, keys
+
+        path = self.org.root / "Hero.ess"
+        other = path.with_suffix(".skse")
+        result = scan(DirVfs(GOLDEN_DIR))
+        for changed_file, changed_data in (
+            (path, save_bytes(34)),
+            (other, cosave(keys((1, 0, 57, 8)))),
+        ):
+            with self.subTest(file=changed_file.suffix):
+                path.write_bytes(save_bytes(33))
+                other.write_bytes(cosave())
+                revision = viewer.save_revision(str(path))
+                changed_file.write_bytes(changed_data)
+                with (
+                    patch("keybind_manager.vfs.profile_saves", return_value=[str(path)]),
+                    self.assertRaises(ValueError),
+                ):
+                    self.tool._publish_viewer_snapshot(
+                        self.org.profile, result, str(path), (), (), revision
+                    )
+                self.assertFalse(self.file.exists())
+                self.assertNotIn(viewer.SAVE_CHOICES, self.org.values)
+
+    def test_publish_revalidates_revision_after_staging_export(self):
+        path = self.org.root / "Hero.ess"
+        path.write_bytes(save_bytes(33))
+        revision = viewer.save_revision(str(path))
+        result = scan(DirVfs(GOLDEN_DIR))
+        original_write = Path.write_text
+
+        def write_and_change_save(file, *args, **kwargs):
+            written = original_write(file, *args, **kwargs)
+            path.write_bytes(save_bytes(34))
+            return written
+
+        with (
+            patch("keybind_manager.vfs.profile_saves", return_value=[str(path)]),
+            patch.object(Path, "write_text", autospec=True, side_effect=write_and_change_save),
+            self.assertRaises(ValueError),
+        ):
+            self.tool._publish_viewer_snapshot(
+                self.org.profile, result, str(path), (), (), revision
+            )
+        self.assertEqual(list(self.file.parent.iterdir()), [])
+        self.assertEqual(self.org.values.get(viewer.SAVE_CHOICES, ""), "")
+
+    def test_publish_persistence_failure_keeps_existing_export(self):
+        viewer.publish(self.file, {"old": True})
+        result = scan(DirVfs(GOLDEN_DIR))
+        with (
+            patch.object(self.org, "setPersistent", side_effect=OSError("settings unavailable")),
+            self.assertRaises(OSError),
+        ):
+            self.tool._publish_viewer_snapshot(self.org.profile, result, "", (), (), None)
+        self.assertEqual(json.loads(self.file.read_bytes()), {"old": True})
+
+    def test_publish_write_failure_restores_previous_persisted_choice(self):
+        path = self.org.root / "Hero.ess"
+        path.write_bytes(save_bytes())
+        previous = viewer.with_save_choice("", self.org.profile, str(path))
+        self.org.values[viewer.SAVE_CHOICES] = previous
+        viewer.publish(self.file, {"old": True})
+        result = scan(DirVfs(GOLDEN_DIR))
+
+        def fail_replace(*args):
+            self.assertFalse(
+                viewer.save_choice(self.org.values[viewer.SAVE_CHOICES], self.org.profile)
+            )
+            raise PermissionError("overwrite unavailable")
+
+        with (
+            patch.object(Path, "replace", side_effect=fail_replace),
+            self.assertRaises(PermissionError),
+        ):
+            self.tool._publish_viewer_snapshot(self.org.profile, result, "", (), (), None)
+        self.assertEqual(self.org.values[viewer.SAVE_CHOICES], previous)
+        self.assertEqual(json.loads(self.file.read_bytes()), {"old": True})
+
+    def test_publish_revalidates_after_persisting_choice_and_reports_rollback_failure(self):
+        path = self.org.root / "Hero.ess"
+        path.write_bytes(save_bytes(33))
+        revision = viewer.save_revision(str(path))
+        viewer.publish(self.file, {"old": True})
+        result = scan(DirVfs(GOLDEN_DIR))
+        set_persistent = self.org.setPersistent
+
+        def persist_and_change_profile(*args):
+            set_persistent(*args)
+            self.org.profile = "Other"
+
+        original_profile = self.org.profile
+        with (
+            patch("keybind_manager.vfs.profile_saves", return_value=[str(path)]),
+            patch.object(self.org, "setPersistent", side_effect=persist_and_change_profile),
+            self.assertRaises(ValueError),
+        ):
+            self.tool._publish_viewer_snapshot(
+                original_profile, result, str(path), (), (), revision
+            )
+        self.assertEqual(self.org.values.get(viewer.SAVE_CHOICES, ""), "")
+        self.assertEqual(json.loads(self.file.read_bytes()), {"old": True})
+        self.org.profile = original_profile
+        with (
+            patch.object(self.org, "setPersistent", side_effect=[None, OSError("rollback failed")]),
+            patch.object(Path, "replace", side_effect=PermissionError("write failed")),
+            self.assertLogs(plugin_tools.__name__, "ERROR"),
+            self.assertRaisesRegex(RuntimeError, "previous save choice could not be restored"),
+        ):
+            self.tool._publish_viewer_snapshot(self.org.profile, result, "", (), (), None)
+        self.assertEqual(json.loads(self.file.read_bytes()), {"old": True})
 
     def test_no_output_for_tools_or_disabled_profile(self):
         self.assertTrue(self.org.launch("SSEEdit.exe"))
