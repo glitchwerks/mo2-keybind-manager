@@ -150,11 +150,18 @@ if the displayed key differs.
 
 ### Checking a saved key
 
-Choose a file in **Save** beside **Rescan**. The list shows the current MO2
+Open **Browse saves…** beside **Rescan**. The browser lists the current MO2
 profile's local saves, or shared saves when local saves are off, newest first.
-Hover over the selection for the full path. The selection lasts until you
-close the dialog or choose **No save selected**. **Rescan** refreshes the list
-and reads the selected file again.
+Search by character, location, save name or date, or filter by character or
+save type. Highlight a save to see its screenshot, level, playtime, save time
+and whether its matching SKSE co-save is available. Browsing reads only save
+headers and the selected thumbnail.
+
+Choose **Use save** to scan the selected file. **Cancel** keeps the existing
+selection, **Clear selection** returns to the profile-only scan, and
+**Refresh** reloads the list. Hover over the selected save button for its full
+path. **Rescan** reads the selected file again if it is still in the profile.
+Closing Keybind Manager clears the selection.
 
 **Viewer key…** checks the shortcut against the selected save's bindings.
 The in-game viewer refreshes separately at launch, before Skyrim loads a

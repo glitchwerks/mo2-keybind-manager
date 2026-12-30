@@ -66,7 +66,12 @@ can change the source without changing the owner
 ### What a save can establish
 
 The dialog enumerates local profile saves if enabled, otherwise the game's
-shared saves. It remembers the selection by path across rescans, clears a
+shared saves. The [save browser](../../keybind_manager/ui/save_browser.py)
+uses the [bounded header reader](../../keybind_manager/save_browser.py) to
+list and filter metadata, and reads the highlighted screenshot on demand.
+The browser commits one exact path or an empty selection when accepted.
+Highlighting, filtering, refreshing and canceling do not invoke the scanner.
+The main dialog remembers the selection by path across rescans, clears a
 missing selection and reports the reason. The ESS reader and SKSE co-save
 handler can contribute independently. A valid saved key or explicit clear
 supersedes the OBody quest default. A missing or ambiguous value cannot

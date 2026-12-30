@@ -221,12 +221,15 @@ class TestLiveChecks(unittest.TestCase):
         files = {
             BASE: plugin(),
             "private.ess": save_bytes(24),
+            "other-private.ess": save_bytes(33),
+            "other-private.skse": b"This co-save is previewed for presence only",
             "mods/OAR/SKSE/Plugins/OpenAnimationReplacer.ini": "[UI]\nbEnableUI = true\nuToggleUIKey = 24\n"
             "uToggleUIKeyShift = 1\nuToggleUIKeyCtrl = 0\n"
             "uToggleUIKeyAlt = 0\n",
         }
         with TempTree(files) as root:
             path = Path(root, "private.ess")
+            other = Path(root, "other-private.ess")
 
             def make(store):
                 return ui.KeybindDialog(
@@ -234,7 +237,7 @@ class TestLiveChecks(unittest.TestCase):
                     "Synthetic",
                     store,
                     version="1.5.0",
-                    saves=lambda: [str(path)],
+                    saves=lambda: [str(path), str(other)],
                 )
 
             report = self.run_live(make=make, save=str(path))
@@ -242,6 +245,21 @@ class TestLiveChecks(unittest.TestCase):
             self.assertEqual(report["save"], "pass")
             self.assertEqual(report["generic_saved_baseline"], "pass")
             self.assertEqual(report["generic_saved_clear"], "pass")
+            self.assertIn("save_browser", report)
+            browser = report["save_browser"]
+            self.assertEqual(browser["listed"], 2)
+            self.assertEqual(browser["cancel"], "pass")
+            self.assertEqual(browser["filter"], "pass")
+            self.assertEqual(browser["refresh"], "pass")
+            self.assertEqual(browser["select"], "pass")
+            self.assertEqual(browser["clear"], "pass")
+            self.assertEqual(
+                browser["selected_preview"], {"metadata": True, "thumbnail": True, "cosave": False}
+            )
+            self.assertEqual(
+                browser["additional_preview"],
+                {"metadata": True, "thumbnail": True, "cosave": True},
+            )
             self.assertEqual(report["generic_saved"]["rows"], 0)
             self.assertGreaterEqual(report["assumed"], 1)
             self.assertEqual(report["replaced_defaults"], 1)
@@ -251,6 +269,8 @@ class TestLiveChecks(unittest.TestCase):
             self.assertTrue(report["restored"])
             self.assertNotIn("private.ess", json.dumps(report))
             self.assertEqual(path.read_bytes(), files["private.ess"])
+            self.assertEqual(other.read_bytes(), files["other-private.ess"])
+            self.assertEqual(other.with_suffix(".skse").read_bytes(), files["other-private.skse"])
 
     def test_disappearing_save_never_falls_back_to_another(self):
         report = self.run_live(save="missing.ess")

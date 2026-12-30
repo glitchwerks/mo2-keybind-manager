@@ -541,6 +541,29 @@ class TestDialog(unittest.TestCase):
         self.app.processEvents()
         return dialog
 
+    def open_save_browser(self, dialog):
+        self.shown(dialog)
+        wait_for(dialog.save_button.isEnabled, "save browser control")
+        click(dialog.save_button)
+        wait_for(
+            lambda: dialog._save_browser is not None and not dialog._save_browser.loading,
+            "save catalog",
+        )
+        browser = dialog._save_browser
+        self.assertTrue(browser.isVisible())
+        return browser
+
+    def choose_save(self, dialog, path):
+        if dialog.selected_save == path:
+            return
+        browser = self.open_save_browser(dialog)
+        if path:
+            self.assertTrue(browser.select_path(path))
+            click(browser.use_button)
+        else:
+            click(browser.clear_button)
+        self.assertIsNone(dialog._save_browser)
+
     def click_row(self, dialog, key, modifier=None):
         modifier = Qt.KeyboardModifier.NoModifier if modifier is None else modifier
         rect = dialog.sidebar.visualRect(self.index_of(dialog, key))
@@ -1427,16 +1450,16 @@ class TestDialog(unittest.TestCase):
             self.assertLess(d.detail.context_box.minimumSizeHint().width(), d.detail.width())
             initial_edge = d.detail.copy_btn.mapTo(d.detail, d.detail.copy_btn.rect().topRight())
             self.assertLess(initial_edge.x(), d.detail.width())
-            d.save_box.setCurrentIndex(1)
+            self.choose_save(d, path)
             d._worker.wait()
             self.app.processEvents()
             d.filter_box.setText("obody")
             d._refresh()
             for _ in range(4):
                 self.app.processEvents()
-            self.assertIn("Hero", d.save_box.currentText())
-            self.assertIn("Save7", d.save_box.currentText())
-            self.assertEqual(d.save_box.toolTip(), path)
+            self.assertIn("Hero", d.save_button.text())
+            self.assertIn("Save7", d.save_button.text())
+            self.assertEqual(d.save_button.toolTip(), path)
             self.assertGreaterEqual(d.tree.columnWidth(3), 90)
             edge = d.detail.copy_btn.mapTo(d.detail, d.detail.copy_btn.rect().topRight())
             self.assertLess(edge.x(), d.detail.width())
@@ -1447,6 +1470,23 @@ class TestDialog(unittest.TestCase):
             self.app.processEvents()
             self.assertTrue(d.result.warnings)
             self.assertFalse(d._current().counts)
+
+    def test_selected_save_caption_escapes_literal_ampersands(self):
+        from .helpers import TempTree
+        from .test_save_keys import save_bytes
+
+        name = "Save7_01234567_0_412642_C&D_000011_20260203152812_1_1.ess"
+        with TempTree({f"saves/{name}": save_bytes()}) as root:
+            path = os.path.join(root, "saves", name)
+            d = self.open(root=root, saves=lambda: [path])
+            self.choose_save(d, path)
+            self.assertTrue(d._worker.wait(5000))
+            self.app.processEvents()
+
+            self.assertEqual(d.save_button.text(), "Save7 · A&&B · C&&D · Browse…")
+            self.assertTrue(d.save_button.shortcut().isEmpty())
+            self.assertEqual(d.selected_save, path)
+            self.assertEqual(d.save_button.toolTip(), path)
 
     def test_viewer_key_tracks_cosave_selection_and_unknown_assignments(self):
         from pathlib import Path
@@ -1474,7 +1514,7 @@ class TestDialog(unittest.TestCase):
             self.addCleanup(d.reject)
             self.app.processEvents()
             for index, assigned in ((0, False), (1, True), (2, False), (0, False)):
-                d.save_box.setCurrentIndex(index)
+                self.choose_save(d, paths[index - 1] if index else "")
                 self.assertTrue(d._worker.wait(5000))
                 self.app.processEvents()
                 d.viewer_button.click()
@@ -1526,7 +1566,7 @@ class TestDialog(unittest.TestCase):
             self.assertEqual(summary(d.result), before)
             self.assertFalse(row.counts)
             for index in (0, 1, 2, 3, 4, 0):
-                d.save_box.setCurrentIndex(index)
+                self.choose_save(d, paths[index - 1] if index else "")
                 row = wait_row()
                 findings = d.result.by_bind.get(row.id, [])
                 assumed = [f for f in findings if f.severity is Severity.ASSUMED]
@@ -1575,8 +1615,8 @@ class TestDialog(unittest.TestCase):
                 return row
 
             self.assertFalse(wait_for_row().counts)
-            self.assertEqual(d.save_box.currentIndex(), 0)
-            d.save_box.setCurrentIndex(1)
+            self.assertEqual(d.selected_save, "")
+            self.choose_save(d, paths[0])
             self.assertFalse(d.viewer_button.isEnabled())
             row = wait_for_row()
             self.assertEqual(row.chord.code, 33)
@@ -1589,21 +1629,68 @@ class TestDialog(unittest.TestCase):
             picker.combo.setCurrentIndex(picker.combo.findData(24))
             self.assertNotIn("Presets list key", picker.details.toPlainText())
             picker.reject()
-            self.assertEqual(d.save_box.currentText(), "A.ess")
-            self.assertTrue(d.save_box.isEnabled())
+            self.assertIn("A.ess", d.save_button.text())
+            self.assertTrue(d.save_button.isEnabled())
+            paths.reverse()  # refresh must retain the exact selected file, not its index
             d.rescan()
             self.assertEqual(wait_for_row().chord.code, 33)
-            first = paths.pop(0)  # still on disk, outside the profile list
+            self.assertEqual(d.selected_save, paths[1])
+            first = paths.pop()  # still on disk, outside the profile list
             d.rescan()
             self.assertFalse(wait_for_row().counts)
+            self.assertEqual(d.selected_save, "")
             self.assertTrue(d.result.warnings)
             paths.insert(0, first)
             d.rescan()
             wait_for_row()
-            d.save_box.setCurrentIndex(2)
+            self.choose_save(d, paths[1])
             self.assertIsNone(wait_for_row().chord)
-            d.save_box.setCurrentIndex(0)
+            self.choose_save(d, "")
             self.assertFalse(wait_for_row().counts)
+
+    def test_save_browser_highlight_filter_refresh_cancel_do_not_scan(self):
+        from .helpers import TempTree
+        from .test_plugin_defaults import BASE, plugin
+        from .test_save_keys import save_bytes
+
+        files = {BASE: plugin(), "saves/A.ess": save_bytes(33), "saves/B.ess": save_bytes(24)}
+        with TempTree(files) as root:
+            a, b = (os.path.join(root, "saves", name) for name in ("A.ess", "B.ess"))
+            d = self.shown(self.open(root=root, load_order=("OBody.esp",), saves=lambda: [a, b]))
+            initial = d.result
+            initial_worker = d._worker
+            browser = self.open_save_browser(d)
+            self.assertTrue(browser.select_path(a))
+            browser.search.setText("B.ess")
+            self.assertTrue(browser.select_path(b))
+            click(browser.refresh_button)
+            wait_for(lambda: not browser.loading, "refreshed save catalog")
+            self.assertTrue(browser.select_path(b))
+            self.assertIs(d.result, initial)
+            self.assertIs(d._worker, initial_worker)
+            self.assertEqual(d.selected_save, "")
+            click(browser.cancel_button)
+            self.app.processEvents()
+            self.assertIsNone(d._save_browser)
+            self.assertIs(d.result, initial)
+            self.assertIs(d._worker, initial_worker)
+            self.assertEqual(d.selected_save, "")
+
+            with unittest.mock.patch.object(d, "rescan", wraps=d.rescan) as rescan:
+                self.choose_save(d, a)
+                wait_for(lambda: d.result is not initial and d.save_button.isEnabled(), "saved A")
+                rescan.assert_called_once_with()
+            self.assertEqual(d.selected_save, a)
+            saved_result = d.result
+            saved_worker = d._worker
+            browser = self.open_save_browser(d)
+            self.assertEqual(browser.save_list.currentItem().data(0, Qt.ItemDataRole.UserRole), a)
+            self.assertTrue(browser.select_path(b))
+            click(browser.cancel_button)
+            self.app.processEvents()
+            self.assertEqual(d.selected_save, a)
+            self.assertIs(d.result, saved_result)
+            self.assertIs(d._worker, saved_worker)
 
     def test_unavailable_save_directory_still_scans_mod_files(self):
         def denied():
@@ -1618,7 +1705,13 @@ class TestDialog(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(len(d.result.binds), 19)
         self.assertTrue(d.result.warnings)
-        self.assertFalse(d.save_box.isEnabled())
+        self.assertTrue(d.save_button.isEnabled())
+        browser = self.open_save_browser(d)
+        self.assertEqual(browser.save_list.topLevelItemCount(), 0)
+        self.assertTrue(browser.status.text())
+        self.assertFalse(browser.use_button.isEnabled())
+        self.assertTrue(browser.refresh_button.isEnabled())
+        click(browser.cancel_button)
 
     def test_plugin_default_cannot_open_binary_in_text_editor(self):
         from keybind_manager.opener import Opened
@@ -1764,13 +1857,13 @@ class TestDialog(unittest.TestCase):
                     else:
                         self.assertIsNotNone(d.result)
                     self.assertTrue(d._worker.isRunning())
-                    self.assertFalse(d.save_box.isEnabled())
+                    self.assertFalse(d.save_button.isEnabled())
                     self.assertFalse(d.rescan_btn.isEnabled())
                 finally:
                     release.set()
                     self.assertTrue(d._worker.wait(5000))
                 self.app.processEvents()
-                self.assertTrue(d.save_box.isEnabled())
+                self.assertTrue(d.save_button.isEnabled())
                 self.assertTrue(d.rescan_btn.isEnabled())
 
     def test_scan_failure_is_shown_not_raised(self):
@@ -1782,7 +1875,7 @@ class TestDialog(unittest.TestCase):
         self.app.processEvents()
         self.assertIn("organizer gone", d.message.text())
         self.assertIsNone(d._worker)
-        self.assertTrue(d.save_box.isEnabled())
+        self.assertTrue(d.save_button.isEnabled())
         self.assertTrue(d.rescan_btn.isEnabled())
 
     def assert_initial_scan_page(self, d):
@@ -1796,7 +1889,7 @@ class TestDialog(unittest.TestCase):
             d.detail,
             d.footer_text,
             d.contexts_button,
-            d.save_box,
+            d.save_button,
             d.rescan_btn,
         ):
             self.assertFalse(widget.isVisible(), widget)
@@ -2282,8 +2375,8 @@ class TestDialog(unittest.TestCase):
             self.assertCountEqual(self.binds(d), [owner, "OAR"])
             click(d.conflicts_only)
             old = d.result
-            QTest.keyClick(d.save_box, Qt.Key.Key_Down)
-            wait_for(lambda: d.result is not old and d.save_box.isEnabled(), "saved O")
+            self.choose_save(d, os.path.join(root, "sample.ess"))
+            wait_for(lambda: d.result is not old and d.save_button.isEnabled(), "saved O")
             (row,) = [b for b in d.result.binds if b.mod == owner]
             self.assertEqual(row.source.set_in, SetIn.SAVE)
             self.assertEqual(row.source.vfs_path, "sample.ess")
@@ -2294,9 +2387,9 @@ class TestDialog(unittest.TestCase):
             self.assertEqual(self._current_key(d), "LShift + O")
             click(d.pills["overlaps"])
             old = d.result
-            QTest.keyClick(d.save_box, Qt.Key.Key_Up)
+            self.choose_save(d, "")
             wait_for(lambda: d.result is not old, "return to plugin defaults")
-            self.assertFalse(d.save_box.currentData())
+            self.assertFalse(d.selected_save)
             self.assertIn("(1)", d.assume_defaults.text())
             self.assertEqual([p.text() for p in d.pills.values()], before)
 
@@ -2328,7 +2421,7 @@ class TestDialog(unittest.TestCase):
                 dialog.key_groups,
                 dialog.modifiers,
                 dialog.assume_defaults.isChecked(),
-                dialog.save_box.currentData(),
+                dialog.selected_save,
                 dialog.selection_text.toolTip(),
                 frozenset(dialog._hidden),
                 dialog.filter_box.text(),

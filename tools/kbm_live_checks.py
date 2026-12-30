@@ -105,7 +105,7 @@ def _choices(d):
         d.modifiers,
         d.conflicts_only.isChecked(),
         d.assume_defaults.isChecked(),
-        d.save_box.currentData(),
+        d.selected_save,
         frozenset(d._hidden),
         d.selection_text.toolTip(),
         d.sidebar.selection,
@@ -395,18 +395,135 @@ def _assumed(d, report):
     report["owner"] = "pass"
 
 
+def _wait_browser(d, browser, timeout=120):
+    """Let the browser populate its bounded header-only catalog."""
+    from PyQt6.QtCore import QEventLoop
+    from PyQt6.QtWidgets import QApplication
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+        require(d._save_browser is browser and browser.isVisible(), "Save browser closed")
+        if not browser.loading:
+            return
+        time.sleep(0.01)
+    raise CheckFailed("Save browser catalog timed out")
+
+
+def _open_browser(d):
+    require(d.save_button.isEnabled(), "Save browser control disabled")
+    d.save_button.click()
+    browser = d._save_browser
+    require(browser is not None, "Save browser did not open")
+    _wait_browser(d, browser)
+    return browser
+
+
+def _browser_paths(browser):
+    """Obtain visible row paths for exact selection, never for reporting."""
+    from PyQt6.QtCore import Qt
+
+    return [
+        browser.save_list.topLevelItem(i).data(0, Qt.ItemDataRole.UserRole)
+        for i in range(browser.save_list.topLevelItemCount())
+    ]
+
+
+def _preview_save(browser, path):
+    """Inspect the actual selected row, metadata and optional rendered image."""
+    from PyQt6.QtCore import Qt
+
+    from keybind_manager.save_browser import read_entry, read_thumbnail
+
+    require(browser.select_path(path), "Selected save no longer available")
+    item = browser.save_list.currentItem()
+    require(
+        item is not None
+        and item.data(0, Qt.ItemDataRole.UserRole) == path
+        and browser.use_button.isEnabled(),
+        "Browser did not select the exact save",
+    )
+    entry = read_entry(path)
+    details = browser.details.text()
+    for label, value in (
+        ("Character", entry.character),
+        ("Location", entry.location),
+        ("Playtime", entry.playtime),
+        ("Type", entry.save_type),
+    ):
+        if value:
+            require(f"{label}: {value}" in details, "Browser metadata differs from the save header")
+    if entry.level is not None:
+        require(f"Level {entry.level}" in details, "Browser character level differs")
+    if entry.saved_at is not None:
+        require(
+            f"Saved: {entry.saved_at.astimezone():%Y-%m-%d %H:%M}" in details,
+            "Browser timestamp differs",
+        )
+    require(
+        ("Co-save present" if entry.has_cosave else "Co-save missing") in details,
+        "Browser co-save availability differs",
+    )
+    pixmap = browser.preview.pixmap()
+    thumbnail = pixmap is not None and not pixmap.isNull()
+    require(thumbnail == (read_thumbnail(entry) is not None), "Save thumbnail did not match")
+    return {
+        "metadata": bool(entry.character and entry.location and entry.level is not None),
+        "thumbnail": thumbnail,
+        "cosave": entry.has_cosave,
+    }
+
+
+def _browse_before_scan(d, path, report, guard):
+    """Preview, filter and refresh real saves without committing a scan."""
+    before, worker, selection = d.result, d._worker, d.selected_save
+    browser = _open_browser(d)
+    paths = _browser_paths(browser)
+    require(path in paths, "Configured save missing from browser")
+    metrics = report["save_browser"] = {"listed": len(paths)}
+    other = next((candidate for candidate in paths if candidate != path), None)
+    metrics["additional_preview"] = (
+        _preview_save(browser, other) if other else "skip — only one save listed"
+    )
+    browser.search.setText(Path(path).name)
+    require(path in _browser_paths(browser), "Browser filename search did not find the save")
+    browser.search.setText("<Keybind Manager live no matching save 9d5e>")
+    require(not _browser_paths(browser), "Browser search did not hide nonmatching saves")
+    metrics["filter"] = "pass"
+    browser.search.clear()
+    browser.refresh_button.click()
+    _wait_browser(d, browser)
+    require(path in _browser_paths(browser), "Configured save missing after browser refresh")
+    metrics["refresh"] = "pass"
+    _preview_save(browser, path)
+    require(d.result is before and d._worker is worker, "Browsing started a keybind scan")
+    browser.cancel_button.click()
+    require(
+        d._save_browser is None
+        and d.selected_save == selection
+        and d.result is before
+        and d._worker is worker,
+        "Cancel changed the selected save or started a scan",
+    )
+    metrics["cancel"] = "pass"
+    guard()
+    return metrics
+
+
 def _saved(d, path, report, guard):
     from keybind_manager.model import BindStatus, SetIn, Severity
 
     defaults = {b.stable_key for b in d.result.binds if b.status is BindStatus.PLUGIN_DEFAULT}
     guard()
-    index = d.save_box.findData(path)
-    require(index > 0, "Selected save no longer available")
+    browser_metrics = _browse_before_scan(d, path, report, guard)
+    browser = _open_browser(d)
+    browser_metrics["selected_preview"] = _preview_save(browser, path)
     before = d.result
-    d.save_box.setCurrentIndex(index)
+    browser.use_button.click()
     _wait(d, before)
     guard()
-    require(d.save_box.currentData() == path, "Save selection changed")
+    require(d.selected_save == path, "Save selection changed")
+    browser_metrics["select"] = "pass"
     saved = [b for b in d.result.binds if b.source.set_in is SetIn.SAVE]
     require(saved, "No supported saved bindings found")
     replaced = [b for b in saved if b.stable_key in defaults]
@@ -434,11 +551,13 @@ def _saved(d, path, report, guard):
         any(f.severity is Severity.OVERLAP for f in d.result.by_bind.get(b.id, [])) for b in saved
     )
     before = d.result
-    d.save_box.setCurrentIndex(0)
+    browser = _open_browser(d)
+    _preview_save(browser, path)
+    browser.clear_button.click()
     _wait(d, before)
     guard()
     require(
-        not d.save_box.currentData() and _totals(d) == report["baseline"],
+        not d.selected_save and _totals(d) == report["baseline"],
         "Clearing the save did not restore baseline",
     )
     require(
@@ -446,6 +565,7 @@ def _saved(d, path, report, guard):
         "Generic saved rows remain after clearing save",
     )
     report["generic_saved_clear"] = "pass"
+    browser_metrics["clear"] = "pass"
     report["save"] = "pass" if replaced else "skip — no matching plugin default"
     report["overlap"] = "pass" if report["saved_overlaps"] else "skip — no saved overlap"
 
@@ -510,7 +630,7 @@ def run(target: Target, identify, read, make, save=None) -> dict:
         with _opened(make, clean, guard) as d:
             baseline = report["baseline"] = _totals(d)
             require(
-                not d.save_box.currentData()
+                not d.selected_save
                 and baseline["binds"] > 0
                 and len(d.model.rows) == baseline["binds"],
                 "Expected an unfiltered no-save baseline",

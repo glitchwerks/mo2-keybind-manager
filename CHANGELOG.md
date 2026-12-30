@@ -7,6 +7,9 @@ All notable changes to this project are documented here. This project adheres to
 
 ### Added
 
+- Browse the active profile's saves in a dedicated searchable window with
+  character and save-type filters, screenshot previews, saved-game metadata
+  and co-save availability. Confirm or clear a save to rescan (#100).
 - With a selected save, recover named Papyrus MCM keymaps from verified saved
   members, globals and JSON stores, plus MCM Helper saved globals and integer
   auto-properties. Show recovered keys, explicit clears, source evidence and

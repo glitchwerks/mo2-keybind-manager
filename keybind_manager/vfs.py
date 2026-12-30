@@ -427,11 +427,15 @@ def profile_saves(organizer, profile: str) -> list[str]:
     except FileNotFoundError:
         return []
     with entries:
-        saves = [
-            (entry.stat().st_mtime_ns, entry.path)
-            for entry in entries
-            if entry.name.lower().endswith(".ess") and entry.is_file()
-        ]
+        saves = []
+        for entry in entries:
+            if entry.name.lower().endswith(".ess"):
+                try:
+                    if entry.is_file():
+                        saves.append((entry.stat().st_mtime_ns, entry.path))
+                except FileNotFoundError:
+                    # A save may disappear between enumeration and stat.
+                    continue
     return [path for _, path in sorted(saves, reverse=True)]
 
 
