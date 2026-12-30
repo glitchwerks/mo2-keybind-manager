@@ -1,7 +1,7 @@
 # Keybind Manager architecture
 
-This guide covers the 1.6.0 MO2 plugin (#97) and the optional 0.2.0
-Magelight viewer.
+This guide covers the MO2 plugin and the optional Magelight viewer, including
+the unreleased save-aware snapshot contract (#107).
 For installation see the [README](../../README.md#install). For tests
 and releases see [Contributing](../CONTRIBUTING.md). Version sources are
 `keybind_manager/plugin_tools.py:L9-L9` and `Magelight/KeybindManager/manifest.json:L1-L6`.
@@ -11,11 +11,12 @@ and releases see [Contributing](../CONTRIBUTING.md). Version sources are
 | Entry point | Inputs and timing | Result |
 | --- | --- | --- |
 | **Tools → Keybind Manager** | MO2 lists saves and captures the active profile on the UI thread. A worker reads files, optionally including the selected save. | A modeless dialog with sources, warnings and conflicts. Changing a context reuses the parsed rows. |
-| **Launch through MO2** | With the companion enabled, the launch callback takes a fresh snapshot for `skse64_loader.exe` or `NolvusLauncher.exe`. There is no selected save. | A filtered JSON export in Overwrite for the [in-game viewer](in-game-keybind-viewer.md). The callback allows launch even if export fails. |
+| **Launch through MO2** | With the companion enabled, the launch callback takes a fresh snapshot for `skse64_loader.exe` or `NolvusLauncher.exe`. It resolves and validates the active profile's explicitly published save choice when present. | A filtered JSON export in Overwrite for the [in-game viewer](in-game-keybind-viewer.md). The callback allows launch even if export fails. |
+| **Tools → Publish snapshot to viewer** | The user explicitly publishes the successful dialog scan, with or without a selected save. | The same export format, with the save choice remembered separately for the active profile. |
 
-See `keybind_manager/plugin_tools.py:L19-L48` and `L81-L96`,
-`keybind_manager/ui/dialog.py:L47-L67`, `L526-L582` and `L1003-L1029`, and
-`keybind_manager/viewer.py:L18-L52`.
+See `keybind_manager/plugin_tools.py:L25-L164` and `L208-L245`,
+`keybind_manager/ui/dialog.py:L964-L1050`, and
+`keybind_manager/viewer.py:L125-L220`.
 
 The dialog starts on a dedicated scanning page with the profile and a close
 action. The first successful scan applies the restored settings, counts,
@@ -124,7 +125,7 @@ and issue [#103](https://github.com/glitchwerks/mo2-keybind-manager/issues/103).
 | [Visibility](context-sidebar.md) and summary | Hiding a context removes its bindings. Hiding a mod removes its bindings across contexts before both conflict passes. The Visibility dialog uses the full scan so hidden mods remain available for restoration (#77, #113). |
 | [Table and Add filter](key-filtering.md) | Selecting scope, keys, device, a finding, source kind or winning provenance narrows the rows alongside the search query. The summary and conflict calculation stay intact. Filter chips expose and clear browsing state (#66, #113, #114). |
 | Context rules and Viewer key | Both use the full dialog scan, including hidden contexts and mods. Shortcut checks consider eligible keys and modifiers, including supported saved keys. |
-| In-game viewer | Uses eligible chords from the launch scan after applying overrides and excluding hidden contexts. It cannot see the dialog's save or table filters. |
+| In-game viewer | Uses confirmed active chords from the launch scan or explicitly published dialog scan after applying overrides and excluding hidden contexts and mods. The snapshot includes supported saved assignments when explicitly selected. Table filters remain browsing state. |
 
 Table groups use their key code or mod name as an identity within the
 selected grouping mode. The dialog records collapsed identities for the
@@ -134,7 +135,7 @@ jump expands the target group before selecting the binding (#94).
 
 See `keybind_manager/ui/dialog.py:L526-L535`, `L612-L616`, `L641-L676`,
 `L700-L710` and `L729-L766`, `keybind_manager/viewer_key.py:L31-L36` and
-`keybind_manager/viewer.py:L18-L52`.
+`keybind_manager/viewer.py:L125-L173`.
 
 ## Release boundaries
 

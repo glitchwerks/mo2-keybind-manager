@@ -7,9 +7,14 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from keybind_manager import viewer
+from keybind_manager.scanner import scan
+from keybind_manager.snapshot import capture
 from keybind_manager.vfs import DirVfs
 
+from .helpers import TempTree
 from .test_golden import GOLDEN_DIR
+from .test_plugin_defaults import BASE, plugin
+from .test_save_keys import save_bytes
 
 # Only the plugin entry point needs MO2 and Qt. Exercise its registered callback
 # with the real scanner and an on-disk fixture instead of a live game.
@@ -20,6 +25,9 @@ with patch.dict("sys.modules", {"mobase": Mock(IPluginTool=object), "PyQt6.QtGui
 class Organizer:
     profile = "Testing — 雪"
     enabled = True
+
+    def __init__(self):
+        self.values = {}
 
     def onAboutToRun(self, callback):
         self.launch = callback
@@ -38,7 +46,12 @@ class Organizer:
     def persistent(self, plugin, key, fallback):
         if key == "context_overrides":
             return '{"mods":{"Wheeler":"Global"}}'
-        return getattr(self, "hidden", fallback)
+        if key == "hidden_contexts":
+            return getattr(self, "hidden", fallback)
+        return self.values.get(key, fallback)
+
+    def setPersistent(self, plugin, key, value, sync):
+        self.values[key] = value
 
 
 class TestViewer(unittest.TestCase):
@@ -123,21 +136,122 @@ class TestViewer(unittest.TestCase):
         self.org = Organizer()
         self.org.root = Path(temp.name)
         self.file = self.org.root / "SKSE/Plugins/KeybindManager/viewer.json"
-        plugin_tools.KeybindManagerTool().init(self.org)
+        self.tool = plugin_tools.KeybindManagerTool()
+        self.tool.init(self.org)
 
     def test_export_includes_only_winning_keys(self):
         data = viewer.export_data(
             DirVfs(GOLDEN_DIR), self.org.profile, '{"mods":{"Wheeler":"Global"}}', ""
         )
         self.assertEqual(data["profile"], "Testing — 雪")
-        self.assertEqual(data["schema"], 1)
+        self.assertEqual(data["schema"], 2)
+        self.assertEqual(data["snapshot"]["mode"], "profile")
+        self.assertEqual(data["snapshot"]["save"], "")
+        self.assertEqual(data["snapshot"]["coverage"]["active"], 17)
+        self.assertEqual(data["snapshot"]["coverage"]["total"], 19)
         self.assertEqual(len(data["binds"]), 17)
         for row in data["binds"]:
-            self.assertEqual(set(row), {"mod", "action", "context", "device", "keys"})
+            self.assertEqual(
+                set(row), {"mod", "action", "context", "device", "keys", "source", "setIn"}
+            )
         wheel = [row for row in data["binds"] if row["mod"] == "Wheeler"]
         self.assertEqual({r["device"] for r in wheel}, {"Gamepad", "Mouse"})
         self.assertEqual({r["context"] for r in wheel}, {"Global"})
         self.assertIn(["LCtrl", "K"], [r["keys"] for r in data["binds"]])
+
+    def test_selected_save_export_uses_production_scanner_and_safe_caption(self):
+        files = {BASE: plugin(), "saves/Hero.ess": save_bytes(33)}
+        with TempTree(files) as root:
+            path = Path(root, "saves/Hero.ess")
+            vfs = DirVfs(root, load_order=("OBody.esp",))
+            data = viewer.export_data(vfs, "Test", "", "", save_path=str(path))
+            self.assertEqual(data["snapshot"]["mode"], "save")
+            self.assertEqual(data["snapshot"]["save"], "Hero.ess")
+            self.assertEqual(data["snapshot"]["coverage"]["saved"], 1)
+            (row,) = [r for r in data["binds"] if r["setIn"] == "Save game"]
+            self.assertEqual(row["keys"], ["F"])
+            self.assertEqual(row["source"], "Skyrim save")
+            self.assertNotIn(root, json.dumps(data))
+            self.assertEqual(path.read_bytes(), files["saves/Hero.ess"])
+
+    def test_export_missing_save_falls_back_to_profile_with_notice(self):
+        data = viewer.export_data(
+            DirVfs(GOLDEN_DIR), "Test", "", "", save_path=str(self.org.root / "Gone.ess")
+        )
+        self.assertEqual(data["snapshot"]["mode"], "profile")
+        self.assertEqual(data["snapshot"]["save"], "")
+        self.assertTrue(data["snapshot"]["notice"])
+        self.assertEqual(len(data["binds"]), 17)
+
+    def test_malformed_save_falls_back_but_valid_save_without_recovered_values_does_not(self):
+        path = self.org.root / "Hero.ess"
+        path.write_bytes(b"TESV_SAVEGAME")
+        data = viewer.export_data(DirVfs(GOLDEN_DIR), "Test", "", "", save_path=str(path))
+        self.assertEqual(data["snapshot"]["mode"], "profile")
+        self.assertTrue(data["snapshot"]["notice"])
+        path.write_bytes(save_bytes())
+        data = viewer.export_data(DirVfs(GOLDEN_DIR), "Test", "", "", save_path=str(path))
+        self.assertEqual(data["snapshot"]["mode"], "save")
+        self.assertEqual(data["snapshot"]["coverage"]["saved"], 0)
+
+    def test_cosave_bindings_and_revision_follow_production_handler(self):
+        from .test_hotkey_handlers import FILES, cosave, keys
+
+        files = {
+            **FILES,
+            "saves/Hero.ess": save_bytes(),
+            "saves/Hero.skse": cosave(keys((1, 0, 57, 8))),
+        }
+        with TempTree(files) as root:
+            path = Path(root, "saves/Hero.ess")
+            vfs = DirVfs(root)
+            revision = viewer.save_revision(str(path))
+            data = viewer.export_data(vfs, "Test", "", "", save_path=str(path))
+            self.assertEqual(data["snapshot"]["mode"], "save")
+            self.assertGreater(data["snapshot"]["coverage"]["saved"], 0)
+            self.assertTrue(
+                any(row["setIn"] == "Save game" and row["mod"] == "My EHS" for row in data["binds"])
+            )
+            path.with_suffix(".skse").write_bytes(cosave())
+            data = viewer.export_data(
+                vfs, "Test", "", "", save_path=str(path), expected_revision=revision
+            )
+            self.assertEqual(data["snapshot"]["mode"], "profile")
+            self.assertTrue(data["snapshot"]["notice"])
+
+    def test_hidden_mods_and_contexts_match_direct_publication(self):
+        from keybind_manager.scanner import scan
+
+        vfs = DirVfs(GOLDEN_DIR)
+        data = viewer.export_data(vfs, "Test", "", "Menu Mode", hidden_mods="Wheeler")
+        direct = viewer.payload(scan(vfs), "Test", {"Menu Mode"}, hidden_mods={"Wheeler"})
+        self.assertEqual(data["binds"], direct["binds"])
+        self.assertEqual(data["snapshot"]["coverage"], direct["snapshot"]["coverage"])
+        self.assertFalse(
+            any(r["mod"] == "Wheeler" or r["context"] == "Menu Mode" for r in data["binds"])
+        )
+
+    def test_saved_selection_is_per_profile_and_requires_unique_current_file(self):
+        saves = self.org.root / "saves"
+        saves.mkdir()
+        path = saves / "Hero.ess"
+        path.write_bytes(save_bytes())
+        raw = viewer.with_save_choice("", "First", str(path))
+        self.assertEqual(viewer.save_choice(raw, "First"), "Hero.ess")
+        self.assertFalse(viewer.save_choice(raw, "Second"))
+        self.assertNotIn(str(saves), raw)
+        self.assertEqual(viewer.resolve_save([str(path)], "Hero.ess"), str(path))
+        other = self.org.root / "other"
+        other.mkdir()
+        duplicate = other / "Hero.ess"
+        duplicate.write_bytes(save_bytes())
+        self.assertFalse(viewer.resolve_save([str(path), str(duplicate)], "Hero.ess"))
+        self.assertFalse(viewer.resolve_save([str(path)], "../Hero.ess"))
+        self.assertFalse(viewer.save_choice('{"First":"a/b.ess"}', "First"))
+        self.assertFalse(viewer.save_choice("malformed", "First"))
+        path.unlink()
+        self.assertFalse(viewer.resolve_save([str(path)], "Hero.ess"))
+        self.assertFalse(viewer.save_choice(viewer.with_save_choice(raw, "First", ""), "First"))
 
     def test_registered_callback_reads_current_profile_and_settings_on_each_launch(self):
         with patch("keybind_manager.vfs.OrganizerVfs", return_value=DirVfs(GOLDEN_DIR)):
@@ -151,6 +265,123 @@ class TestViewer(unittest.TestCase):
             data = json.loads(self.file.read_bytes())
             self.assertEqual(data["profile"], "Other")
             self.assertFalse(any(b["mod"] == "Wheeler" for b in data["binds"]))
+
+    def test_published_save_is_rescanned_on_launch_without_borrowing_other_profiles(self):
+        files = {BASE: plugin(), "saves/Hero.ess": save_bytes(33)}
+        with TempTree(files) as root:
+            path = Path(root, "saves/Hero.ess")
+            vfs = DirVfs(root, load_order=("OBody.esp",))
+            result = scan(
+                capture(vfs, include_save_sources=True),
+                save_path=str(path),
+                profile=self.org.profile,
+            )
+            with (
+                patch("keybind_manager.vfs.OrganizerVfs", return_value=vfs),
+                patch("keybind_manager.vfs.profile_saves", return_value=[str(path)]),
+            ):
+                self.tool._publish_viewer_snapshot(self.org.profile, result, str(path), (), ())
+                data = json.loads(self.file.read_bytes())
+                self.assertEqual(data["snapshot"]["mode"], "save")
+                self.assertEqual(
+                    viewer.save_choice(self.org.values[viewer.SAVE_CHOICES], self.org.profile),
+                    "Hero.ess",
+                )
+                self.assertTrue(self.org.launch("skse64_loader.exe"))
+                refreshed = json.loads(self.file.read_bytes())
+                (row,) = [b for b in refreshed["binds"] if b["setIn"] == "Save game"]
+                self.assertEqual(row["keys"], ["F"])
+                original_profile = self.org.profile
+                self.org.profile = "Other"
+                self.assertTrue(self.org.launch("skse64_loader.exe"))
+                other = json.loads(self.file.read_bytes())
+                self.assertEqual(other["profile"], "Other")
+                self.assertEqual(other["snapshot"]["mode"], "profile")
+                self.assertFalse(any(b["setIn"] == "Save game" for b in other["binds"]))
+                self.assertEqual(
+                    viewer.save_choice(self.org.values[viewer.SAVE_CHOICES], original_profile),
+                    "Hero.ess",
+                )
+                self.org.profile = original_profile
+                path.write_bytes(save_bytes(34))
+                self.assertTrue(self.org.launch("skse64_loader.exe"))
+                changed = json.loads(self.file.read_bytes())
+                self.assertEqual(changed["snapshot"]["mode"], "profile")
+                self.assertTrue(changed["snapshot"]["notice"])
+                self.assertFalse(
+                    viewer.save_choice(self.org.values[viewer.SAVE_CHOICES], original_profile)
+                )
+
+    def test_unavailable_published_save_falls_back_and_clears_choice_on_launch(self):
+        path = self.org.root / "Gone.ess"
+        path.write_bytes(save_bytes())
+        self.org.values[viewer.SAVE_CHOICES] = viewer.with_save_choice(
+            "", self.org.profile, str(path)
+        )
+        path.unlink()
+        with (
+            patch("keybind_manager.vfs.OrganizerVfs", return_value=DirVfs(GOLDEN_DIR)),
+            patch("keybind_manager.vfs.profile_saves", return_value=[]),
+        ):
+            self.assertTrue(self.org.launch("skse64_loader.exe"))
+            data = json.loads(self.file.read_bytes())
+            self.assertEqual(data["snapshot"]["mode"], "profile")
+            self.assertTrue(data["snapshot"]["notice"])
+            self.assertFalse(
+                viewer.save_choice(self.org.values[viewer.SAVE_CHOICES], self.org.profile)
+            )
+
+    def test_save_selection_change_invalidates_published_save_and_profile_only_can_publish(self):
+        path = self.org.root / "Hero.ess"
+        path.write_bytes(save_bytes())
+        self.org.values[viewer.SAVE_CHOICES] = viewer.with_save_choice(
+            "", self.org.profile, str(path)
+        )
+        viewer.publish(self.file, {"schema": 2, "old": True})
+        self.tool._viewer_selection_changed(self.org.profile, str(path))
+        self.assertTrue(json.loads(self.file.read_bytes())["old"])
+        self.tool._viewer_selection_changed(self.org.profile, "")
+        self.assertFalse(viewer.save_choice(self.org.values[viewer.SAVE_CHOICES], self.org.profile))
+        invalid = json.loads(self.file.read_bytes())
+        self.assertTrue(invalid["unavailable"])
+        self.assertEqual(invalid["reason"], "selection_changed")
+        result = scan(DirVfs(GOLDEN_DIR))
+        self.tool._publish_viewer_snapshot(self.org.profile, result, "", (), ())
+        self.assertEqual(json.loads(self.file.read_bytes())["snapshot"]["mode"], "profile")
+
+    def test_publish_rejects_a_different_profile_or_save_not_in_inventory(self):
+        result = scan(DirVfs(GOLDEN_DIR))
+        with self.assertRaises(ValueError):
+            self.tool._publish_viewer_snapshot("Other", result, "", (), ())
+        with (
+            patch("keybind_manager.vfs.profile_saves", return_value=[]),
+            self.assertRaises(ValueError),
+        ):
+            self.tool._publish_viewer_snapshot(self.org.profile, result, "Hero.ess", (), ())
+        self.assertFalse(self.file.exists())
+
+    def test_publish_rejects_unreadable_save_and_profile_switch_during_inventory(self):
+        path = self.org.root / "Hero.ess"
+        path.write_bytes(b"TESV_SAVEGAME")
+        result = scan(DirVfs(GOLDEN_DIR))
+        with (
+            patch("keybind_manager.vfs.profile_saves", return_value=[str(path)]),
+            self.assertRaises(ValueError),
+        ):
+            self.tool._publish_viewer_snapshot(self.org.profile, result, str(path), (), ())
+        path.write_bytes(save_bytes())
+
+        def switch_profile(*args):
+            self.org.profile = "Other"
+            return [str(path)]
+
+        with (
+            patch("keybind_manager.vfs.profile_saves", side_effect=switch_profile),
+            self.assertRaises(ValueError),
+        ):
+            self.tool._publish_viewer_snapshot(self.org.profile, result, str(path), (), ())
+        self.assertFalse(self.file.exists())
+        self.assertNotIn(viewer.SAVE_CHOICES, self.org.values)
 
     def test_no_output_for_tools_or_disabled_profile(self):
         self.assertTrue(self.org.launch("SSEEdit.exe"))
@@ -178,7 +409,10 @@ class TestViewer(unittest.TestCase):
             self.assertLogs(plugin_tools.__name__, "ERROR"),
         ):
             self.assertTrue(self.org.launch("skse64_loader.exe"))
-        self.assertEqual(json.loads(self.file.read_bytes()), {"schema": 1, "unavailable": True})
+        self.assertEqual(
+            json.loads(self.file.read_bytes()),
+            {"schema": 2, "unavailable": True, "reason": "scan_failed"},
+        )
 
     def test_write_failure_cleans_temp_and_allows_launch(self):
         with (

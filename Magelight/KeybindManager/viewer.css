@@ -18,9 +18,16 @@ main {
 }
 header,.toolbar,footer,button,.search,#devices,footer div,.bind>div:last-child {display:flex; align-items:center}
 header {padding:1.12rem 0 1rem; border-bottom:1px solid #746548}
-.crest {width:2.35rem; margin-right:.85rem; color:var(--gold)}
+.crest {width:2.35rem; flex-shrink:0; margin-right:.85rem; color:var(--gold)}
 h1,h2 {font:normal 1.72rem/1.2 Cinzel,Georgia,serif; margin:0; letter-spacing:.035em}
-#profile {margin-left:auto; padding:0 .8rem; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:45%}
+#snapshotInfo {flex:1; min-width:0; margin-left:auto; padding:0 .8rem; color:var(--muted);
+  display:flex; flex-direction:column; gap:.13rem; text-align:right; overflow-wrap:anywhere}
+#profile {color:var(--text)}
+#snapshotInfo div:empty {display:none}
+#snapshotTime {font-size:.86rem; font-variant-numeric:tabular-nums}
+#snapshotDetails {padding:.35rem 0; border-bottom:1px solid var(--line); color:var(--muted);
+  font-size:.87rem; line-height:1.3; overflow-wrap:anywhere}
+#snapshotNotice {color:var(--gold); margin-top:.15rem}
 button,input {font:inherit; color:inherit; background:none; border:0}
 button {cursor:pointer; justify-content:center; padding:0 .9rem; min-height:2.25rem}
 button:hover {background:#ffffff0e; color:var(--text)}
@@ -97,7 +104,9 @@ output {flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; col
   #devices button {flex:1; padding:0 .25rem}
   h1 {font-size:1.15rem}
   .hint, .crest {display:none}
-  #profile {max-width:32%; font-size:.9rem}
+  #snapshotInfo {font-size:.85rem}
+  #snapshotTime {font-size:.8rem}
+  #snapshotDetails {font-size:.8rem}
   .bind,article h2 {grid-template-columns:55% 45%; padding:.6rem}
   article h2 span:nth-child(2),.bind>span {display:none}
   .bind {font-size:1rem}
@@ -106,6 +115,9 @@ output {flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; col
   footer {font-size:.8rem}
 }
 @media(max-width:550px) {
+  header {flex-wrap:wrap; gap:.22rem}
+  header h1 {margin-right:auto}
+  #snapshotInfo {order:1; flex-basis:100%; padding:0; text-align:left}
   #reset {padding:0 .4rem}
   #devices button {font-size:.84rem}
   .bind {display:flex; flex-direction:column; align-items:flex-start; gap:.5rem}
