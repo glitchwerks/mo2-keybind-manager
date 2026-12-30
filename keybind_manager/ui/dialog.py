@@ -17,34 +17,42 @@ from PyQt6.QtCore import (
     QByteArray,
     QEvent,
     QModelIndex,
-    QPoint,
-    QRect,
     QSignalBlocker,
-    QSize,
     Qt,
     QThread,
     QTimer,
     QUrl,
     pyqtSignal,
 )
-from PyQt6.QtGui import QDesktopServices, QFont, QGuiApplication, QIcon, QKeySequence, QShortcut
+from PyQt6.QtGui import (
+    QDesktopServices,
+    QFont,
+    QFontMetrics,
+    QGuiApplication,
+    QKeySequence,
+    QShortcut,
+)
 from PyQt6.QtWidgets import (
     QAbstractItemView,
+    QBoxLayout,
     QCheckBox,
+    QComboBox,
     QDialog,
     QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLayout,
     QLineEdit,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QSplitter,
     QStackedWidget,
-    QTabWidget,
     QToolButton,
     QTreeView,
     QVBoxLayout,
@@ -68,14 +76,18 @@ from ..vfs import Vfs
 from . import theme
 from .bind_model import (
     COL_ACTION,
+    COL_CONTEXT,
     COL_KEY,
     COL_MOD,
     COL_OPEN,
+    COL_SET_IN,
+    COL_SOURCE,
     ID_ROLE,
     KIND_ROLE,
     BindDelegate,
     BindModel,
 )
+from .filter_panel import FilterPanel, ScopePane, VisibilityDialog
 from .mod_contexts import ModContextsWindow
 from .paint import make_icon
 from .save_browser import SaveBrowserDialog
@@ -120,13 +132,9 @@ class Store:
         pass
 
 
-KEYS_BUTTON_W = 260
-CONTEXTS_BUTTON_W = 120
-
-
 class KeybindDialog(QDialog):
     _handle = None  # the splitter handle, set once the body is built
-    sidebar_collapsed = False
+    sidebar_collapsed = True
 
     def __init__(
         self,
@@ -171,6 +179,12 @@ class KeybindDialog(QDialog):
         self._key_activation = False  # set by eventFilter for Enter on the tree
         self._sort_col, self._descending = "key", False
         self._folded_groups: set[tuple[str, str | int]] = set()
+        self._inspector_collapsed = False
+        self._inspector_width = 320
+        self._fitting_columns = False
+        self._text_column_minima = {COL_CONTEXT: 125, COL_SOURCE: 126, COL_SET_IN: 110}
+        self._text_column_targets = self._text_column_minima.copy()
+        self._manual_text_columns: set[int] = set()
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -258,20 +272,17 @@ class KeybindDialog(QDialog):
     def _build_header(self, profile: str) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
-        lay.setContentsMargins(theme.GUTTER, theme.SP_L, theme.GUTTER, theme.SP_M)
-        lay.setSpacing(theme.SP_M)
+        lay.setContentsMargins(theme.GUTTER, theme.SP_M, theme.GUTTER, theme.SP_S)
+        lay.setSpacing(theme.SP_S)
 
         top = QHBoxLayout()
-        titles, self.profile_label = self._build_titles(profile)
-        top.addLayout(titles, 1)
-        self.assume_defaults = QCheckBox("Assumed/Default Conflicts")
-        self.assume_defaults.setToolTip(
-            "Check plugin defaults when the active key is unknown. "
-            "Assumed conflicts and overlaps are separate from confirmed counts."
-        )
-        self.assume_defaults.setChecked(self._store.get("assume_defaults", "") == "1")
-        self.assume_defaults.toggled.connect(self._apply_contexts)
-        top.addWidget(self.assume_defaults)
+        top.setSpacing(theme.SP_M)
+        title = QLabel("Keybind Manager")
+        title.setObjectName("title")
+        self.profile_label = QLabel(f"Profile: <b>{_esc(profile)}</b>")
+        self.profile_label.setObjectName("profile")
+        top.addWidget(title)
+        top.addWidget(self.profile_label)
         self.save_button = QPushButton("Browse saves… · No save selected")
         self.save_button.setAccessibleName("Browse saves")
         self.save_button.setFixedWidth(280)
@@ -279,20 +290,31 @@ class KeybindDialog(QDialog):
         self.save_button.setEnabled(False)
         top.addWidget(QLabel("Save"))
         top.addWidget(self.save_button)
-        self.viewer_button = QPushButton("Viewer key…")
-        self.viewer_button.setVisible(self._viewer_settings is not None)
-        self.viewer_button.setEnabled(False)
-        self.viewer_button.clicked.connect(self._open_viewer_key)
-        top.addWidget(self.viewer_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        top.addStretch(1)
         self.rescan_btn = QPushButton("Rescan")
         self.rescan_btn.setIcon(make_icon("rescan", theme.color("bone"), 14))
         self.rescan_btn.clicked.connect(self.rescan)
         top.addWidget(self.rescan_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.tools_button = QPushButton("Tools")
+        self.tools_button.setAccessibleName("Keybind Manager tools")
+        menu = QMenu(self.tools_button)
+        self.viewer_button = menu.addAction("Viewer key…")
+        self.viewer_button.setVisible(self._viewer_settings is not None)
+        self.viewer_button.setEnabled(False)
+        self.viewer_button.triggered.connect(self._open_viewer_key)
+        self.contexts_button = menu.addAction("Context rules…")
+        self.contexts_button.setToolTip("Set where a mod's keys work (Ctrl+M)")
+        self.contexts_button.triggered.connect(self.open_contexts)
+        self.tools_button.setMenu(menu)
+        top.addWidget(self.tools_button)
         lay.addLayout(top)
-        lay.addWidget(DiamondDivider())
 
-        pills = QHBoxLayout()
-        pills.setSpacing(theme.SP_S)
+        self._summary_layout = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self._summary_layout.setSpacing(theme.SP_S)
+        rollup = QWidget()
+        pills = QHBoxLayout(rollup)
+        pills.setContentsMargins(0, 0, 0, 0)
+        pills.setSpacing(theme.SP_XS)
         self.pills: dict[str, QLabel | QPushButton] = {}
         self._summary_rows: dict[str, frozenset[int]] = {}
         self._category = ""
@@ -321,64 +343,236 @@ class KeybindDialog(QDialog):
             self.pills[key] = pill
             pills.addWidget(pill)
         pills.addStretch(1)
-        lay.addLayout(pills)
+        self._summary_layout.addWidget(rollup, 1)
+        analysis = QWidget()
+        analysis_lay = QHBoxLayout(analysis)
+        analysis_lay.setContentsMargins(0, 0, 0, 0)
+        analysis_lay.setSpacing(theme.SP_S)
+        self.conflicts_only = QCheckBox("Issues only")
+        self.conflicts_only.setToolTip("Show conflicts, overlaps and modifier warnings.")
+        self.conflicts_only.toggled.connect(lambda _: self._refresh())
+        analysis_lay.addWidget(self.conflicts_only)
+        self.assume_defaults = QCheckBox("Include assumed")
+        self.assume_defaults.setToolTip(
+            "Check plugin defaults when the active key is unknown. "
+            "Assumed conflicts and overlaps are separate from confirmed counts."
+        )
+        self.assume_defaults.setChecked(self._store.get("assume_defaults", "") == "1")
+        self.assume_defaults.toggled.connect(self._apply_contexts)
+        analysis_lay.addWidget(self.assume_defaults)
+        self.visibility_button = QPushButton("Visibility")
+        self.visibility_button.setAccessibleName("Analysis visibility")
+        self.visibility_button.clicked.connect(self._open_visibility)
+        analysis_lay.addWidget(self.visibility_button)
+        self._summary_layout.addWidget(analysis)
+        lay.addLayout(self._summary_layout)
 
         controls = QHBoxLayout()
         controls.setSpacing(theme.SP_M)
         self.filter_box = QLineEdit()
-        self.filter_box.setPlaceholderText(
-            'Filter…  key:d  modifier:shift  action:"open map"  OR  NOT  ( )'
-        )
+        self.filter_box.setPlaceholderText("Search mods, actions or keys…")
+        self.filter_box.setAccessibleName("Search mods, actions or keys")
         self.filter_box.addAction(
             make_icon("search", theme.color("mute"), 14), QLineEdit.ActionPosition.LeadingPosition
         )
         self.filter_box.setClearButtonEnabled(True)
         self.filter_box.textChanged.connect(lambda _: self._filter_timer.start())
         controls.addWidget(self.filter_box, 1)
+        help_btn = QToolButton()
+        help_btn.setObjectName("queryHelp")
+        help_btn.setText("?")
+        help_btn.setAccessibleName("Search syntax help")
+        help_btn.setToolTip("Search syntax help")
+        help_btn.clicked.connect(self._show_query_help)
+        controls.addWidget(help_btn)
         self.device = SegmentedControl(view.DEVICES, "All")
         self.device.changed.connect(lambda _: self._refresh())
-        controls.addWidget(self.device)
-        controls.addWidget(self._build_keys_button())
-        self.contexts_button = QPushButton("Contexts…")
-        self.contexts_button.setToolTip("Set where a mod's keys work (Ctrl+M)")
-        self.contexts_button.setFixedWidth(CONTEXTS_BUTTON_W)
-        self.contexts_button.clicked.connect(self.open_contexts)
-        controls.addWidget(self.contexts_button)
+        self.keys_popup = KeysPopup(self, embedded=True)
+        self.keys_popup.changed.connect(lambda *_: self._keys_changed())
+        self.add_filter_button = QPushButton("Add filter…")
+        self.add_filter_button.clicked.connect(lambda: self.open_filters())
+        controls.addWidget(self.add_filter_button)
         group_label = QLabel("Group by")
         group_label.setObjectName("muted")
         controls.addWidget(group_label)
-        self.grouping = SegmentedControl(view.GROUPINGS, "Key")
-        self.grouping.changed.connect(lambda _: self._refresh())
+        self.grouping = QComboBox()
+        self.grouping.setAccessibleName("Group by")
+        self.grouping.addItems(view.GROUPINGS)
+        self.grouping.currentTextChanged.connect(lambda _: self._refresh())
         controls.addWidget(self.grouping)
-        self.conflicts_only = QCheckBox("Conflicts only")
-        self.conflicts_only.toggled.connect(lambda _: self._refresh())
-        controls.addWidget(self.conflicts_only)
-        for plain in (group_label, self.conflicts_only):
-            plain.setMinimumHeight(theme.CONTROL_H)  # same row height as the boxed controls
         lay.addLayout(controls)
+        lay.addWidget(self._build_filter_chips())
         return w
 
-    def _build_keys_button(self) -> QPushButton:
-        """The Keys button and its popup of bare keys and modifiers."""
-        self.keys_button = QPushButton("Keys")
-        self.keys_button.setProperty("active", False)
-        # Fixed, so neither a long label nor a change of selection moves the filter box.
-        self.keys_button.setFixedWidth(KEYS_BUTTON_W)
-        self.keys_popup = KeysPopup(self)
-        self.keys_popup.changed.connect(lambda *_: self._keys_changed())
-        self.keys_button.clicked.connect(self._open_keys_popup)
-        return self.keys_button
+    def _show_query_help(self) -> None:
+        QMessageBox.information(
+            self,
+            "Search syntax",
+            "Search mods, actions or keys. Try key:F11, mod:example, "
+            'action:"open map", or modifier:shift. Combine terms with uppercase '
+            "AND, OR, NOT and parentheses. Add filters to narrow further.",
+        )
 
-    def _available_geometry(self) -> QRect:
-        """The usable area of the screen the dialog is on."""
-        screen = self.screen() or QGuiApplication.primaryScreen()
-        return screen.availableGeometry()
+    def _build_filter_chips(self) -> QWidget:
+        self.chip_row = QWidget()
+        self.chip_row.setObjectName("activeFilters")
+        layout = QHBoxLayout(self.chip_row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(theme.SP_S)
+        self.active_label = QLabel("Active:")
+        layout.addWidget(self.active_label)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setFixedHeight(theme.CONTROL_H + theme.SP_M)
+        self._chips = QWidget()
+        self._chip_layout = QHBoxLayout(self._chips)
+        self._chip_layout.setContentsMargins(0, 0, 0, 0)
+        self._chip_layout.setSpacing(theme.SP_XS)
+        self._chip_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
+        self._chip_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
+        scroll.setWidget(self._chips)
+        layout.addWidget(scroll, 1)
+        self.clear_filters_btn = QPushButton("Clear filters")
+        self.clear_filters_btn.setObjectName("small")
+        self.clear_filters_btn.clicked.connect(self.clear_filters)
+        layout.addWidget(self.clear_filters_btn)
+        self.chip_row.hide()
+        return self.chip_row
 
-    def _open_keys_popup(self) -> None:
+    def open_filters(self, tab: str = "Scope") -> None:
         self._update_key_counts()
-        self.keys_popup.fit_to(self._available_geometry())
-        self.keys_popup.move(self.keys_button.mapToGlobal(QPoint(0, self.keys_button.height())))
-        self.keys_popup.show()
+        self._sync_findings()
+        self.filter_panel.open_tab(tab)
+
+    def _open_visibility(self) -> None:
+        self.visibility_dialog.open()
+
+    def _sync_findings(self) -> None:
+        labels = {"": "All findings"}
+        labels.update(
+            {key: pill.text() for key, pill in self.pills.items() if isinstance(pill, QPushButton)}
+        )
+        self.filter_panel.set_findings(labels, self._category)
+        self.filter_panel.findings.setEnabled(not self._status)
+
+    def _scope_label(self, shown: int) -> str:
+        has_global = any(
+            r.kind == "context" and r.context == view.GLOBAL and r.binds for r in self.sidebar.rows
+        )
+        added = has_global and view.adds_global(self.sidebar.selection, self._hidden)
+        summary = view.selection_summary(self.sidebar.selection, shown, self.sidebar.rows, added)
+        return summary.partition(" · ")[2]
+
+    def _refresh_filter_chips(self) -> None:
+        facets = []
+        if self.filter_box.property("queryError") and self._valid_text:
+            facets.append(("query", f"Applied: {self._valid_text}", self._valid_text, ""))
+        scope = self._scope_label(0)
+        if scope:
+            facets.append(("scope", f"Scope: {scope}", scope, "Scope"))
+        if self.key_filter or self.key_groups:
+            facets.append(
+                (
+                    "keys",
+                    view.keys_button_text(self.key_filter, (), self.key_groups),
+                    view.keys_button_tip(self.key_filter, (), self.key_groups),
+                    "Keys",
+                )
+            )
+        if self.modifiers:
+            label = view.keys_button_tip((), self.modifiers)
+            facets.append(("modifiers", label, label, "Keys"))
+        if self.device.value() != "All":
+            label = f"Device: {self.device.value()}"
+            facets.append(("device", label, label, "Device"))
+        if self._category:
+            label = self.pills[self._category].text()
+            facets.append(("finding", label, label, "Findings"))
+        if self.conflicts_only.isChecked():
+            facets.append(("issues", "Issues only", "Issues only", "Issues only"))
+        self.chip_row.setVisible(bool(facets) or bool(self.filter_box.text()))
+        self.active_label.setVisible(bool(facets))
+        if facets == getattr(self, "_active_facets", None):
+            return
+        self._active_facets = facets
+        while self._chip_layout.count():
+            old = self._chip_layout.takeAt(0).widget()
+            old.hide()
+            old.setParent(None)
+            old.deleteLater()
+        for facet, label, tip, tab in facets:
+            chip = QFrame()
+            layout = QHBoxLayout(chip)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(0)
+            button = QPushButton()
+            button.setObjectName("filterChip")
+            button.setProperty("facet", facet)
+            button.setText(
+                button.fontMetrics()
+                .elidedText(label, Qt.TextElideMode.ElideRight, 260)
+                .replace("&", "&&")
+            )
+            button.setToolTip(tip)
+            button.clicked.connect(lambda _, name=tab: self._edit_filter(name))
+            layout.addWidget(button)
+            remove = QToolButton()
+            remove.setObjectName("filterChipRemove")
+            remove.setProperty("facet", facet)
+            remove.setText("×")
+            remove.setAccessibleName(f"Remove {facet} filter")
+            remove.setToolTip(f"Remove {facet} filter")
+            remove.clicked.connect(lambda _, name=facet: self._remove_filter(name))
+            layout.addWidget(remove)
+            self._chip_layout.addWidget(chip)
+        self._chip_layout.activate()
+
+    def _edit_filter(self, tab: str) -> None:
+        if tab == "Issues only":
+            self.conflicts_only.setFocus()
+        elif tab == "Scope" and not self.sidebar_collapsed:
+            self.scope_pane.search.setFocus()
+        elif tab:
+            self.open_filters(tab)
+        else:
+            self.filter_box.setFocus()
+
+    def _remove_filter(self, facet: str) -> None:
+        if facet == "query":
+            self.filter_box.clear()
+            self._valid_text = ""
+        elif facet == "scope":
+            self.sidebar.select(view.ALL_KEY)
+        elif facet == "keys":
+            self.keys_popup.set_checked((), self.modifiers, ())
+        elif facet == "modifiers":
+            self.keys_popup.set_checked(self.key_filter, (), self.key_groups)
+        elif facet == "device":
+            self.device.set_value("All")
+        elif facet == "finding":
+            self._set_category("")
+        elif facet == "issues":
+            self.conflicts_only.setChecked(False)
+        self._refresh()
+
+    def clear_filters(self) -> None:
+        self._filter_timer.stop()
+        with (
+            QSignalBlocker(self.filter_box),
+            QSignalBlocker(self.sidebar),
+            QSignalBlocker(self.device),
+            QSignalBlocker(self.conflicts_only),
+            QSignalBlocker(self.keys_popup),
+        ):
+            self.filter_box.clear()
+            self._valid_text = ""
+            self.sidebar.select(view.ALL_KEY)
+            self.keys_popup.set_checked((), (), ())
+            self.device.set_value("All")
+            self.conflicts_only.setChecked(False)
+        self._set_category("")
 
     @property
     def key_filter(self) -> frozenset[str]:
@@ -408,15 +602,7 @@ class KeybindDialog(QDialog):
         self._keys_changed()
 
     def _keys_changed(self) -> None:
-        """Label and mark the button for what is checked, then refilter."""
-        args = (self.key_filter, self.modifiers, self.key_groups)
-        text = view.keys_button_text(*args)
-        self.keys_button.setText(text)
-        self.keys_button.setToolTip(view.keys_button_tip(*args))
-        self.keys_button.setProperty("active", text != "Keys")
-        style = self.keys_button.style()
-        style.unpolish(self.keys_button)
-        style.polish(self.keys_button)
+        """Keep the active facet chips and results in step with the key picker."""
         self._refresh()
 
     def _update_key_counts(self) -> None:
@@ -437,19 +623,6 @@ class KeybindDialog(QDialog):
         lay = QHBoxLayout(body)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-
-        # A slim arrow strip outside the splitter, so it stays reachable (and sits at
-        # the dialog edge) when the sidebar is hidden. Ctrl+B does the same.
-        self.sidebar_toggle = QToolButton()
-        self.sidebar_toggle.setObjectName("sidebarToggle")
-        self.sidebar_toggle.setFixedWidth(theme.SP_L)
-        self.sidebar_toggle.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
-        self.sidebar_toggle.setIconSize(QSize(14, 14))
-        self.sidebar_toggle.setAutoRaise(True)
-        self.sidebar_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.sidebar_toggle.clicked.connect(self._toggle_sidebar)
-        lay.addWidget(self.sidebar_toggle)
-        self._update_sidebar_toggle()
 
         self.model = BindModel(self)
         self.tree = QTreeView()
@@ -481,12 +654,12 @@ class KeybindDialog(QDialog):
         self.tree.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         for col, (mode, width) in enumerate(
             (
-                (QHeaderView.ResizeMode.Fixed, 2 * theme.GUTTER),
+                (QHeaderView.ResizeMode.Fixed, 36),
                 (QHeaderView.ResizeMode.Interactive, self._auto_key_width),
                 (QHeaderView.ResizeMode.Fixed, 90),
                 (QHeaderView.ResizeMode.Fixed, 90),
-                (QHeaderView.ResizeMode.Interactive, 100),
-                (QHeaderView.ResizeMode.Interactive, 98),
+                (QHeaderView.ResizeMode.Interactive, 125),
+                (QHeaderView.ResizeMode.Interactive, 126),
                 (QHeaderView.ResizeMode.Interactive, 110),
                 (QHeaderView.ResizeMode.Fixed, 40),
             )
@@ -502,19 +675,40 @@ class KeybindDialog(QDialog):
         self.tree.installEventFilter(self)
         self.tree.viewport().installEventFilter(self)
 
-        self.sidebar = ContextSidebar()
+        self.sidebar = ContextSidebar(allow_visibility=False)
         self.sidebar.selection_changed.connect(self._refresh)
-        self.sidebar.hide_requested.connect(self._toggle_context)
+        self.scope_pane = ScopePane(self.sidebar)
+        self.filter_panel = FilterPanel(self, self.scope_pane, self.keys_popup, self.device)
+        self.filter_panel.finding_chosen.connect(self._set_category)
+        self.filter_panel.pin_requested.connect(self._pin_from_picker)
         self.mods = ModList()
         self.mods.itemChanged.connect(self._mod_visibility_changed)
-        self.sidebar_tabs = QTabWidget()
-        self.sidebar_tabs.setObjectName("sidebarTabs")
-        self.sidebar_tabs.setDocumentMode(True)
-        self.sidebar_tabs.tabBar().setExpanding(True)
-        self.sidebar_tabs.setMinimumWidth(view.SIDEBAR_MIN)
-        self.sidebar_tabs.setMaximumWidth(view.SIDEBAR_MAX)
-        self.sidebar_tabs.addTab(self.sidebar, "Contexts")
-        self.sidebar_tabs.addTab(self.mods, "Mods")
+        self.visibility_dialog = VisibilityDialog(self, self.mods)
+        self.context_visibility = self.visibility_dialog.contexts
+        self.context_visibility.itemChanged.connect(self._context_visibility_changed)
+        self.visibility_dialog.restore_requested.connect(self._restore_visibility)
+
+        self.scope_sidebar = QFrame()
+        self.scope_sidebar.setObjectName("scopeSidebar")
+        self.scope_sidebar.setMinimumWidth(view.SIDEBAR_MIN)
+        self.scope_sidebar.setMaximumWidth(view.SIDEBAR_MAX)
+        scope_layout = QVBoxLayout(self.scope_sidebar)
+        scope_layout.setContentsMargins(0, 0, 0, 0)
+        scope_layout.setSpacing(0)
+        scope_head = QHBoxLayout()
+        scope_head.setContentsMargins(theme.SP_M, theme.SP_S, theme.SP_S, theme.SP_S)
+        scope_head.addWidget(QLabel("Browse scope"), 1)
+        self.sidebar_toggle = QToolButton()
+        self.sidebar_toggle.setObjectName("sidebarToggle")
+        self.sidebar_toggle.setText("‹")
+        self.sidebar_toggle.setToolTip("Unpin scope (Ctrl+B)")
+        self.sidebar_toggle.setAccessibleName("Unpin scope")
+        self.sidebar_toggle.clicked.connect(self._toggle_sidebar)
+        scope_head.addWidget(self.sidebar_toggle)
+        scope_layout.addLayout(scope_head)
+        self._scope_layout = QVBoxLayout()
+        self._scope_layout.setContentsMargins(0, 0, 0, 0)
+        scope_layout.addLayout(self._scope_layout, 1)
 
         self.stack = QStackedWidget()
         self.stack.addWidget(self.tree)
@@ -530,6 +724,7 @@ class KeybindDialog(QDialog):
         self.detail.copy_requested.connect(self._copy_path)
         self.detail.jump_requested.connect(self.jump_to)
         self.detail.context_chosen.connect(self._context_chosen)
+        self.detail.collapse_requested.connect(lambda: self.set_inspector_collapsed(True))
 
         # Table and detail pane form the stretching side of the splitter.
         main = QWidget()
@@ -537,20 +732,32 @@ class KeybindDialog(QDialog):
         main_lay = QHBoxLayout(main)
         main_lay.setContentsMargins(0, 0, 0, 0)
         main_lay.setSpacing(0)
-        main_lay.addWidget(self.stack, 1)
-        main_lay.addWidget(self.detail)
+        self.inspector_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.inspector_splitter.setChildrenCollapsible(False)
+        self.inspector_splitter.addWidget(self.stack)
+        self.inspector_splitter.addWidget(self.detail)
+        self.inspector_splitter.setStretchFactor(0, 1)
+        self.inspector_splitter.setStretchFactor(1, 0)
+        self.inspector_splitter.setSizes([960, self._inspector_width])
+        main_lay.addWidget(self.inspector_splitter, 1)
+        self.inspector_show_button = QPushButton("‹ Inspector")
+        self.inspector_show_button.setAccessibleName("Show selected binding inspector")
+        self.inspector_show_button.clicked.connect(lambda: self.set_inspector_collapsed(False))
+        self.inspector_show_button.hide()
+        main_lay.addWidget(self.inspector_show_button, 0, Qt.AlignmentFlag.AlignTop)
 
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.setChildrenCollapsible(False)
-        self.splitter.addWidget(self.sidebar_tabs)
+        self.splitter.addWidget(self.scope_sidebar)
         self.splitter.addWidget(main)
         self.splitter.setStretchFactor(0, 0)
         self.splitter.setStretchFactor(1, 1)
         self.splitter.setSizes([view.SIDEBAR_DEFAULT, 1])
         self._handle = self.splitter.handle(1)
         self._handle.installEventFilter(self)
-        self.sidebar_tabs.installEventFilter(self)
+        self.scope_sidebar.installEventFilter(self)
         self._sidebar_width = view.SIDEBAR_DEFAULT  # last shown width, session only
+        self.scope_sidebar.hide()
         lay.addWidget(self.splitter)
         return body
 
@@ -565,34 +772,46 @@ class KeybindDialog(QDialog):
         self.splitter.setSizes([width, max(total - width, 1)])
 
     def set_sidebar_collapsed(self, collapsed: bool) -> None:
-        """Hide the sidebar, or show it again at the width it had."""
+        """Move the single scope picker between its panel and the pinned pane."""
         if collapsed == self.sidebar_collapsed:
             return
         if collapsed:
-            self._sidebar_width = view.clamp_sidebar_width(self.sidebar_tabs.width())
+            self._sidebar_width = view.clamp_sidebar_width(self.scope_sidebar.width())
+            self.filter_panel.set_scope_pinned(None)
+            self.scope_sidebar.hide()
+        else:
+            self.scope_sidebar.show()
+            self.filter_panel.set_scope_pinned(self._scope_layout)
         self.sidebar_collapsed = collapsed
-        self.sidebar_tabs.setVisible(not collapsed)
         if not collapsed:
             self._set_sidebar_width(self._sidebar_width)
-        self._update_sidebar_toggle()
-
-    def _update_sidebar_toggle(self) -> None:
-        """Point the handle's arrow, tooltip and name at what a click does now."""
-        state = self.sidebar_collapsed
-        arrow = view.sidebar_toggle_arrow(state)
-        tip = view.sidebar_toggle_tip(state)
-        icon = QIcon()
-        for mode, tone in ((QIcon.Mode.Normal, "mute"), (QIcon.Mode.Active, "gold_hi")):
-            icon.addPixmap(
-                make_icon(f"chevron_{arrow}", theme.color(tone), 16).pixmap(16, 16), mode
-            )
-        self.sidebar_toggle.setIcon(icon)
-        self.sidebar_toggle.setToolTip(tip)
-        self.sidebar_toggle.setAccessibleName(tip)
-        self.sidebar_toggle.setProperty("arrow", arrow)
 
     def _toggle_sidebar(self) -> None:
         self.set_sidebar_collapsed(not self.sidebar_collapsed)
+
+    def _pin_from_picker(self) -> None:
+        self._toggle_sidebar()
+        self.filter_panel.accept()
+        if not self.sidebar_collapsed:
+            self.sidebar.setFocus()
+
+    def set_inspector_collapsed(self, collapsed: bool) -> None:
+        if collapsed == self._inspector_collapsed:
+            return
+        if collapsed:
+            self._inspector_width = self.detail.width()
+            self.detail.hide()
+            self.inspector_show_button.show()
+            self.inspector_show_button.setFocus()
+        else:
+            self.inspector_show_button.hide()
+            self.detail.show()
+            total = sum(self.inspector_splitter.sizes())
+            self.inspector_splitter.setSizes(
+                [max(total - self._inspector_width, 1), self._inspector_width]
+            )
+            self.detail.collapse_button.setFocus()
+        self._inspector_collapsed = collapsed
 
     def _build_footer(self) -> QWidget:
         foot = QFrame()
@@ -611,12 +830,12 @@ class KeybindDialog(QDialog):
         self.selection_text.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.selection_text.setMinimumWidth(0)
         text.addWidget(self.selection_text)
-        self.footer_text = QLabel(view.footer_text(ScanResult([], [], {})))
+        self.footer_text = QLabel("Coverage —")
         self.footer_text.setObjectName("footerText")
-        self.footer_text.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.footer_text.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         text.addWidget(self.footer_text)
         lay.addLayout(text, 1)
-        self.details_btn = QPushButton("Details")
+        self.details_btn = QPushButton("Coverage details")
         self.details_btn.clicked.connect(self._show_details)
         lay.addWidget(self.details_btn)
         self.warnings_btn = QPushButton()
@@ -731,13 +950,34 @@ class KeybindDialog(QDialog):
         self._set_stale(False)
         # The worker saw the overrides as of scan start; keep any made since.
         self._full = reapply(result, self._overrides)
-        self.mods.set_mods({b.mod for b in self._full.binds}, self._hidden_mods)
         # Preserve a user-sized Key column across rescans.
         if self.tree.columnWidth(COL_KEY) == self._auto_key_width:
             self._auto_key_width = BindDelegate.key_width(self._full)
             self.tree.setColumnWidth(COL_KEY, self._auto_key_width)
+        for col, label in (
+            (COL_CONTEXT, "context"),
+            (COL_SOURCE, "source"),
+            (COL_SET_IN, "set_in"),
+        ):
+            metrics = QFontMetrics(
+                theme.font(theme.BODY, theme.FS_XS if col == COL_SET_IN else theme.FS_SM)
+            )
+            width = max(
+                (metrics.horizontalAdvance(view.cell_text(b, label)) for b in self._full.binds),
+                default=0,
+            )
+            self._text_column_targets[col] = max(
+                self._text_column_minima[col], width + 2 * theme.SP_S
+            )
+        self._fit_text_columns()
         self.viewer_button.setEnabled(self._viewer_settings is not None)
-        self.footer_text.setText(view.footer_text(self._full))
+        unread = sum(not c.partial for c in self._full.cant_read)
+        partial = sum(c.partial for c in self._full.cant_read)
+        skipped = sum(self._full.skipped.values())
+        self.footer_text.setText(
+            f"Coverage · {unread} unread · {partial} partial · {skipped} skipped"
+        )
+        self.footer_text.setToolTip(view.footer_text(self._full))
         n = len(result.warnings)
         self.warnings_btn.setText(f"{n} warning{'s' * (n != 1)}")
         self.warnings_btn.setVisible(bool(n))
@@ -814,6 +1054,19 @@ class KeybindDialog(QDialog):
     def _toggle_context(self, ctx: str) -> None:
         self.set_hidden(self._hidden ^ {ctx})
 
+    def _context_visibility_changed(self, item) -> None:
+        hidden = set(self._hidden)
+        if item.checkState() == Qt.CheckState.Checked:
+            hidden.discard(item.text())
+        else:
+            hidden.add(item.text())
+        self.set_hidden(hidden)
+
+    def _restore_visibility(self) -> None:
+        self._hidden_mods.clear()
+        self._store.set("excluded_mods", "")
+        self.set_hidden(())
+
     def _mod_visibility_changed(self, item) -> None:
         if item.checkState() == Qt.CheckState.Checked:
             self._hidden_mods.discard(item.text())
@@ -839,21 +1092,33 @@ class KeybindDialog(QDialog):
         )
         count = sum(f.severity is Severity.ASSUMED for f in result.findings)
         self.assume_defaults.setText(
-            "Assumed/Default Conflicts"
-            + (f" ({count})" if self.assume_defaults.isChecked() else "")
+            "Include assumed" + (f" ({count})" if self.assume_defaults.isChecked() else "")
         )
         self.result = result
         self._by_id = {b.id: b for b in result.binds}
         self.sidebar.set_rows(
             view.build_tree(self._full, self._hidden, self._hidden_mods, shown=result)
         )
+        contexts = {b.context for b in self._full.binds}
+        mods = {b.mod for b in self._full.binds}
+        self.visibility_dialog.set_visibility(contexts, self._hidden, mods, self._hidden_mods)
+        hidden_count = len(contexts & self._hidden) + len(mods & self._hidden_mods)
+        self.visibility_button.setText(
+            f"Visibility · {hidden_count} hidden" if hidden_count else "Visibility"
+        )
+        self.visibility_button.setToolTip(
+            "Hidden contexts and mods are excluded from conflict analysis.\n"
+            + "\n".join(sorted((contexts & self._hidden) | (mods & self._hidden_mods)))
+        )
         self._update_contexts_window()
         s, self._summary_rows = summary_with_rows(result)
         self.pills["binds"].setText(f"{s.binds} binds")
         self.pills["conflicts"].setText(f"{s.conflicts} conflicts · {s.conflict_binds} binds")
-        self.pills["overlaps"].setText(f"{s.overlaps} overlap warnings")
+        self.pills["overlaps"].setText(f"{s.overlaps} overlap{'s' if s.overlaps != 1 else ''}")
         self.pills["sources"].setText(f"{s.sources} sources")
-        self.pills["modifier"].setText(f"{s.modifier_warnings} modifier warnings")
+        self.pills["modifier"].setText(
+            f"{s.modifier_warnings} modifier warning{'s' if s.modifier_warnings != 1 else ''}"
+        )
         self.pills["unbound"].setText(f"{s.unbound} unbound")
         self.pills["unpaired"].setText(f"{s.unpaired} unpaired")
         self._refresh()
@@ -893,6 +1158,8 @@ class KeybindDialog(QDialog):
         if self._category:
             self.pills[self._category].setChecked(False)
         self._category = key
+        if key:
+            self.pills[key].setChecked(True)
         self._refresh()
 
     def current_filter(self) -> view.Filter:
@@ -939,9 +1206,11 @@ class KeybindDialog(QDialog):
             and view.in_selection(b, self.sidebar.selection, self._hidden)
         ]
         self._set_selection_text(len(binds))
+        self._refresh_filter_chips()
+        self._sync_findings()
         self._update_key_counts()
         groups = view.group(
-            binds, self.result, self.grouping.value(), self._sort_col, self._descending
+            binds, self.result, self.grouping.currentText(), self._sort_col, self._descending
         )
         with QSignalBlocker(self.tree):
             self.model.rebuild(groups, self.result)
@@ -958,7 +1227,7 @@ class KeybindDialog(QDialog):
             if not self._full.binds:
                 self.message.setText("No keybinds found in this profile.")
             elif not self.result.binds:
-                self.message.setText("All bindings are hidden. Check the Contexts and Mods tabs.")
+                self.message.setText("All bindings are hidden. Check Visibility.")
             else:
                 self.message.setText("No binds match this filter.")
             self.stack.setCurrentWidget(self.message)
@@ -992,13 +1261,10 @@ class KeybindDialog(QDialog):
 
     def _set_selection_text(self, shown: int) -> None:
         """Show the selection and counts of hidden contexts and mods in this scan."""
-        n_hidden = sum(r.hidden for r in self.sidebar.rows if r.kind == "context")
-        has_global = any(
-            r.kind == "context" and r.context == view.GLOBAL and r.binds for r in self.sidebar.rows
-        )
-        added = has_global and view.adds_global(self.sidebar.selection, self._hidden)
+        n_hidden = len(self._hidden.intersection(b.context for b in self._full.binds))
         parts = [
-            view.selection_summary(self.sidebar.selection, shown, self.sidebar.rows, added),
+            f"Showing {shown} of {len(self.result.binds)}",
+            self._scope_label(shown),
             view.hidden_text(n_hidden),
         ]
         hidden = sorted(
@@ -1054,22 +1320,21 @@ class KeybindDialog(QDialog):
 
     def jump_to(self, bind_id: int) -> None:
         """Select a bind; if the filters hide it, clear them and show All first."""
+        if bind_id not in self._by_id:
+            self.detail.show_notice("This binding is hidden or unavailable. Check Visibility.")
+            return
         target = self._find_row(bind_id)
+        cleared = target is None
         if target is None:
-            self.filter_box.clear()
-            self.keys_popup.set_checked((), (), ())
-            self._keys_changed()
-            self.device.set_value("All")
-            self.conflicts_only.setChecked(False)
-            self._set_category("")
-            self.sidebar.select(view.ALL_KEY)
-            self._refresh()
+            self.clear_filters()
             target = self._find_row(bind_id)
         if target is not None:
             if target.parent().isValid():
                 self.tree.setExpanded(target.parent(), True)
             self.tree.setCurrentIndex(target)
             self.tree.scrollTo(target)
+            if cleared:
+                self.detail.show_notice("Filters cleared to show the selected binding.")
 
     def _sort_clicked(self, col: int) -> None:
         name = view.SORTABLE.get(col)
@@ -1100,29 +1365,59 @@ class KeybindDialog(QDialog):
         )
 
     def _fit_text_columns(self, changed: int = -1) -> None:
-        """Share spare space between Mod and Action. Scroll when space runs out."""
-        if changed in (COL_MOD, COL_ACTION):
+        """Grow metadata to its measured width where space permits, then share remaining space."""
+        if self._fitting_columns or changed in (COL_MOD, COL_ACTION):
             return
-        other = sum(
-            self.tree.columnWidth(col)
-            for col in range(self.model.columnCount())
-            if col not in (COL_MOD, COL_ACTION)
-        )
-        available = max(180, self.tree.viewport().width() - other)
-        self.tree.setColumnWidth(COL_MOD, available // 2)
-        self.tree.setColumnWidth(COL_ACTION, available - available // 2)
+        if changed in self._text_column_minima:
+            self._manual_text_columns.add(changed)
+        self._fitting_columns = True
+        try:
+            auto = {
+                col: width
+                for col, width in self._text_column_minima.items()
+                if col not in self._manual_text_columns
+            }
+            fixed = sum(
+                self.tree.columnWidth(col)
+                for col in range(self.model.columnCount())
+                if col not in auto and col not in (COL_MOD, COL_ACTION)
+            )
+            extra = max(0, self.tree.viewport().width() - fixed - sum(auto.values()) - 320)
+            for col, width in auto.items():
+                growth = min(extra, self._text_column_targets[col] - width)
+                self.tree.setColumnWidth(col, width + growth)
+                extra -= growth
+            other = sum(
+                self.tree.columnWidth(col)
+                for col in range(self.model.columnCount())
+                if col not in (COL_MOD, COL_ACTION)
+            )
+            available = max(180, self.tree.viewport().width() - other)
+            self.tree.setColumnWidth(COL_MOD, available // 2)
+            self.tree.setColumnWidth(COL_ACTION, available - available // 2)
+        finally:
+            self._fitting_columns = False
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if hasattr(self, "_summary_layout"):
+            self._summary_layout.setDirection(
+                QBoxLayout.Direction.LeftToRight
+                if self.width() >= 1180
+                else QBoxLayout.Direction.TopToBottom
+            )
 
     def eventFilter(self, obj, event) -> bool:
         """Reset the sidebar on a handle double-click; note keyboard activation of the tree."""
         if obj is self.tree.viewport() and event.type() == QEvent.Type.Resize:
             self._fit_text_columns()
         if (
-            obj is self.sidebar_tabs
+            obj is self.scope_sidebar
             and event.type() == QEvent.Type.Resize
             and not self.sidebar_collapsed
         ):
             # setSizes() can leave the splitter's list past the sidebar's min/max; re-sync it.
-            width, total = self.sidebar_tabs.width(), sum(self.splitter.sizes())
+            width, total = self.scope_sidebar.width(), sum(self.splitter.sizes())
             if self.splitter.sizes()[0] != width:
                 self.splitter.setSizes([width, max(total - width, 1)])
             return False
@@ -1227,7 +1522,7 @@ class KeybindDialog(QDialog):
         geometry = self._store.get("geometry", "")
         if geometry:
             self.restoreGeometry(QByteArray.fromHex(geometry.encode("ascii")))
-        self.grouping.set_value(self._store.get("group_by", "Key"))
+        self.grouping.setCurrentText(self._store.get("group_by", "Key"))
         self.device.set_value(self._store.get("device", "All"))
         self.keys_popup.set_checked(
             self._store.get("key_filter", None) or (),
@@ -1250,7 +1545,7 @@ class KeybindDialog(QDialog):
     def _save(self) -> None:
         self._store.set("assume_defaults", "1" if self.assume_defaults.isChecked() else "")
         self._store.set("geometry", bytes(self.saveGeometry().toHex()).decode("ascii"))
-        self._store.set("group_by", self.grouping.value())
+        self._store.set("group_by", self.grouping.currentText())
         self._store.set("device", self.device.value())
         self._store.set("key_filter", sorted(self.key_filter))
         self._store.set("key_groups", sorted(self.key_groups))
@@ -1269,6 +1564,8 @@ class KeybindDialog(QDialog):
             self._save_browser.reject()
         self._save()
         self.contexts_window.hide()
+        self.filter_panel.reject()
+        self.visibility_dialog.reject()
         worker = self._worker
         if worker is not None and worker.isRunning():
             worker.done.disconnect()

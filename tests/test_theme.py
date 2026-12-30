@@ -32,9 +32,6 @@ SURFACES = (
     "well",
     "select",
     "hover",
-    "ember_row",
-    "magicka_row",
-    "stamina_row",
 )
 
 
@@ -68,12 +65,12 @@ TEXT_ON = [(fg, SURFACES) for fg in ("bone", "soft", "dim", "mute")] + [
     ("gold", SURFACES),
     ("gold_hi", SURFACES),
     ("ink", ("gold", "gold_hi", "gold_lo")),
-    ("ember", ("ground", "panel", "ember_bg", "ember_row", "select", "hover")),
+    ("ember", ("ground", "panel", "ember_bg", "select", "hover")),
     ("ember_text", ("ember_bg",)),
     ("magicka_text", ("magicka_bg",)),
-    ("magicka_pill", ("magicka_bg",)),
+    ("magicka_pill", ("ground", "magicka_bg", "hover")),
     ("magicka_note", ("magicka_bg",)),
-    ("stamina_text", ("stamina_bg",)),
+    ("stamina_text", ("ground", "stamina_bg", "hover")),
     ("bone", ("stamina_bg", "magicka_bg", "ember_bg")),
     ("stamina_note", SURFACES),
     ("magicka", ("ground", "panel")),
@@ -117,22 +114,22 @@ class TestPalette(unittest.TestCase):
                 ratio = contrast(rgb(fg), rgb(bg))
                 self.assertGreaterEqual(ratio, MIN_CONTRAST, f"{fg} on {bg}: {ratio:.2f}")
 
-    def test_severity_text_contrast_including_the_faded_group_subtitle(self):
+    def test_severity_callout_text_and_neutral_rails_contrast(self):
         for colours in theme.SEVERITY.values():
-            _, bg, fg, _ = colours
+            accent, bg, fg = colours
             self.assertGreaterEqual(contrast(rgb(fg), rgb(bg)), MIN_CONTRAST, (fg, bg))
-            sub = blend(rgb(fg), rgb(bg), theme.SUB_ALPHA)
-            self.assertGreaterEqual(contrast(sub, rgb(bg)), MIN_CONTRAST, ("sub", fg, bg))
+            for surface in ("ground", "head", "select", "hover"):
+                # Rails and icons are non-text indicators.
+                self.assertGreaterEqual(contrast(rgb(accent), rgb(surface)), 3, (accent, surface))
 
-    def test_conflict_group_band_contrast(self):
-        background = rgb("ember_head")
-        self.assertGreaterEqual(contrast(rgb("ember_text"), background), MIN_CONTRAST)
+    def test_neutral_group_band_contrast(self):
+        background = rgb("head")
+        self.assertGreaterEqual(contrast(rgb("soft"), background), MIN_CONTRAST)
         self.assertGreaterEqual(
-            contrast(blend(rgb("ember_text"), background, theme.SUB_ALPHA), background),
+            contrast(blend(rgb("soft"), background, theme.SUB_ALPHA), background),
             MIN_CONTRAST,
         )
-        self.assertGreaterEqual(contrast(rgb("ember"), background), MIN_CONTRAST)
-        self.assertGreater(luminance(background), luminance(rgb("ember_row")))
+        self.assertGreater(luminance(background), luminance(rgb("ground")))
 
     def test_selected_row_is_clearly_stronger_than_hover(self):
         base = luminance(rgb("ground"))
@@ -199,10 +196,11 @@ class TestToolbarHeights(unittest.TestCase):
                 dialog._worker.wait(50)
         controls = (
             dialog.filter_box,
-            dialog.device,
+            dialog.add_filter_button,
             dialog.grouping,
-            dialog.conflicts_only,
             dialog.rescan_btn,
+            dialog.visibility_button,
+            dialog.tools_button,
         )
         self.assertEqual({w.height() for w in controls}, {theme.CONTROL_H})
 

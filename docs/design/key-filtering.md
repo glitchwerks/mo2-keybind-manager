@@ -1,28 +1,32 @@
 # Key filtering
 
-The MO2 table combines a text query, the Keys popup, a device, **Conflicts
-only** and the [sidebar selection](context-sidebar.md). Each condition must
-pass. The dialog removes hidden mods before applying these filters and
-counting keys in the popup (#77). A text query can express alternatives and
-negation that the popup cannot represent. Editing either leaves the other
-intact. These controls
-replaced per-column exclusion menus in #23
-(`keybind_manager/ui/dialog.py:L199-L221` and `L661-L696`,
-`keybind_manager/view.py:L512-L546`).
+The MO2 table combines a text query, keys and modifiers, device, findings,
+**Issues only** and the [scope selection](context-sidebar.md). Each condition
+must pass. Search is always available. **Add filter…** opens a chooser with
+Scope, Keys, Device and Findings pages. Active chips show the current choices.
+Select a chip to edit it or use its removal button to clear that facet.
+**Clear filters** restores the current analysis population, preserving save,
+visibility, grouping, sort and the Include assumed setting (#113,
+`keybind_manager/ui/dialog.py:L468-L574`).
+
+A text query can express alternatives and negation. Editing the query leaves
+the other facets intact. Visibility exclusions are applied before browsing
+filters and key counts (#77).
 
 ## Summary filters
 
 Select a count with the mouse or press **Space** on a focused count. One
 category can be active at a time. Select it again to clear it. The highlighted
 category survives rescans, with matching IDs rebuilt from the new scan.
-The table and Keys popup intersect these IDs with all other filters (#66).
+The table and Keys picker intersect these IDs with all other filters. The
+Findings page and summary counts share the same category selection (#66, #113).
 
 Conflicts select all affected bindings. Overlaps select only modified chords
 outside conflict groups. Modifier warnings select the bare key. Unbound and
 unpaired have separate controls. Assumed findings stay out of confirmed
 counts. A zero count selects no rows. Jumping to a filtered-out binding
 clears the category. See `keybind_manager/scanner.py:L196-L229` and
-`tests/test_dialog.py:L222-L265`.
+`keybind_manager/ui/filter_panel.py:L143-L155`.
 
 ## Query examples
 
@@ -46,11 +50,10 @@ The operators are uppercase. `NOT` or a leading minus binds first, then
 Ctrl+F focuses the box. Typing restarts a 150 ms timer. A malformed expression
 gets an outline and tooltip with the error position. The dialog retains the
 last valid query until the input is fixed or cleared
-(`tests/test_query.py:L125-L232`, `keybind_manager/ui/dialog.py:L124-L130`,
-`L199-L204` and `L661-L683`). The [in-game viewer](in-game-keybind-viewer.md)
+(`tests/test_query.py:L125-L232`, `keybind_manager/ui/dialog.py:L1187-L1215`). The [in-game viewer](in-game-keybind-viewer.md)
 has its own search implementation.
 
-## Keys popup
+## Keys
 
 - **Keys and groups** form one set of alternatives. Selecting a bare label
   includes modified chords on that key. **Shift**, **Ctrl** and **Alt** require
@@ -58,17 +61,17 @@ has its own search implementation.
   An empty control imposes no restriction.
 - **Search within Keys** expands matching groups and hides nonmatches without
   changing the checks. **Clear** resets keys, groups and modifier choices.
-  The popup stays open during changes.
-- **Counts** use the visible sidebar selection, device, query and Conflicts only.
+  The picker stays open during changes.
+- **Counts** use the scope selection, device, query and Issues only.
   Key and group counts ignore the current key and group checks but honor
   modifiers. Modifier counts do the reverse. A checked key absent from the
   resulting tree stays under Other with count zero.
-- **Button text** names groups before keys, shows up to three choices and
-  summarizes the rest as `+N more`. Modifiers follow separately. The tooltip
-  lists the full selection. The key tree is 120–280 px high and 100–340 px wide.
+- **Chips** name groups before keys, show up to three choices and summarize
+  the rest as `+N more`. The modifier chip is independent. Tooltips list
+  the full selection (#113).
 
 See `keybind_manager/view.py:L533-L546` and `L562-L635`,
-`keybind_manager/ui/dialog.py:L277-L298`,
+`keybind_manager/ui/dialog.py:L600-L621`,
 `keybind_manager/ui/widgets.py:L359-L374`, `L425-L440` and `L548-L596`,
 and `tests/test_dialog.py:L1929-L1996` and `L2017-L2078`.
 
@@ -91,15 +94,15 @@ individual labels. This avoids a separate exclusion list
 
 ## Row marks and persistence
 
-**Conflicts only** includes conflicts, overlaps, modifier warnings and unpaired
+**Issues only** includes conflicts, overlaps, modifier warnings and unpaired
 modifiers. It also includes assumed conflicts and overlaps when enabled (#50).
 A bare key overlapping a combo marks the combo. A bare key used as
 a modifier gets the modifier warning. Same-mod notes alone do not qualify
 (`keybind_manager/view.py:L26-L29`, `L308-L329` and `L533-L540`).
 
 MO2 remembers device, grouping, key labels, group names and modifiers.
-The text query, summary category and Conflicts only start fresh. A jump to a binding outside
+The text query, summary category and Issues only start fresh. A jump to a binding outside
 the current filters clears them and selects All. Hidden contexts remain hidden
-(`keybind_manager/ui/dialog.py:L744-L759` and `L879-L911`).
+(`keybind_manager/ui/dialog.py:L1313-L1339`).
 
 [Architecture](README.md) · [Query tests](../../tests/test_query.py) · [Key filter tests](../../tests/test_view_key_filter.py)

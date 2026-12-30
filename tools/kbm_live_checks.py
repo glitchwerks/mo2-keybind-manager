@@ -74,7 +74,9 @@ def _opened(make, settings, guard):
             and d.initial_progress.isVisible()
             and d.initial_profile.isVisible()
             and not d.filter_box.isVisible()
-            and not d.sidebar_tabs.isVisible()
+            and not d.scope_sidebar.isVisible()
+            and not d.add_filter_button.isVisible()
+            and not d.visibility_button.isVisible()
             and not d.detail.isVisible()
             and not d.footer_text.isVisible(),
             "Initial scan page exposes the main interface",
@@ -98,7 +100,7 @@ def _choices(d):
     """Compare actual controls on reopen, including transient defaults."""
     return (
         d.device.value(),
-        d.grouping.value(),
+        d.grouping.currentText(),
         d.filter_box.text(),
         d.key_filter,
         d.key_groups,
@@ -185,11 +187,11 @@ def _table_groups(d, report):
     from keybind_manager.ui import theme
     from keybind_manager.ui.bind_model import COL_ACTION, ID_ROLE
 
-    grouping, geometry = d.grouping.value(), d.saveGeometry()
+    grouping, geometry = d.grouping.currentText(), d.saveGeometry()
     baseline = _totals(d)
     widths = []
     try:
-        d.grouping.set_value("Key")
+        d.grouping.setCurrentText("Key")
         groups = d.model.groups
         require(bool(groups), "Key grouping has no sections")
         d.collapse_groups.trigger()
@@ -220,8 +222,7 @@ def _table_groups(d, report):
                     image = viewport.grab(header).toImage()
                     x = image.width() - round(12 * image.devicePixelRatio())
                     require(
-                        x >= 0
-                        and image.pixelColor(x, image.height() // 2) == theme.color("ember_head"),
+                        x >= 0 and image.pixelColor(x, image.height() // 2) == theme.color("head"),
                         "Conflict section header has the wrong background",
                     )
                 widths.append(d.width())
@@ -258,7 +259,7 @@ def _table_groups(d, report):
         report["table_group_folds"] = "pass"
     finally:
         d.expand_groups.trigger()
-        d.grouping.set_value(grouping)
+        d.grouping.setCurrentText(grouping)
         d.restoreGeometry(geometry)
 
 
@@ -277,7 +278,7 @@ def _categories(d, report):
         shown = len(d.model.rows)
         require(shown == expected, f"{name} expected {expected}, got {shown}")
         require(
-            d.selection_text.text().startswith(f"Showing {shown} bind"), f"{name} footer disagrees"
+            d.selection_text.text().startswith(f"Showing {shown} of "), f"{name} footer disagrees"
         )
         if not shown:
             require(d.message.isVisible(), f"{name} missing empty state")
@@ -292,19 +293,156 @@ def _categories(d, report):
     )
 
 
+def _unified_browsing(d, report):
+    """Verify the actual picker, separate visibility and flexible table layout."""
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QApplication, QPushButton, QToolButton
+
+    from keybind_manager import view
+    from keybind_manager.ui.bind_model import COL_KEY, ID_ROLE, BindDelegate
+
+    baseline = _totals(d)
+    geometry = d.saveGeometry()
+    require(d.sidebar_collapsed and not d.sidebar.isVisible(), "Scope starts pinned")
+    d.add_filter_button.click()
+    QApplication.processEvents()
+    require(d.filter_panel.isVisible() and d.sidebar.isVisible(), "Scope picker did not appear")
+    binding = next((b for b in d.result.binds if b.context != view.GLOBAL), d.result.binds[0])
+    d.sidebar.set_current_key((binding.context, None))
+    _press(d.sidebar, Qt.Key.Key_Return)
+    expected = {
+        b.id for b in d.result.binds if view.in_selection(b, d.sidebar.selection, d._hidden)
+    }
+    require(set(d.model.rows) == expected and _totals(d) == baseline, "Scope changed analysis")
+    require(d.sidebar.selection.wholes == {binding.context}, "Scope selection was not applied")
+    d.filter_panel.pin_button.click()
+    QApplication.processEvents()
+    require(not d.sidebar_collapsed and d.scope_sidebar.isAncestorOf(d.sidebar), "Pin failed")
+    d.sidebar_toggle.click()
+    require(d.sidebar_collapsed and set(d.model.rows) == expected, "Unpin cleared scope")
+    report["scope_rows"] = len(expected)
+    report["scope_global_rows"] = sum(
+        b.context == view.GLOBAL and b.id in expected for b in d.result.binds
+    )
+
+    d.open_filters("Device")
+    device = next(b.chord.device for b in d.result.binds if b.chord is not None)
+    d.device.buttons[device].click()
+    d.filter_panel.done_button.click()
+    QApplication.processEvents()
+    facet_chips = {b.property("facet") for b in d.chip_row.findChildren(QPushButton, "filterChip")}
+    require({"scope", "device"} <= facet_chips, "Active scope/device chips missing")
+    remove = next(
+        (
+            b
+            for b in d.chip_row.findChildren(QToolButton, "filterChipRemove")
+            if b.property("facet") == "device"
+        ),
+        None,
+    )
+    require(remove is not None, "Device removal action missing")
+    require(
+        remove.isVisible() and not remove.size().isEmpty(), "Device removal control has no size"
+    )
+    remove.click()
+    require(
+        d.device.value() == "All" and set(d.model.rows) == expected, "Device removal changed scope"
+    )
+    d.open_filters("Findings")
+    findings = d.filter_panel.findings
+    item = next(
+        (
+            findings.item(i)
+            for i in range(findings.count())
+            if findings.item(i).data(Qt.ItemDataRole.UserRole) == "conflicts"
+        ),
+        None,
+    )
+    require(item is not None, "Findings chooser missing conflicts")
+    findings.setCurrentItem(item)
+    require(d.pills["conflicts"].isChecked(), "Findings selection not synchronized")
+    d.filter_panel.done_button.click()
+
+    d.visibility_button.click()
+    visibility = d.visibility_dialog
+    (item,) = visibility.contexts.findItems(binding.context, Qt.MatchFlag.MatchExactly)
+    visibility.contexts.setCurrentItem(item)
+    _press(visibility.contexts, Qt.Key.Key_Space)
+    require(
+        binding.context in d._hidden and _totals(d)["binds"] < baseline["binds"],
+        "Context hide failed",
+    )
+    visibility.done_button.click()
+    d.assume_defaults.setChecked(True)
+    visible = _totals(d)
+    d.clear_filters_btn.click()
+    require(
+        d.assume_defaults.isChecked() and binding.context in d._hidden,
+        "Clear changed analysis policy",
+    )
+    require(
+        _totals(d) == visible and len(d.model.rows) == visible["binds"],
+        "Clear left browsing filters",
+    )
+    d.visibility_button.click()
+    visibility.restore_button.click()
+    if visibility.isVisible():
+        visibility.done_button.click()
+    d.assume_defaults.setChecked(False)
+    require(_totals(d) == baseline, "Visibility restore did not restore baseline")
+    report["unified_filters"] = "pass"
+
+    try:
+        d.jump_to(binding.id)
+        widths = []
+        for width in (1280, 1800):
+            d.showNormal()
+            d.resize(width, 860)
+            QApplication.processEvents()
+            require(d.width() == width, "Application could not fit requested layout")
+            require(
+                d.filter_box.isVisible() and d.add_filter_button.isVisible(), "Search not visible"
+            )
+            require(
+                d.tree.columnWidth(COL_KEY) >= BindDelegate.key_width(d.result),
+                "Key column clips chords",
+            )
+            require(
+                d.detail.open_btn.isVisible() and d.detail.copy_btn.isVisible(),
+                "Source actions not visible",
+            )
+            d.detail.collapse_button.click()
+            QApplication.processEvents()
+            require(
+                d.inspector_show_button.isVisible() and not d.detail.isVisible(),
+                "Inspector collapse failed",
+            )
+            require(
+                d.tree.currentIndex().data(ID_ROLE) == binding.id,
+                "Inspector collapse changed selection",
+            )
+            d.inspector_show_button.click()
+            QApplication.processEvents()
+            require(
+                d.detail.isVisible() and d.detail.open_btn.isVisible(), "Inspector restore failed"
+            )
+            widths.append(d.width())
+        report["unified_layout_widths"] = widths
+        report["inspector"] = "pass"
+    finally:
+        d.restoreGeometry(geometry)
+
+
 def _owner(d, binding):
-    """Toggle a real owner using either the 1.5 tree or the Mods tab."""
+    """Toggle a real owner through the visibility editor."""
     from PyQt6.QtCore import Qt
 
-    if hasattr(d, "sidebar_tabs"):
-        d.sidebar_tabs.setCurrentIndex(1)
-        (item,) = d.mods.findItems(binding.mod, Qt.MatchFlag.MatchExactly)
-        d.mods.setCurrentItem(item)
-        _press(d.mods, Qt.Key.Key_Space)
-        d.sidebar_tabs.setCurrentIndex(0)
-    else:
-        d.sidebar.set_current_key((binding.context, binding.mod))
-        _press(d.sidebar, Qt.Key.Key_X)
+    d.visibility_button.click()
+    d.visibility_dialog.tabs.setCurrentIndex(1)
+    (item,) = d.mods.findItems(binding.mod, Qt.MatchFlag.MatchExactly)
+    d.mods.setCurrentItem(item)
+    _press(d.mods, Qt.Key.Key_Space)
+    d.visibility_dialog.done_button.click()
 
 
 def _rescan(d, report, guard):
@@ -327,7 +465,7 @@ def _rescan(d, report, guard):
             "Owner did not clear conflict",
         )
         retained = any(b.mod == first.mod for b in d.result.binds)
-        require(retained != hasattr(d, "sidebar_tabs"), "Unexpected owner visibility")
+        require(not retained, "Unexpected owner visibility")
         _owner(d, first)
         require(_totals(d) == report["baseline"], "Owner did not restore totals")
         report["conflict_owner"] = "pass"
@@ -337,7 +475,9 @@ def _rescan(d, report, guard):
     d.pills["conflicts"].click()
     choice = next((by_id[i] for i in d.model.rows), None)
     if choice:
+        d.open_filters("Device")
         d.device.buttons[choice.chord.device].click()
+        d.filter_panel.done_button.click()
         d.set_key_filter([key_parts(choice)[1]])
         require(choice.id in d.model.rows, "Combined filter lost conflict")
     before, filters, shown = d.result, _choices(d), len(d.model.rows)
@@ -354,7 +494,9 @@ def _rescan(d, report, guard):
         "Clearing category changed other filters",
     )
     d.set_key_filter([])
+    d.open_filters("Device")
     d.device.buttons["All"].click()
+    d.filter_panel.done_button.click()
     require(len(d.model.rows) == report["baseline"]["binds"], "Could not clear combined filters")
     report["filtered_rescan"] = "pass"
 
@@ -644,6 +786,8 @@ def run(target: Target, identify, read, make, save=None) -> dict:
             _table_groups(d, report)
             step = "Categories"
             _categories(d, report)
+            step = "Unified browsing"
+            _unified_browsing(d, report)
             step = "Conflict and rescan"
             _rescan(d, report, guard)
             step = "Assumed defaults"

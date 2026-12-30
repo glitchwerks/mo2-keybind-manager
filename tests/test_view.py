@@ -29,9 +29,7 @@ class TestMarks(unittest.TestCase):
     def test_modifier_warning_marks_the_bare_key(self):
         sprint = find("Better Control Map", "Sprint")
         self.assertIs(view.row_severity(sprint, RESULT), Severity.MODIFIER_WARNING)
-        self.assertEqual(
-            view.modifier_note(sprint, RESULT), "Modifier warning: also the modifier in 2 combos"
-        )
+        self.assertEqual(view.modifier_note(sprint, RESULT), "Also modifier in 2 combos")
         combo = find("Immersive Equipment Displays", "Open UI")
         self.assertIs(view.row_severity(combo, RESULT), Severity.CONFLICT)
         self.assertEqual(view.modifier_note(combo, RESULT), "")

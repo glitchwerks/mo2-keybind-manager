@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from math import ceil
+
 from PyQt6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QFont, QPainter, QPen
+from PyQt6.QtGui import QFont, QPainter, QPen, QTextOption
 from PyQt6.QtWidgets import (
+    QBoxLayout,
     QButtonGroup,
     QComboBox,
     QFrame,
@@ -15,6 +18,7 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QTextEdit,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -166,6 +170,28 @@ class JumpRow(QLabel):
         super().mouseReleaseEvent(event)
 
 
+class WrappedFact(QTextEdit):
+    """A selectable raw setting or value that wraps long unbroken identifiers."""
+
+    def __init__(self, text: str, parent=None):
+        super().__init__(parent)
+        self.setObjectName("gridMono")
+        self.setReadOnly(True)
+        self.setTabChangesFocus(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.setMinimumWidth(1)
+        self.document().setDocumentMargin(0)
+        self.document().documentLayout().documentSizeChanged.connect(
+            lambda size: self.setFixedHeight(ceil(size.height()))
+        )
+        self.setPlainText(text)
+        self.setToolTip(text)
+
+
 class DetailPane(QFrame):
     """Selected bind: caps, callouts, key/value grid, layers, path and actions."""
 
@@ -174,79 +200,102 @@ class DetailPane(QFrame):
     copy_requested = pyqtSignal()
     jump_requested = pyqtSignal(int)  # bind id of a "Used as modifier in" row
     context_chosen = pyqtSignal(str)  # a context for this bind; "" = use detected
+    collapse_requested = pyqtSignal()
     _mod_item = False  # the dropdown's first item shows a mod-wide override
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("detail")
-        self.setFixedWidth(340)
+        self.setMinimumWidth(280)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        head = QHBoxLayout()
+        head.setContentsMargins(theme.SP_M, theme.SP_XS, theme.SP_M, theme.SP_XS)
+        heading = _label("INSPECTOR", "detailHead")
+        heading.setFont(theme.font(theme.HEADING, theme.FS_XS, QFont.Weight.Bold, spacing=12))
+        head.addWidget(heading, 1)
+        self.collapse_button = QPushButton("Collapse")
+        self.collapse_button.setObjectName("small")
+        self.collapse_button.setAccessibleName("Collapse inspector")
+        self.collapse_button.clicked.connect(self.collapse_requested)
+        head.addWidget(self.collapse_button)
+        outer.addLayout(head)
+
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         outer.addWidget(scroll)
         body = QWidget()
         scroll.setWidget(body)
         lay = QVBoxLayout(body)
-        lay.setContentsMargins(theme.SP_L, theme.SP_L, theme.SP_L, theme.SP_L)
+        lay.setContentsMargins(theme.SP_M, theme.SP_S, theme.SP_M, theme.SP_M)
         lay.setSpacing(theme.SP_M)
 
-        head = _label("SELECTED BIND", "detailHead")
-        head.setFont(theme.font(theme.HEADING, theme.FS_XS, QFont.Weight.Bold, spacing=12))
-        lay.addWidget(head)
-
-        top = QHBoxLayout()
-        top.setSpacing(theme.SP_M)
+        self.binding_section, binding = self._section(lay, "Binding")
+        self.binding_header = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self.binding_header.setSpacing(theme.SP_S)
+        binding.addLayout(self.binding_header)
         self.caps = KeyCaps()
-        top.addWidget(self.caps, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.binding_header.addWidget(
+            self.caps, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
+        )
         names = QVBoxLayout()
         names.setSpacing(theme.SP_XS)
         self.action = _label(name="actionName", wrap=True)
         self.mod = _label(name="muted", wrap=True)
         names.addWidget(self.action)
         names.addWidget(self.mod)
-        top.addLayout(names, 1)
-        lay.addLayout(top)
+        self.binding_header.addLayout(names, 1)
+        self.grid = self._fact_grid(binding)
 
+        self.findings_section, findings = self._section(lay, "Findings")
         self.callouts = QVBoxLayout()
         self.callouts.setSpacing(theme.SP_S)
-        lay.addLayout(self.callouts)
+        findings.addLayout(self.callouts)
+        self.no_findings = _label("No findings for this binding.", "muted", wrap=True)
+        findings.addWidget(self.no_findings)
 
-        self.grid = QGridLayout()
-        self.grid.setHorizontalSpacing(theme.SP_M)
-        self.grid.setVerticalSpacing(theme.SP_S)
-        self.grid.setColumnMinimumWidth(0, 88)
-        self.grid.setColumnStretch(1, 1)
-        lay.addLayout(self.grid)
-
-        # Sets this bind's context. The grid's Context row above says what it is now.
+        self.context_section, context = self._section(lay, "Context")
+        self.context_grid = self._fact_grid(context)
         self.context_box = QComboBox()
         self.context_box.setObjectName("contextBox")
-        # A populated combo first shown with the initial scan can otherwise size
-        # itself to the longest context and push the fixed-width pane offscreen.
+        self.context_box.setAccessibleName("Binding context override")
+        # Long detected or inherited contexts must not widen the inspector.
         self.context_box.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
         self.context_box.activated.connect(self._context_activated)
-        lay.addWidget(self.context_box)
+        context.addWidget(self.context_box)
         self.detected_label = _label(name="muted", wrap=True)
-        lay.addWidget(self.detected_label)
+        context.addWidget(self.detected_label)
 
-        self.layers = _label(name="muted", wrap=True)
-        lay.addWidget(self.layers)
-
+        self.source_section, source = self._section(lay, "Source")
+        self.source_grid = self._fact_grid(source)
         self.path_caption = _label(name="caption")
-        lay.addWidget(self.path_caption)
+        source.addWidget(self.path_caption)
         self.path = QLineEdit()
         self.path.setObjectName("path")
+        self.path.setAccessibleName("Source file path")
         self.path.setReadOnly(True)
-        lay.addWidget(self.path)
+        source.addWidget(self.path)
+
+        self.layers_section, layers = self._section(lay, "Overridden sources")
+        self.layers = _label(name="muted", wrap=True)
+        self.layers.setMinimumWidth(1)
+        layers.addWidget(self.layers)
+        lay.addStretch(1)
+
+        actions = QFrame()
+        actions.setObjectName("detailActions")
+        action_layout = QVBoxLayout(actions)
+        action_layout.setContentsMargins(theme.SP_M, theme.SP_S, theme.SP_M, theme.SP_M)
+        action_layout.setSpacing(theme.SP_S)
+        outer.addWidget(actions)
 
         self.open_btn = QPushButton("Open source file")
         self.open_btn.setObjectName("primary")
         self.open_btn.clicked.connect(self.open_requested)
-        lay.addWidget(self.open_btn)
+        action_layout.addWidget(self.open_btn)
         row = QHBoxLayout()
         row.setSpacing(theme.SP_S)
         self.folder_btn = QPushButton("Show in folder")
@@ -257,24 +306,51 @@ class DetailPane(QFrame):
         self.copy_btn.clicked.connect(self.copy_requested)
         row.addWidget(self.folder_btn)
         row.addWidget(self.copy_btn)
-        lay.addLayout(row)
+        action_layout.addLayout(row)
+        self.availability = _label(name="caption", wrap=True)
+        action_layout.addWidget(self.availability)
         self.notice = _label(name="notice", wrap=True)
         self.notice.hide()
-        lay.addWidget(self.notice)
-
-        lay.addStretch(1)
-        reserved = QFrame()
-        reserved.setObjectName("reserved")
-        rl = QVBoxLayout(reserved)
-        rl.setContentsMargins(theme.SP_M, theme.SP_M, theme.SP_M, theme.SP_M)
-        rl.setSpacing(theme.SP_S)
-        cap = _label("Reserved for editing (stretch)", "caption")
-        rl.addWidget(cap)
-        change = QPushButton("Change key…")
-        change.setEnabled(False)
-        rl.addWidget(change)
-        lay.addWidget(reserved)
+        action_layout.addWidget(self.notice)
         self.show_detail(None)
+
+    def sizeHint(self):
+        return QSize(320, super().sizeHint().height())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_binding_header()
+
+    def _fit_binding_header(self) -> None:
+        # A compact ordinary chord leaves room for names on its right. Long chords
+        # keep the full-size caps and wrap the title onto its own line instead.
+        available = self.width() - 2 * theme.SP_M - theme.METRICS["scrollbar"]
+        self.binding_header.setDirection(
+            QBoxLayout.Direction.LeftToRight
+            if self.caps.width() + theme.SP_S + 120 <= available
+            else QBoxLayout.Direction.TopToBottom
+        )
+
+    @staticmethod
+    def _section(parent: QVBoxLayout, title: str) -> tuple[QFrame, QVBoxLayout]:
+        section = QFrame()
+        section.setObjectName("detailSection")
+        layout = QVBoxLayout(section)
+        layout.setContentsMargins(0, theme.SP_XS, 0, 0)
+        layout.setSpacing(theme.SP_S)
+        layout.addWidget(_label(title, "detailSectionHead"))
+        parent.addWidget(section)
+        return section, layout
+
+    @staticmethod
+    def _fact_grid(parent: QVBoxLayout) -> QGridLayout:
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(theme.SP_S)
+        grid.setVerticalSpacing(theme.SP_XS)
+        grid.setColumnMinimumWidth(0, 72)
+        grid.setColumnStretch(1, 1)
+        parent.addLayout(grid)
+        return grid
 
     def show_notice(self, text: str) -> None:
         self.notice.setText(text)
@@ -349,11 +425,25 @@ class DetailPane(QFrame):
         overridden bind (``view.override_label``)."""
         self._clear(self.callouts)
         self._clear(self.grid)
+        self._clear(self.context_grid)
+        self._clear(self.source_grid)
         self.show_notice("")
         has = d is not None
         self.open_btn.setEnabled(has and d.can_open)
+        open_reason = "This source is not an editable text file." if d else "Select a binding."
+        path_reason = "No source path was located." if d else "Select a binding."
+        self.open_btn.setToolTip("Open source file" if self.open_btn.isEnabled() else open_reason)
         for w in (self.folder_btn, self.copy_btn):
             w.setEnabled(has and bool(d.path))
+            w.setToolTip(w.text() if w.isEnabled() else path_reason)
+        explanation = (
+            path_reason if d and not d.path else open_reason if d and not d.can_open else ""
+        )
+        self.availability.setText(explanation)
+        self.availability.setVisible(bool(explanation))
+        for section in (self.findings_section, self.context_section, self.source_section):
+            section.setVisible(has)
+        self.layers_section.setVisible(has and bool(d.layers))
         self.context_box.setVisible(has)
         self.detected_label.setVisible(has and bool(d.detected))
         if has:
@@ -361,13 +451,16 @@ class DetailPane(QFrame):
             self.detected_label.setText(f"Detected: {d.detected}")
         if not has:
             self.caps.set_chord([], "", False, True)
+            self._fit_binding_header()
             self.action.setText("No bind selected")
             self.mod.setText("Pick a row to see where its key comes from.")
             self.layers.hide()
             self.path_caption.setText("File on disk")
             self.path.setText("")
+            self.path.setToolTip("")
             return
         self.caps.set_chord(d.modifiers, d.key, conflict, bound)
+        self._fit_binding_header()
         self.action.setText(d.action)
         self.mod.setText(d.mod)
         if d.conflicts:
@@ -385,17 +478,28 @@ class DetailPane(QFrame):
             self._callout(
                 TONES.get(severity, "muted"), severity.name.replace("_", " ").capitalize(), [text]
             )
-        for row, (k, v) in enumerate(d.grid):
-            self.grid.addWidget(_label(k, "gridKey"), row, 0, Qt.AlignmentFlag.AlignTop)
-            val = _label(v, wrap=True)
-            val.setTextFormat(Qt.TextFormat.PlainText)
-            val.setToolTip(v)
-            val.setMinimumWidth(1)
+        self.no_findings.setVisible(not self.callouts.count())
+        for k, v in d.grid:
+            grid = (
+                self.context_grid
+                if k == "Context"
+                else self.grid
+                if k in ("Key code", "Modifier", "Status", "Behavior")
+                else self.source_grid
+            )
+            row = grid.count() // 2
+            grid.addWidget(_label(k, "gridKey"), row, 0, Qt.AlignmentFlag.AlignTop)
             if k in ("Setting", "Value"):
-                val.setObjectName("gridMono")
-            self.grid.addWidget(val, row, 1)
+                val = WrappedFact(v)
+                val.setAccessibleName(k)
+            else:
+                val = _label(v, wrap=True)
+                val.setTextFormat(Qt.TextFormat.PlainText)
+                val.setToolTip(v)
+                val.setMinimumWidth(1)
+            grid.addWidget(val, row, 1)
         self.layers.setVisible(bool(d.layers))
-        self.layers.setText("Overridden copies:\n" + "\n".join(d.layers) if d.layers else "")
+        self.layers.setText("\n".join(d.layers))
         line = f", line {d.line}" if d.line else ""
         self.path_caption.setText(f"File on disk (real path{line})")
         self.path.setText(d.path)
@@ -408,7 +512,7 @@ def _esc(text: str) -> str:
 
 
 class KeysPopup(QFrame):
-    """The Keys button's popup: a searchable tree of key groups over a row of modifier buttons.
+    """Key groups and modifier buttons, in a popup or embedded in the filter picker.
 
     Ticking a box or a button applies at once and the popup stays open. ``changed`` carries the
     checked key labels, the checked modifier names ("shift", "ctrl", "alt", "none") and
@@ -423,16 +527,20 @@ class KeysPopup(QFrame):
     KEY_W, LIST_H = 340, 280
     MIN_W, MIN_H, MARGIN = 100, 120, 24
 
-    def __init__(self, parent=None):
-        super().__init__(parent, Qt.WindowType.Popup)
+    def __init__(self, parent=None, *, embedded: bool = False):
+        super().__init__(parent, Qt.WindowType.Widget if embedded else Qt.WindowType.Popup)
+        self._embedded = embedded
         self.setObjectName("keysPopup")
+        self.setProperty("embedded", embedded)
         self._keys: set[str] = set()
         self._mods: set[str] = set()
         self._groups: set[str] = set()
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(theme.SP_M, theme.SP_M, theme.SP_M, theme.SP_M)
-        outer.setSpacing(theme.SP_M)
-        outer.addWidget(self._heading("Keys"))
+        margin = theme.SP_S if embedded else theme.SP_M
+        outer.setContentsMargins(margin, margin, margin, margin)
+        outer.setSpacing(margin)
+        if not embedded:
+            outer.addWidget(self._heading("Keys"))
         self.key_search = QLineEdit()
         self.key_search.setPlaceholderText("Search")
         self.key_search.setClearButtonEnabled(True)
@@ -443,8 +551,11 @@ class KeysPopup(QFrame):
         self.key_tree.setHeaderHidden(True)
         self.key_tree.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.key_tree.itemChanged.connect(self._tree_toggled)
-        self.key_tree.setFixedSize(self.KEY_W, self.LIST_H)
-        outer.addWidget(self.key_tree)
+        if embedded:
+            self.key_tree.setMinimumSize(self.MIN_W, self.MIN_H)
+        else:
+            self.key_tree.setFixedSize(self.KEY_W, self.LIST_H)
+        outer.addWidget(self.key_tree, 1)
         head = QHBoxLayout()
         head.addWidget(self._heading("Modifiers"), 1)
         self.clear_button = QPushButton("Clear")
@@ -478,6 +589,8 @@ class KeysPopup(QFrame):
 
         The tree is 120-280 px tall and at least 100 px wide; a longer list scrolls.
         """
+        if self._embedded:
+            return
         self.ensurePolished()  # the dialog's stylesheet changes the chrome's size
         hint = self.sizeHint()
         cur_h = self.key_tree.height()

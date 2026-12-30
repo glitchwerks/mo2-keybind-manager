@@ -9,7 +9,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from PyQt6.QtCore import QModelIndex, QPointF, QRectF, QSize, Qt
-from PyQt6.QtGui import QFont, QFontMetrics, QStandardItem, QStandardItemModel
+from PyQt6.QtGui import (
+    QFont,
+    QFontMetrics,
+    QIcon,
+    QPainter,
+    QPixmap,
+    QPolygonF,
+    QStandardItem,
+    QStandardItemModel,
+)
 from PyQt6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem
 
 from .. import view
@@ -63,10 +72,32 @@ class BindModel(QStandardItemModel):
         self.setHorizontalHeaderLabels(list(view.COLUMNS))
 
     def set_sort(self, column: int, descending: bool) -> None:
-        """Show the sort arrow in the header label, as the mockup does."""
+        """Mark the sort column without relying on the bundled font's arrow glyphs."""
+        orientation = Qt.Orientation.Horizontal
+        icon = self._sort_icon(descending)
         for col, name in enumerate(view.COLUMNS):
-            arrow = (" ▼" if descending else " ▲") if col == column else ""
-            self.setHeaderData(col, Qt.Orientation.Horizontal, name + arrow)
+            direction = f", {'descending' if descending else 'ascending'}" if col == column else ""
+            self.setHeaderData(col, orientation, name)
+            self.setHeaderData(
+                col, orientation, name + direction, Qt.ItemDataRole.AccessibleTextRole
+            )
+            self.setHeaderData(
+                col, orientation, icon if col == column else None, Qt.ItemDataRole.DecorationRole
+            )
+
+    @staticmethod
+    def _sort_icon(descending: bool) -> QIcon:
+        pixmap = QPixmap(24, 24)
+        pixmap.setDevicePixelRatio(2)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(theme.color("gold"))
+        base_y, tip_y = (4, 9) if descending else (9, 4)
+        painter.drawPolygon(QPolygonF([QPointF(1, base_y), QPointF(11, base_y), QPointF(6, tip_y)]))
+        painter.end()
+        return QIcon(pixmap)
 
     def rebuild(self, groups: list[view.Group], result: ScanResult) -> None:
         self.beginResetModel()
@@ -110,13 +141,16 @@ class BindModel(QStandardItemModel):
             rv.set_in,
             "",
         ]
+        severity_name = rv.severity.name.replace("_", " ").capitalize() if rv.severity else ""
+        context_note = view.context_tip(b)
         tips = {
-            COL_SEVERITY: rv.modifier_tip
-            or (rv.severity.name.replace("_", " ").capitalize() if rv.severity else ""),
-            COL_KEY: rv.modifier_tip,
-            COL_CONTEXT: view.context_tip(b),
-            COL_SET_IN: b.status.value,
-            COL_SOURCE: b.source.vfs_path,
+            COL_SEVERITY: rv.modifier_tip or severity_name,
+            COL_KEY: rv.modifier_tip or view.key_text(b),
+            COL_MOD: b.mod,
+            COL_ACTION: b.action,
+            COL_CONTEXT: "\n".join(filter(None, (view.context_text(b), context_note))),
+            COL_SET_IN: f"{rv.set_in}\n{b.status.value}",
+            COL_SOURCE: f"{b.source.kind}\n{b.source.vfs_path}",
             COL_OPEN: "Open source file" if rv.can_open else "",
         }
         row = []
@@ -125,6 +159,10 @@ class BindModel(QStandardItemModel):
             item.setEditable(False)
             item.setData("bind", KIND_ROLE)
             item.setData(b.id, ID_ROLE)
+            if col == COL_SEVERITY:
+                item.setData(severity_name or "No findings", Qt.ItemDataRole.AccessibleTextRole)
+            elif col == COL_OPEN:
+                item.setData(tips[col] or "No editable source", Qt.ItemDataRole.AccessibleTextRole)
             if tips.get(col):
                 item.setToolTip(tips[col])
             row.append(item)
@@ -136,7 +174,7 @@ class BindDelegate(QStyledItemDelegate):
 
     ROW_H = 36
     NOTE_H = 52
-    HEAD_H = 36
+    HEAD_H = 28
     CHIP_H = 20
     CODE_GAP = 6
     MIN_KEY_WIDTH = 140
@@ -181,14 +219,8 @@ class BindDelegate(QStyledItemDelegate):
         r = QRectF(option.rect)
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
-        tint = theme.SEVERITY.get(rv.severity, (None,) * 4)[3]
         p.save()
-        if selected:
-            p.fillRect(r, theme.color("select"))
-        elif hover:
-            p.fillRect(r, theme.color("hover"))
-        elif tint:
-            p.fillRect(r, theme.color(tint))
+        p.fillRect(r, theme.color("select" if selected else "hover" if hover else "ground"))
         p.setPen(theme.color("row_line"))
         p.drawLine(r.bottomLeft(), r.bottomRight())
         col = index.column()
@@ -199,11 +231,14 @@ class BindDelegate(QStyledItemDelegate):
         mid = (self.ROW_H - 14) / 2
         if col == COL_SEVERITY and rv.severity:
             name = theme.ICONS[rv.severity]
+            color = theme.color(theme.SEVERITY[rv.severity][0])
+            if not selected:
+                p.fillRect(QRectF(r.left(), r.top(), 2, r.height()), color)
             paint_icon(
                 p,
-                QRectF(r.left() + theme.GUTTER, r.top() + mid, 14, 14),
+                QRectF(r.center().x() - 7, r.top() + mid, 14, 14),
                 name,
-                theme.color(theme.SEVERITY[rv.severity][0]),
+                color,
             )
         elif col == COL_KEY:
             key_fg = theme.color("ember" if conflict else "bone" if rv.bound else "mute")
@@ -238,24 +273,15 @@ class BindDelegate(QStyledItemDelegate):
                 )
         elif col == COL_SET_IN:
             f = theme.font(theme.BODY, theme.FS_XS)
-            w = QFontMetrics(f).horizontalAdvance(rv.set_in) + 2 * theme.SP_S
-            badge = QRectF(
-                r.left() + theme.SP_S, r.top() + (self.ROW_H - self.CHIP_H) / 2, w, self.CHIP_H
-            )
-            p.setRenderHint(p.RenderHint.Antialiasing)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(theme.color("badge_gold" if rv.set_in_gold else "raised"))
-            p.drawRoundedRect(badge, theme.RADIUS, theme.RADIUS)
             p.setPen(theme.color("gold_hi" if rv.set_in_gold else "dim"))
             p.setFont(f)
-            p.drawText(badge, Qt.AlignmentFlag.AlignCenter, rv.set_in)
+            text_rect = QRectF(
+                r.left() + theme.SP_S, r.top(), r.width() - 2 * theme.SP_S, self.ROW_H
+            )
+            p.drawText(text_rect, Qt.AlignmentFlag.AlignVCenter, rv.set_in)
         elif col == COL_OPEN and rv.can_open:
-            box = QRectF(r.left() + 6, r.top() + (self.ROW_H - 28) / 2, 28, 28)
-            p.setRenderHint(p.RenderHint.Antialiasing)
-            p.setPen(theme.color("gold_lo" if selected else "line_hi"))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), theme.RADIUS, theme.RADIUS)
-            paint_icon(p, box.adjusted(6, 6, -6, -6), "open", theme.color("gold"))
+            box = QRectF(r.center().x() - 8, r.top() + (self.ROW_H - 16) / 2, 16, 16)
+            paint_icon(p, box, "open", theme.color("gold_hi" if selected else "dim"))
         else:
             fg = (
                 "bone"
@@ -294,17 +320,15 @@ class BindDelegate(QStyledItemDelegate):
     def _paint_group(self, p, option, g: view.Group | None, index: QModelIndex):
         if g is None:
             return
-        _, bg, fg, _ = theme.SEVERITY.get(g.severity, (None, "head", "soft", None))
+        accent = theme.SEVERITY[g.severity][0] if g.severity else None
+        fg = "soft"
         r = QRectF(option.rect)
-        conflict = g.severity is Severity.CONFLICT
-        if conflict:
-            bg = "ember_head"
         p.save()
-        p.fillRect(r, theme.color(bg))
-        p.setPen(theme.color("ember_border" if conflict else "line"))
+        p.fillRect(r, theme.color("head"))
+        p.setPen(theme.color("line"))
         p.drawLine(r.bottomLeft(), r.bottomRight())
-        if conflict:
-            p.fillRect(QRectF(r.left(), r.top(), theme.SP_XS, r.height()), theme.color("ember"))
+        if accent:
+            p.fillRect(QRectF(r.left(), r.top(), 2, r.height()), theme.color(accent))
         x = r.left() + theme.SP_S
         icon_y = r.top() + (r.height() - 16) / 2
         expanded = self.parent().isExpanded(index)
@@ -315,19 +339,19 @@ class BindDelegate(QStyledItemDelegate):
             theme.color(fg),
         )
         x += 16 + theme.SP_S
-        if conflict:
+        if accent:
             paint_icon(
                 p,
                 QRectF(x, icon_y, 16, 16),
-                "conflict",
-                theme.color("ember"),
+                theme.ICONS[g.severity],
+                theme.color(accent),
             )
             x += 16 + theme.SP_S
         if g.device:
             paint_icon(p, QRectF(x, icon_y, 16, 16), g.device.lower(), theme.color(fg))
             x += 16 + theme.SP_S
 
-        title_font = theme.font(theme.HEADING, theme.FS_MD, QFont.Weight.Bold, spacing=6)
+        title_font = theme.font(theme.BODY, theme.FS_MD, QFont.Weight.Bold)
         sub_font = theme.font(theme.BODY, theme.FS_SM)
         sub_width = QFontMetrics(sub_font).horizontalAdvance(g.sub) + 2
         right = min(r.right(), self.parent().viewport().rect().right()) - theme.SP_S

@@ -31,10 +31,15 @@ TESTS = {
     "test_viewer_search_previews_uses_and_reservations_before_selection": ("1.4-viewer",),
     "test_viewer_capture_rejects_combinations_and_never_saves_implicitly": ("1.4-viewer",),
     "test_viewer_key_picker_checks_hidden_rows_and_requires_explicit_save": ("1.4-viewer",),
+    "test_the_scope_tree_is_opt_in_and_opens_from_add_filter": ("113-unified-ui",),
+    "test_scope_pin_and_unpin_buttons_restore_the_same_tree": ("113-unified-ui",),
+    "test_clear_filters_keeps_visibility_grouping_and_assumptions": ("113-unified-ui",),
+    "test_visibility_restore_is_separate_from_browsing": ("113-unified-ui",),
+    "test_inspector_can_collapse_and_restore_selected_binding": ("113-unified-ui",),
 }
 
 FULL = range(4, 21)
-EXTRA = ("1.4-tree", "1.4-viewer")
+EXTRA = ("1.4-tree", "1.4-viewer", "113-unified-ui")
 GROUPS = {
     26: range(4, 10),
     27: (*range(10, 16), 20, 24, 25),
@@ -132,7 +137,7 @@ def report(version: str, commit: str, results: dict, locations=None) -> tuple[st
     ]
     for i in range(1, 31):
         lines.append(f"| {i:02} | {rows[i]} | {evidence[i]} |")
-    lines.extend(["", "### Additional 1.4 checks", ""])
+    lines.extend(["", "### Additional feature checks", ""])
     for i in EXTRA:
         lines.append(f"- {i} — {rows[i]} — {evidence[i]}")
     lines.extend(["", "### Test evidence", ""])

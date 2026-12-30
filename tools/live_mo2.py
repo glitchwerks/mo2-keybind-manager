@@ -92,6 +92,14 @@ def _ini_path(install: Path, instance: str) -> Path:
 
 PROFILE_LINE = re.compile(rb"(?m)^selected_profile=[^\r\n]*")
 REQUIRED_CATEGORIES = {"conflicts", "overlaps", "modifier", "unbound", "unpaired"}
+EVIDENCE_SCHEMA = 2
+UNIFIED_FIELDS = {
+    "unified_filters",
+    "inspector",
+    "unified_layout_widths",
+    "scope_rows",
+    "scope_global_rows",
+}
 
 
 def _profile_line(ini: Path) -> bytes:
@@ -269,7 +277,12 @@ def execute(args: argparse.Namespace, report: dict) -> None:
         "version": plugin_version() + ".0",
         "build": build,
     }
-    report.update(target_version=target["version"], target_build=build, profile=args.profile)
+    report.update(
+        target_version=target["version"],
+        target_build=build,
+        profile=args.profile,
+        evidence_schema=EVIDENCE_SCHEMA,
+    )
     common = {"run_id": report["run_id"], "target": target}
     with tempfile.TemporaryDirectory(prefix="kbm-live-") as directory:
         folder = Path(directory)
@@ -303,6 +316,7 @@ def execute(args: argparse.Namespace, report: dict) -> None:
                     not isinstance(run.get("categories"), dict)
                     or set(run["categories"]) != REQUIRED_CATEGORIES
                     or not {"restored", "filtered_rescan", "save"} <= run.keys()
+                    or not UNIFIED_FIELDS <= run.keys()
                 ):
                     raise EvidenceError("Required live-check evidence missing")
                 if not verify["blockers"] and "restored_after_restart" not in verify:
@@ -322,6 +336,17 @@ def _successful(report: dict, save_required: bool) -> bool:
     """Require fresh checks, restoration, cleanup and any requested save."""
     run = report.get("run", {})
     verify = report.get("verify", {})
+    # Schema 1 predates the unified UI. Newly executed checks always use schema 2.
+    schema = report.get("evidence_schema", 1)
+    unified = (
+        run.get("unified_filters") == "pass"
+        and run.get("inspector") == "pass"
+        and run.get("unified_layout_widths") == [1280, 1800]
+        and isinstance(run.get("scope_rows"), int)
+        and isinstance(run.get("scope_global_rows"), int)
+        and 0 <= run["scope_global_rows"] <= run["scope_rows"]
+        and run["scope_rows"] > 0
+    )
     return (
         not report["blockers"]
         and report["cleanup"]
@@ -329,6 +354,7 @@ def _successful(report: dict, save_required: bool) -> bool:
         and run.get("restored") is True
         and set(run.get("categories", {})) == REQUIRED_CATEGORIES
         and run.get("filtered_rescan") == "pass"
+        and (schema == 1 or schema == EVIDENCE_SCHEMA and unified)
         and (not save_required or run.get("save") == "pass")
         and not verify.get("blockers", ["missing"])
         and verify.get("restored_after_restart") is True

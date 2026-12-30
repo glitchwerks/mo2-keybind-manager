@@ -21,6 +21,13 @@ CATEGORIES = {
     "unbound": 0,
     "unpaired": 0,
 }
+UNIFIED_EVIDENCE = {
+    "unified_filters": "pass",
+    "unified_layout_widths": [1280, 1800],
+    "inspector": "pass",
+    "scope_rows": 12,
+    "scope_global_rows": 0,
+}
 
 
 class TestHostRequest(unittest.TestCase):
@@ -215,6 +222,7 @@ class TestWorkflow(unittest.TestCase):
                     "save": "pass",
                     "categories": CATEGORIES,
                     "filtered_rescan": "pass",
+                    **UNIFIED_EVIDENCE,
                 }
             self.assertEqual(request["initial"], initial)
             return {"restored_after_restart": True, "blockers": []}
@@ -375,6 +383,7 @@ class TestWorkflow(unittest.TestCase):
             "save": "pass",
             "categories": CATEGORIES,
             "filtered_rescan": "pass",
+            **UNIFIED_EVIDENCE,
         }
         verify = {"restored_after_restart": True, "blockers": []}
         for name, expected, outcomes in (
@@ -382,6 +391,8 @@ class TestWorkflow(unittest.TestCase):
             ("live", 1, [{**good, "blockers": ["Conflict owner failed"]}, verify]),
             ("evidence", 3, [workflow.EvidenceError("Unexpected report identity")]),
             ("incomplete", 3, [{**good, "categories": {}}, verify]),
+            ("unified_missing", 3, [{k: v for k, v in good.items() if k != "inspector"}, verify]),
+            ("layout_failed", 1, [{**good, "unified_layout_widths": [1800]}, verify]),
             ("timeout", 4, [workflow.LaunchTimeout("MO2 did not exit")]),
         ):
             with self.subTest(name=name), patch.object(workflow, "_launch", side_effect=outcomes):
@@ -420,4 +431,24 @@ class TestWorkflow(unittest.TestCase):
         self.assertFalse(workflow._successful(report, True))
         report["run"]["categories"] = CATEGORIES
         report["verify"]["restored_after_restart"] = False
+        self.assertFalse(workflow._successful(report, True))
+
+    def test_current_evidence_requires_unified_controls_and_both_widths(self):
+        report = {
+            "evidence_schema": 2,
+            "blockers": [],
+            "cleanup": True,
+            "run": {
+                "blockers": [],
+                "restored": True,
+                "categories": CATEGORIES,
+                "filtered_rescan": "pass",
+                "save": "pass",
+            },
+            "verify": {"blockers": [], "restored_after_restart": True},
+        }
+        self.assertFalse(workflow._successful(report, True))
+        report["run"].update(UNIFIED_EVIDENCE)
+        self.assertTrue(workflow._successful(report, True))
+        report["run"]["unified_layout_widths"] = [1280]
         self.assertFalse(workflow._successful(report, True))

@@ -79,16 +79,17 @@ class SidebarDelegate(QStyledItemDelegate):
         is_context = row.kind == "context"
         right = rect.right() - theme.SP_S
         if is_context:
-            right = eye_rect(rect).left() - theme.SP_XS
             icon = "chevron_down" if sb.isExpanded(index) else "chevron_right"
             if index.model().rowCount(index):
                 paint_icon(p, QRectF(chevron_rect(rect)), icon, theme.color("mute"))
-            paint_icon(
-                p,
-                QRectF(eye_rect(rect)),
-                "eye_off" if row.hidden else "eye",
-                theme.color("mute" if row.hidden else "dim"),
-            )
+            if sb.allow_visibility:
+                right = eye_rect(rect).left() - theme.SP_XS
+                paint_icon(
+                    p,
+                    QRectF(eye_rect(rect)),
+                    "eye_off" if row.hidden else "eye",
+                    theme.color("mute" if row.hidden else "dim"),
+                )
 
         small = theme.font(theme.BODY, theme.FS_XS)
         if not row.hidden:
@@ -186,15 +187,101 @@ class ModList(QListWidget):
             super().keyPressEvent(event)
 
 
+class ContextVisibilityDelegate(QStyledItemDelegate):
+    """Paint the context list with the same eye and strikeout as the scope tree."""
+
+    def sizeHint(self, option, index) -> QSize:
+        return QSize(option.rect.width(), ROW_H)
+
+    def paint(self, p, option, index) -> None:
+        rect = option.rect
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        hidden = index.data(Qt.ItemDataRole.CheckStateRole) != Qt.CheckState.Checked.value
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(rect, theme.color("select" if selected else "hover" if hovered else "panel"))
+        p.setOpacity(HIDDEN_OPACITY if hidden else 1.0)
+        icon = eye_rect(rect)
+        paint_icon(p, QRectF(icon), "eye_off" if hidden else "eye", theme.color("dim"))
+        font = theme.font(theme.BODY, theme.FS_SM)
+        font.setStrikeOut(hidden)
+        p.setFont(font)
+        p.setPen(theme.color("bone" if selected else "soft"))
+        text_rect = rect.adjusted(theme.SP_S, 0, -(rect.right() - icon.left()), 0)
+        text = QFontMetrics(font).elidedText(
+            index.data(Qt.ItemDataRole.DisplayRole), Qt.TextElideMode.ElideRight, text_rect.width()
+        )
+        p.drawText(text_rect, Qt.AlignmentFlag.AlignVCenter, text)
+        if option.state & QStyle.StateFlag.State_HasFocus:
+            p.setOpacity(1.0)
+            p.setPen(theme.color("gold_hi"))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRect(rect.adjusted(1, 1, -1, -1))
+        p.restore()
+
+    def editorEvent(self, event, model, option, index) -> bool:
+        """Let the list handle its own eye hit area and keyboard shortcuts."""
+        return False
+
+
+class ContextVisibilityList(ModList):
+    """Every context, with the eye toggle independent of scope selection."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("contextVisibility")
+        self.setAccessibleName("Visible contexts")
+        self.setMouseTracking(True)
+        self.setItemDelegate(ContextVisibilityDelegate(self))
+
+    def set_mods(self, names: set[str], hidden: set[str]) -> None:
+        with QSignalBlocker(self):
+            super().set_mods(names, hidden)
+            for i in range(self.count()):
+                item = self.item(i)
+                item.setToolTip(f"{item.text()}\nShow or hide this context (H or Space)")
+
+    def mousePressEvent(self, event) -> None:
+        item = self.itemAt(event.position().toPoint())
+        if (
+            item is not None
+            and event.button() == Qt.MouseButton.LeftButton
+            and eye_rect(self.visualItemRect(item)).contains(event.position().toPoint())
+        ):
+            self.setCurrentItem(item)
+            self._toggle(item)
+        else:
+            super().mousePressEvent(event)
+
+    def keyPressEvent(self, event) -> None:
+        item = self.currentItem()
+        if (
+            item is not None
+            and not event.modifiers()
+            and event.key() in (Qt.Key.Key_H, Qt.Key.Key_Space, Qt.Key.Key_X)
+        ):
+            self._toggle(item)
+        else:
+            super().keyPressEvent(event)
+
+    @staticmethod
+    def _toggle(item: QListWidgetItem) -> None:
+        checked = item.checkState() == Qt.CheckState.Checked
+        item.setCheckState(Qt.CheckState.Unchecked if checked else Qt.CheckState.Checked)
+
+
 class ContextSidebar(QTreeView):
     """All, Global, then each context with its mods; owns the selection."""
 
     selection_changed = pyqtSignal()
     hide_requested = pyqtSignal(str)  # a context whose eye was toggled
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, allow_visibility: bool = True):
         super().__init__(parent)
         self.setObjectName("contextSidebar")
+        self.allow_visibility = allow_visibility
+        self.search = ""
         self.setModel(QStandardItemModel(self))
         self.setItemDelegate(SidebarDelegate(self))
         self.setHeaderHidden(True)
@@ -248,6 +335,8 @@ class ContextSidebar(QTreeView):
         if self.anchor not in live:
             self.anchor = None
         keep = self.current_key()
+        if not self.allow_visibility:
+            rows = [r for r in rows if not r.hidden]
         self.rows = rows
         model: QStandardItemModel = self.model()
         model.clear()
@@ -259,9 +348,10 @@ class ContextSidebar(QTreeView):
             )  # accessible name; the delegate paints its own
             item.setFlags(Qt.ItemFlag.ItemIsEnabled)
             if r.kind == "context":
-                item.setToolTip(
-                    f"{r.context}: click the eye to {'show' if r.hidden else 'hide'} (H)"
-                )
+                tip = r.context
+                if self.allow_visibility:
+                    tip += f": click the eye to {'show' if r.hidden else 'hide'} (H)"
+                item.setToolTip(tip)
                 top = item
                 model.appendRow(item)
             elif r.kind == "mod":
@@ -270,15 +360,48 @@ class ContextSidebar(QTreeView):
             else:
                 item.setToolTip("All binds")
                 model.appendRow(item)
-        self.blockSignals(True)
-        for i in range(model.rowCount()):
-            idx = model.index(i, 0)
-            row = idx.data(ROW_ROLE)
-            if row.kind == "context":
-                self.setExpanded(idx, row.context not in self.folded)
-        self.blockSignals(False)
         self.set_current_key(keep if keep in {r.key for r in rows} else view.ALL_KEY)
+        self._apply_search()
         self.viewport().update()
+
+    def set_search(self, text: str) -> None:
+        """Narrow the displayed scope rows without changing the selection."""
+        self.search = text.strip().casefold()
+        self._apply_search()
+
+    def _apply_search(self) -> None:
+        model = self.model()
+        with QSignalBlocker(self):
+            for i in range(model.rowCount()):
+                top = model.index(i, 0)
+                row = top.data(ROW_ROLE)
+                if row.kind != "context":
+                    continue
+                context_matches = self.search in row.context.casefold()
+                child_matches = False
+                for j in range(model.rowCount(top)):
+                    child = model.index(j, 0, top).data(ROW_ROLE)
+                    matches = context_matches or self.search in child.mod.casefold()
+                    self.setRowHidden(j, top, not matches)
+                    child_matches |= matches
+                visible = context_matches or child_matches
+                self.setRowHidden(i, QModelIndex(), not visible)
+                self.setExpanded(top, visible if self.search else row.context not in self.folded)
+        index = self.currentIndex()
+        if index.isValid() and not self._picker_visible(index):
+            parent = index.parent()
+            if parent.isValid() and self._picker_visible(parent):
+                self.setCurrentIndex(parent)
+            else:
+                self.set_current_key(view.ALL_KEY)
+
+    def _picker_visible(self, index: QModelIndex) -> bool:
+        """Whether a row is displayed, taking search and folds into account."""
+        parent = index.parent()
+        return not self.isRowHidden(index.row(), parent) and (
+            not parent.isValid()
+            or (not self.isRowHidden(parent.row(), QModelIndex()) and self.isExpanded(parent))
+        )
 
     def current_key(self) -> view.Key | None:
         row = self.currentIndex().data(ROW_ROLE) if self.currentIndex().isValid() else None
@@ -302,14 +425,29 @@ class ContextSidebar(QTreeView):
 
     def select(self, key: view.Key, *, ctrl: bool = False, shift: bool = False) -> None:
         """Click a row by key, as the mouse does: plain, ctrl or shift."""
+        tree = self.rows
+        collapsed = self.folded
+        if shift and self.search:
+            indexes = [i for i in self._indexes() if self._picker_visible(i)]
+            visible = [i.data(ROW_ROLE) for i in indexes]
+            visible_keys = {r.key for r in visible}
+            if self.anchor in visible_keys and key in visible_keys:
+                tree = visible
+                collapsed = {
+                    i.data(ROW_ROLE).context
+                    for i in indexes
+                    if i.data(ROW_ROLE).kind == "context" and not self.isExpanded(i)
+                }
+            else:
+                shift = False
         sel, anchor = view.click(
             self.selection,
             self.anchor,
             key,
-            self.rows,
+            tree,
             ctrl=ctrl,
             shift=shift,
-            collapsed=self.folded,
+            collapsed=collapsed,
         )
         changed = sel != self.selection
         self.selection, self.anchor = sel, anchor
@@ -325,7 +463,7 @@ class ContextSidebar(QTreeView):
         rect = self.visualRect(index)
         pos = e.position().toPoint()
         self.setCurrentIndex(index)
-        if row.kind == "context" and eye_rect(rect).contains(pos):
+        if self.allow_visibility and row.kind == "context" and eye_rect(rect).contains(pos):
             self.hide_requested.emit(row.context)
         elif row.kind == "context" and pos.x() < rect.left() + TEXT_X:
             self.setExpanded(index, not self.isExpanded(index))
@@ -343,7 +481,12 @@ class ContextSidebar(QTreeView):
     def keyPressEvent(self, e) -> None:
         """H toggles the context. Enter and Space change the selection."""
         row = self.currentIndex().data(ROW_ROLE) if self.currentIndex().isValid() else None
-        if row is not None and e.key() == Qt.Key.Key_H and row.kind != "all":
+        if (
+            self.allow_visibility
+            and row is not None
+            and e.key() == Qt.Key.Key_H
+            and row.kind != "all"
+        ):
             self.hide_requested.emit(row.context)
         elif row is not None and e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
             mods = e.modifiers()
