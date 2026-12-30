@@ -1017,6 +1017,36 @@ class TestDialog(unittest.TestCase):
         self.assertEqual((d.result, d.pills["conflicts"].text(), d.selected_save), before)
         self.assertEqual(len(self.binds(d)), len(d.result.binds))
 
+    def test_issues_chip_focuses_its_checkbox_without_editing_the_finding(self):
+        d = self.shown(self.open())
+        click(d.pills["conflicts"])
+        click(d.conflicts_only)
+        self.app.processEvents()
+        d.activateWindow()
+        self.app.processEvents()
+        d.filter_box.setFocus()
+        self.app.processEvents()
+        self.assertTrue(d.filter_box.hasFocus())
+        before = (d.result, d.pills["conflicts"].text())
+
+        click(chip(d, "issues"))
+        self.app.processEvents()
+        self.assertFalse(d.filter_panel.isVisible())
+        self.assertTrue(d.conflicts_only.hasFocus())
+        QTest.keyClick(self.app.focusWidget(), Qt.Key.Key_Space)
+
+        self.assertFalse(d.conflicts_only.isChecked())
+        self.assertIsNone(chip(d, "issues"))
+        self.assertTrue(d.pills["conflicts"].isChecked())
+        self.assertIsNotNone(chip(d, "finding"))
+        self.assertEqual((d.result, d.pills["conflicts"].text()), before)
+
+        click(d.conflicts_only)
+        self.app.processEvents()
+        click(chip(d, "issues", remove=True))
+        self.assertFalse(d.conflicts_only.isChecked())
+        self.assertTrue(d.pills["conflicts"].isChecked())
+
     def test_visibility_restore_is_separate_from_browsing(self):
         d = self.shown(
             self.open(MemoryStore({"hidden_contexts": "Gameplay", "excluded_mods": "Wheeler"}))
