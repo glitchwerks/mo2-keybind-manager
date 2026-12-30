@@ -4,6 +4,23 @@ This guide defines the working agreements for contributors and coding agents.
 Update it here when a convention changes. For local deployment and manual
 checks in MO2, see [Development](../README.md#development).
 
+## Sanitizing GitHub content
+
+Before publishing, review issue, PR and review titles and descriptions, all
+comments, committed content, and attached or linked evidence. Keep personal
+modlist names, installed mod lists, mod order, load order and priorities, and
+named per-mod observations from personal setups out of GitHub. Also remove MO2
+instance and profile identifiers, save names and identifiers, personal key
+assignments, local file paths, and identifying details in logs, screenshots,
+exports and other test artifacts. Keep raw evidence local.
+
+Public mod and plugin names, published defaults and other public compatibility
+information are allowed when relevant to the work. Use generic or synthetic
+reproductions, relative configuration paths and synthetic or published example
+bind values that preserve the format. Report anonymized aggregate test outcomes,
+including pass/fail results, counts and coverage, and preserve technical
+findings without linking them to a personal setup.
+
 ## Planning work
 
 Search open issues first. Create one issue with a verifiable outcome and get
@@ -14,7 +31,7 @@ Blank issues are disabled. Each form sets GitHub's native Type.
 | --- | --- | --- |
 | Bug report | Bug | The plugin crashes, misreads a file, or shows a wrong bind or conflict. |
 | Feature request | Feature | You want new behavior in the dialog, scan or viewer. |
-| Parser / rule request | Feature | A mod or SKSE plugin source needs support. Give the mod, a link, configuration path and example bind lines. Use Bug if existing support regresses. |
+| Parser / rule request | Feature | A mod or SKSE plugin source needs support. Give the public mod name and link, relative configuration path, and synthetic or published example bind lines. Use Bug if existing support regresses. |
 | Task | Task | Maintenance such as CI, releases, refactoring or documentation. |
 
 Use a parent Feature issue for a larger outcome spanning independent deliveries.
@@ -49,9 +66,10 @@ work, and add the other relevant areas when a change crosses components.
 
 Use `needs-info` when waiting on the reporter and `needs verification` when
 an issue still needs live MO2 or Skyrim validation. Record the missing
-profile, source, game phase or verification steps. Use `security` for
-hardening or sensitive data concerns and `good first issue` for focused
-beginner work. PRs can use `needs-review` to opt into CodeRabbit.
+configuration, source, game phase or verification steps without identifying a
+personal setup. Use `security` for hardening or sensitive data concerns and
+`good first issue` for focused beginner work. PRs can use `needs-review` to
+opt into CodeRabbit.
 Historical type labels remain available for earlier PRs. Use native Duplicate
 and Not planned statuses for issue resolutions.
 
@@ -207,6 +225,9 @@ fail the run instead of skipping dialog tests.
   and rollout or rollback steps. Record "None" when rollout is unnecessary.
 - Report which [checks](#testing) you ran, their results and any checks you
   could not run.
+- Check titles, descriptions, comments, reviews, committed content, and
+  attached or linked evidence against the
+  [sanitization guidance](#sanitizing-github-content) before posting.
 - Update the relevant design notes when behavior changes and the README when
   setup, usage, builds or development steps change.
 - Add user-visible changes under `[Unreleased]` in the [changelog](../CHANGELOG.md).
@@ -273,8 +294,12 @@ installed dialog, verifies settings across a restart and restores the
 previous installation. Check its exit status and report, including cleanup
 and restart verification. The interactive helper is also available for
 troubleshooting. Use MO2 directly or Computer Use to inspect warning
-details and cover any skipped profile cases. Record only sanitized results.
-Keep the local report out of Git and CI.
+details and cover any skipped profile cases. Record only
+[sanitized results](#sanitizing-github-content) on GitHub. Keep the local report
+out of Git and CI.
+
+Record the detailed starting state and comparisons below locally, then
+summarize the verification outcome on GitHub.
 
 - **01–03** — Confirm the intended instance, profile and build. Record
   warnings, filters, hidden contexts, mod choices, grouping, assumed setting,
@@ -311,6 +336,6 @@ Record the outcome for each candidate in the release tracker or PR.
 
 When there are no new candidates, record **No new UI automation candidates**
 and the scope reviewed. Keep automated and live results separate. For example,
-the [1.5 NAC run](https://github.com/glitchwerks/mo2-keybind-manager/issues/69)
+the [1.5 live test run](https://github.com/glitchwerks/mo2-keybind-manager/issues/69)
 skipped the three-owner conflict on the live profile even though the synthetic
 test passed.

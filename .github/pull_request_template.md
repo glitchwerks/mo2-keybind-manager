@@ -31,6 +31,7 @@ Use Refs #N for partial work, parent issues or outstanding live verification. --
 - [ ] Updated the architecture overview or relevant design notes in `docs/design/` if behavior changed
 - [ ] New SKSE rule or `contexts.json` entry has a test case
 - [ ] No real mod files or Bethesda files committed
+- [ ] Sanitized the PR title, description, all discussion comments and reviews, committed content, and attached or linked evidence per `docs/CONTRIBUTING.md` (personal setup details and identifying artifacts stay local)
 
 ## Rollout
 
