@@ -27,6 +27,11 @@ All notable changes to this project are documented here. This project adheres to
   Visibility window. Compact toolbar, quieter result rows and a collapsible
   inspector with fixed source actions make more space for bindings (#113).
 
+### Fixed
+
+- Pressing Enter in the search field commits a removable search filter and
+  preserves validation feedback for invalid queries (#119).
+
 ## [1.6.0] - 2026-12-27
 
 ### Changed

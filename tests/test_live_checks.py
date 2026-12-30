@@ -100,7 +100,9 @@ class TestLiveChecks(unittest.TestCase):
 
     def make(self, store):
         self.opened.append(store)
-        return ui.KeybindDialog(lambda: ui.DirVfs(ui.GOLDEN), "Synthetic", store, version="1.5.0")
+        return ui.KeybindDialog(
+            lambda: ui.DirVfs(ui.GOLDEN), "Synthetic", store, version="1.5.0", saves=lambda: []
+        )
 
     def run_live(self, **overrides):
         args = dict(

@@ -177,6 +177,7 @@ class KeybindDialog(QDialog):
         self._closing = False
         self._status = ""  # "Scanning…" or a failure: shown instead of the table
         self._valid_text = ""  # the last filter text that parsed
+        self._query_committed = False  # Enter makes the current query an active chip
         self._key_activation = False  # set by eventFilter for Enter on the tree
         self._sort_col, self._descending = "key", False
         self._folded_groups: set[tuple[str, str | int]] = set()
@@ -208,6 +209,7 @@ class KeybindDialog(QDialog):
         self._filter_timer.setSingleShot(True)
         self._filter_timer.setInterval(150)
         self._filter_timer.timeout.connect(self._refresh)
+        self.filter_box.installEventFilter(self)
         self._main_shortcuts = (
             QShortcut(QKeySequence.StandardKey.Find, self, self.filter_box.setFocus),
             QShortcut(QKeySequence("Ctrl+B"), self, self._toggle_sidebar),
@@ -377,7 +379,7 @@ class KeybindDialog(QDialog):
             make_icon("search", theme.color("mute"), 14), QLineEdit.ActionPosition.LeadingPosition
         )
         self.filter_box.setClearButtonEnabled(True)
-        self.filter_box.textChanged.connect(lambda _: self._filter_timer.start())
+        self.filter_box.textChanged.connect(self._search_changed)
         controls.addWidget(self.filter_box, 1)
         help_btn = QToolButton()
         help_btn.setObjectName("queryHelp")
@@ -472,6 +474,8 @@ class KeybindDialog(QDialog):
         facets = []
         if self.filter_box.property("queryError") and self._valid_text:
             facets.append(("query", f"Applied: {self._valid_text}", self._valid_text, ""))
+        elif self._query_committed and self._valid_text.strip():
+            facets.append(("query", f"Search: {self._valid_text}", self._valid_text, ""))
         scope = self._scope_label(0)
         if scope:
             facets.append(("scope", f"Scope: {scope}", scope, "Scope"))
@@ -552,7 +556,9 @@ class KeybindDialog(QDialog):
     def _remove_filter(self, facet: str) -> None:
         if facet == "query":
             self.filter_box.clear()
+            self._filter_timer.stop()
             self._valid_text = ""
+            self._query_committed = False
         elif facet == "scope":
             self.sidebar.select(view.ALL_KEY)
         elif facet == "keys":
@@ -582,6 +588,7 @@ class KeybindDialog(QDialog):
         ):
             self.filter_box.clear()
             self._valid_text = ""
+            self._query_committed = False
             self.sidebar.select(view.ALL_KEY)
             self.keys_popup.set_checked((), (), ())
             self.device.set_value("All")
@@ -1217,6 +1224,18 @@ class KeybindDialog(QDialog):
         text = self.filter_box.text()
         return self._valid_text if view.Filter(text).error else text
 
+    def _search_changed(self) -> None:
+        """Return to live search when editing the submitted query."""
+        self._query_committed = False
+        self._filter_timer.start()
+
+    def _commit_query(self) -> None:
+        """Apply a submitted query immediately and expose its removable chip."""
+        self._filter_timer.stop()
+        text = self.filter_box.text()
+        self._query_committed = bool(text.strip()) and view.Filter(text).error is None
+        self._refresh()
+
     def _show_query_error(self) -> None:
         """Outline the box and say what is wrong; the table keeps the last valid filter."""
         text = self.filter_box.text()
@@ -1447,7 +1466,16 @@ class KeybindDialog(QDialog):
             )
 
     def eventFilter(self, obj, event) -> bool:
-        """Reset the sidebar on a handle double-click; note keyboard activation of the tree."""
+        """Handle search submission, sidebar resizing and keyboard tree activation."""
+        if (
+            obj is self.filter_box
+            and event.type() == QEvent.Type.KeyPress
+            and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        ):
+            # Consume Enter before QDialog can activate the default Browse saves button.
+            self._commit_query()
+            event.accept()
+            return True
         if obj is self.tree.viewport() and event.type() == QEvent.Type.Resize:
             self._fit_text_columns()
         if (

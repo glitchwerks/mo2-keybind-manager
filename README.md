@@ -22,6 +22,7 @@ previously excluded mods. Open **Visibility → Mods** to show them again.
 1. Press **Ctrl+F** and enter `key:d` for D with any modifiers, or
    `key:d modifier:none` for D alone. Try `action:"open map"` or use
    **Add filter → [Keys](docs/design/key-filtering.md#keys)** to browse.
+   Press **Enter** to commit a valid query to a removable filter chip.
 2. Use **Add filter → Scope** to pick a context or mod. Global rows can still
    appear because they can conflict with that mod. Select a summary count or
    add a device, Source or Set in filter to narrow further. Active filter chips let you inspect
