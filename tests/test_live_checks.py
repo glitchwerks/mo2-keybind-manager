@@ -24,14 +24,20 @@ class TestGenericSavedMetrics(unittest.TestCase):
         rows = [
             replace(original, source=source, layers=(default,)),
             replace(original, id=2, chord=None, status=BindStatus.UNBOUND, source=source),
+            replace(
+                original,
+                id=3,
+                source=replace(original.source, kind="Papyrus JSON keymap", set_in=SetIn.MOD_FILE),
+                layers=(source,),
+            ),
         ]
         metrics = live._source_metrics(ScanResult(rows, [], {}))
         self.assertEqual(
             metrics,
             {
-                "rows": 2,
-                "by_source": {"Skyrim save": 2},
-                "by_set_in": {"Save game": 2},
+                "rows": 3,
+                "by_source": {"Papyrus JSON keymap": 1, "Skyrim save": 2},
+                "by_set_in": {"Mod file": 1, "Save game": 2},
                 "saved_unbound": 1,
             },
         )

@@ -106,13 +106,20 @@ the inspector for comparison. An explicit clear recovered from a save has
 Save game provenance and Unbound status, so it still matches a Set in
 selection of Save game (#114).
 
+File/Disk combines all disk-backed winning provenance values, including
+external Papyrus JSON keymaps. Save game covers values recovered from the
+save and SKSE co-save. Exact provenance and source kind remain individually
+selectable, and `source:` and `setin:` still match those exact values (#122,
+`keybind_manager/view.py:L43-L60`, `L625-L634`).
+
 Choices within one facet are alternatives. Source and Set in intersect
 each other, the search expression, scope, keys, device and findings.
 Counts in each facet ignore that facet's own checks and honor the other
-filters. Checked labels unavailable after a rescan remain selected with
-count zero. Removing a chip clears its own facet. Clear filters resets both
-facets along with the other browsing choices (#114,
-`keybind_manager/view.py:L578-L631`, `keybind_manager/ui/source_filters.py:L21-L110`).
+filters. The File/Disk count includes each matching disk-backed row once.
+Supported choices stay visible at zero counts, and checked labels unavailable
+after a rescan remain selected. Removing a chip clears its own facet. Clear
+filters resets both facets along with the other browsing choices (#114,
+#122, `keybind_manager/view.py:L625-L673`, `keybind_manager/ui/source_filters.py:L21-L110`).
 
 ## Row marks and persistence
 

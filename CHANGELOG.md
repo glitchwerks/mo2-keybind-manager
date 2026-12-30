@@ -8,6 +8,8 @@ All notable changes to this project are documented here. This project adheres to
 ### Changed
 
 - Add more internal space around the labels in the Add filter tabs (#120).
+- Keep supported Source and Set in choices visible at zero matches, and add
+  File/Disk as a combined Set in filter for file-backed winning values (#122).
 
 ## [1.7.0] - 2026-12-30
 

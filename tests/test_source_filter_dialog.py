@@ -8,6 +8,7 @@ from tests import test_dialog as ui
 from tests.helpers import TempTree
 from tests.test_plugin_defaults import BASE, plugin
 from tests.test_save_keys import save_bytes
+from tests.test_source_filters import SET_IN_OPTIONS, SOURCE_OPTIONS, with_zeros
 
 if ui.QApplication is not None:
     from PyQt6.QtCore import Qt
@@ -37,7 +38,9 @@ class TestSourceFilterDialog(unittest.TestCase):
         ui.open_filters(dialog, tab)
         facet = dialog.source_facet if tab == "Source" else dialog.set_in_facet
         for label in labels:
-            (item,) = facet.tree.findItems(label, Qt.MatchFlag.MatchExactly, 0)
+            matches = facet.tree.findItems(label, Qt.MatchFlag.MatchExactly, 0)
+            self.assertEqual(len(matches), 1, label)
+            (item,) = matches
             facet.tree.scrollToItem(item)
             facet.tree.setCurrentItem(item)
             QTest.keyClick(facet.tree, Qt.Key.Key_Space)
@@ -59,28 +62,36 @@ class TestSourceFilterDialog(unittest.TestCase):
         baseline = {key: p.text() for key, p in d.pills.items()}
         self.assertEqual(
             self.counts(d.source_facet),
-            {
-                "MCM hotkey": 3,
-                "MCM keymap": 5,
-                "SKSE plugin": 6,
-                "controlmap.txt": 5,
-            },
+            with_zeros(
+                SOURCE_OPTIONS,
+                {"MCM hotkey": 3, "MCM keymap": 5, "SKSE plugin": 6, "controlmap.txt": 5},
+            ),
         )
         self.assertEqual(
-            self.counts(d.set_in_facet), {"Overwrite": 6, "Mod default": 3, "Mod file": 10}
+            self.counts(d.set_in_facet),
+            with_zeros(
+                SET_IN_OPTIONS, {"Overwrite": 6, "Mod default": 3, "Mod file": 10, "File/Disk": 19}
+            ),
         )
         self.choose(d, "Source", ["MCM hotkey", "SKSE plugin"])
         self.assertEqual(d.sources, {"MCM hotkey", "SKSE plugin"})
         self.assertEqual(set(d.model.rows), {1, 2, 3, 14, 15, 16, 17, 18, 19})
         self.assertEqual(self.counts(d.source_facet)["MCM keymap"], 5)
-        self.assertEqual(self.counts(d.set_in_facet), {"Overwrite": 4, "Mod file": 5})
+        self.assertEqual(
+            self.counts(d.set_in_facet),
+            with_zeros(SET_IN_OPTIONS, {"Overwrite": 4, "Mod file": 5, "File/Disk": 9}),
+        )
         self.choose(d, "Set in", ["Overwrite"])
         self.assertEqual(d.set_ins, {"Overwrite"})
         self.assertEqual(set(d.model.rows), {1, 2, 3, 15})
         self.assertEqual(
-            self.counts(d.source_facet), {"MCM hotkey": 3, "MCM keymap": 2, "SKSE plugin": 1}
+            self.counts(d.source_facet),
+            with_zeros(SOURCE_OPTIONS, {"MCM hotkey": 3, "MCM keymap": 2, "SKSE plugin": 1}),
         )
-        self.assertEqual(self.counts(d.set_in_facet), {"Overwrite": 4, "Mod file": 5})
+        self.assertEqual(
+            self.counts(d.set_in_facet),
+            with_zeros(SET_IN_OPTIONS, {"Overwrite": 4, "Mod file": 5, "File/Disk": 9}),
+        )
         d.filter_box.setText('source:"MCM hotkey" AND setin:Overwrite NOT action:hud')
         ui.wait_for(lambda: not d._filter_timer.isActive(), "source query")
         self.assertEqual(set(d.model.rows), {1, 3})
@@ -118,6 +129,15 @@ class TestSourceFilterDialog(unittest.TestCase):
                     lambda: d.result is not previous and d.rescan_btn.isEnabled(), "saved scan"
                 )
 
+            self.assertEqual(self.counts(d.source_facet).get("Papyrus keymap"), 0)
+            self.assertEqual(self.counts(d.source_facet).get("Papyrus JSON keymap"), 0)
+            self.assertEqual(self.counts(d.set_in_facet).get("Save game"), 0)
+            self.assertEqual(self.counts(d.set_in_facet).get("File/Disk"), len(d.result.binds))
+            self.choose(d, "Set in", ["Save game"])
+            self.assertFalse(d.model.rows)
+            self.remove(d, "setin")
+            self.assertEqual(len(d.model.rows), len(d.result.binds))
+
             select_save(assigned)
             self.assertEqual(self.counts(d.source_facet)["Skyrim save"], 1)
             self.assertEqual(self.counts(d.set_in_facet)["Save game"], 1)
@@ -137,14 +157,56 @@ class TestSourceFilterDialog(unittest.TestCase):
             ui.click(d.pills["unbound"])
             self.assertEqual(set(d.model.rows), {bind_id})
             ui.click(d.pills["unbound"])
+
+            # The saved clear keeps its save provenance even with a disk layer.
+            ui.click(d.clear_filters_btn)
+            self.assertEqual(self.counts(d.set_in_facet)["File/Disk"], len(d.result.binds) - 1)
+            self.choose(d, "Set in", ["File/Disk"])
+            self.assertNotIn(bind_id, d.model.rows)
+            self.choose(d, "Set in", ["Save game"])
+            self.assertEqual(len(d.model.rows), len(d.result.binds))
+            self.choose(d, "Set in", ["File/Disk"])
+            self.assertEqual(set(d.model.rows), {bind_id})
+            self.choose(d, "Source", ["Skyrim save"])
             select_save("")
             self.assertFalse(d.model.rows)
-            self.assertEqual(self.counts(d.source_facet), {"Skyrim save": 0})
-            self.assertEqual(self.counts(d.set_in_facet), {"Save game": 0})
+            self.assertEqual(self.counts(d.source_facet), with_zeros(SOURCE_OPTIONS, {}))
+            self.assertEqual(self.counts(d.set_in_facet), with_zeros(SET_IN_OPTIONS, {}))
             self.assertEqual(d.sources, {"Skyrim save"})
             self.assertEqual(d.set_ins, {"Save game"})
             ui.click(d.clear_filters_btn)
             self.assertEqual(len(d.model.rows), len(d.result.binds))
+
+    def test_file_disk_group_composes_persists_and_clears_independently(self):
+        store = ui.MemoryStore()
+        d = self.shown(self.open(store))
+        self.choose(d, "Set in", ["File/Disk", "Mod default"])
+        self.assertEqual(d.set_ins, {"File/Disk", "Mod default"})
+        self.assertEqual(len(d.model.rows), 19)
+        self.assertIn("File/Disk", ui.chip(d, "setin").toolTip())
+
+        self.choose(d, "Source", ["MCM keymap"])
+        self.assertEqual(set(d.model.rows), {4, 5, 6, 7, 8})
+        self.assertEqual(self.counts(d.set_in_facet)["File/Disk"], 5)
+        self.assertEqual(self.counts(d.set_in_facet)["Mod default"], 3)
+        previous = d.result
+        ui.click(d.rescan_btn)
+        ui.wait_for(
+            lambda: d.result is not previous and d.rescan_btn.isEnabled(), "disk-filtered rescan"
+        )
+        self.assertEqual(set(d.model.rows), {4, 5, 6, 7, 8})
+        d.accept()
+        self.assertEqual(store.data["set_in_filters"], ["File/Disk", "Mod default"])
+        again = self.shown(self.open(store))
+        self.assertEqual(again.set_ins, {"File/Disk", "Mod default"})
+        self.assertEqual(again.sources, {"MCM keymap"})
+        self.assertEqual(set(again.model.rows), {4, 5, 6, 7, 8})
+        self.remove(again, "setin")
+        self.assertFalse(again.set_ins)
+        self.assertEqual(again.sources, {"MCM keymap"})
+        self.assertEqual(set(again.model.rows), {4, 5, 6, 7, 8})
+        ui.click(again.clear_filters_btn)
+        self.assertEqual(len(again.model.rows), 19)
 
     def test_choices_persist_and_clear_survives_reopen(self):
         store = ui.MemoryStore()
