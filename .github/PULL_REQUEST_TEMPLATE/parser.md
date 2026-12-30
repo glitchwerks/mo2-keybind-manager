@@ -22,6 +22,7 @@ parent issues or outstanding live verification. -->
 - [ ] A bad file adds a warning instead of raising
 - [ ] `CHANGELOG.md` `[Unreleased]` updated
 - [ ] No real mod files or Bethesda files committed (synthetic fixtures only)
+- [ ] Sanitized the PR title, description, all discussion comments and reviews, committed content, and attached or linked evidence per `docs/CONTRIBUTING.md` (personal setup details and identifying artifacts stay local)
 
 ## Rollout
 

@@ -9,6 +9,17 @@ dependency links. Apply the relevant area labels. Open a draft PR on the first
 push. Link completed delivery work with `Closes #N` and partial work with
 `Refs #N`. Keep an issue open while required live verification is outstanding.
 
+## GitHub privacy
+
+Before posting to GitHub, sanitize issue, PR and review titles and descriptions,
+comments, committed content and attached or linked evidence. Keep personal
+modlists, mod order, load-order priorities, named per-mod observations from a
+personal setup, MO2 instance/profile or save identifiers, personal key
+bindings, and identifying paths, logs or screenshots out of GitHub. Keep raw
+evidence local. Public mod compatibility facts, synthetic examples and
+anonymized aggregate test results are allowed. Follow the
+[sanitization guidance](docs/CONTRIBUTING.md#sanitizing-github-content).
+
 ## Project purpose
 
 Keybind Manager is a Mod Organizer 2 (MO2) tool for Skyrim SE/AE. It lists

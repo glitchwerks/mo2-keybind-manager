@@ -50,4 +50,16 @@ body:
     id: logs
     attributes:
       label: Scan log or screenshot
-      description: Attach one if you have it, or write "none". Do not attach Bethesda or other copyrighted files.
+      description: Attach sanitized evidence if available, or write "none". Remove personal setup details and identifying information before uploading. Do not attach Bethesda or other copyrighted files.
+  - type: checkboxes
+    id: sanitized
+    attributes:
+      label: Evidence sanitization
+      description: >-
+        Keep personal modlists, mod order and load-order priorities, named
+        per-mod observations from personal setups, MO2 instances and profiles,
+        saves, personal key bindings, and identifying logs, paths and screenshots
+        out of GitHub. Public compatibility details and synthetic examples are welcome.
+      options:
+        - label: I sanitized the title, body and attached or linked evidence and will sanitize follow-up comments.
+          required: true

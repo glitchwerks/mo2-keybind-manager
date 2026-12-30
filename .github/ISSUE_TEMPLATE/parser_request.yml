@@ -5,11 +5,12 @@ labels: ["area: parsers"]
 body:
   - type: markdown
     attributes:
-      value: Do not attach Bethesda or other copyrighted files. Paste the few relevant lines instead.
+      value: Do not attach Bethesda or other copyrighted files. Paste only the few relevant lines, using synthetic or published example bind values.
   - type: input
     id: mod
     attributes:
       label: Mod or SKSE plugin name
+      description: Name the public mod or plugin whose configuration needs support.
     validations:
       required: true
   - type: input
@@ -30,7 +31,7 @@ body:
     id: lines
     attributes:
       label: Example bind lines
-      description: The lines that set a key, with their section header if INI.
+      description: Preserve the setting names and format with synthetic or published key values, and include their section header if INI.
       render: ini
     validations:
       required: true
@@ -38,4 +39,16 @@ body:
     id: notes
     attributes:
       label: Notes
-      description: How keys are written (DXScanCodes, names, modifiers) and what currently shows in the dialog.
+      description: How keys are written (DXScanCodes, names, modifiers) and a generic description of what currently shows in the dialog.
+  - type: checkboxes
+    id: sanitized
+    attributes:
+      label: Evidence sanitization
+      description: >-
+        Keep personal modlists, mod order and load-order priorities, named
+        per-mod observations from personal setups, MO2 instances and profiles,
+        saves, personal key bindings, and identifying logs, paths and screenshots
+        out of GitHub. Public compatibility details and synthetic examples are welcome.
+      options:
+        - label: I sanitized the title, body and attached or linked evidence and will sanitize follow-up comments.
+          required: true

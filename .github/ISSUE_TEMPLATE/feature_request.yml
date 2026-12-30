@@ -26,3 +26,15 @@ body:
     id: alternatives
     attributes:
       label: Alternatives considered
+  - type: checkboxes
+    id: sanitized
+    attributes:
+      label: Evidence sanitization
+      description: >-
+        Keep personal modlists, mod order and load-order priorities, named
+        per-mod observations from personal setups, MO2 instances and profiles,
+        saves, personal key bindings, and identifying logs, paths and screenshots
+        out of GitHub. Public compatibility details and synthetic examples are welcome.
+      options:
+        - label: I sanitized the title, body and attached or linked evidence and will sanitize follow-up comments.
+          required: true
