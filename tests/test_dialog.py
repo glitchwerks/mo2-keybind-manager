@@ -655,7 +655,10 @@ class TestDialog(unittest.TestCase):
         visibility_bar = d.visibility_dialog.tabs.tabBar()
         for i in range(visibility_bar.count()):
             text_width = visibility_bar.fontMetrics().horizontalAdvance(visibility_bar.tabText(i))
-            self.assertEqual(visibility_bar.tabRect(i).width() - text_width, 8)
+            # Qt's style and font metrics round fractional text widths differently.
+            surplus = visibility_bar.tabRect(i).width() - text_width
+            self.assertGreaterEqual(surplus, 8)
+            self.assertLessEqual(surplus, 10)
 
     def test_filter_tabs_keep_keyboard_navigation(self):
         d = self.shown(self.open())
