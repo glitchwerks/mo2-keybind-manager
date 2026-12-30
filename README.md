@@ -16,6 +16,8 @@ updates Magelight settings.
 [Version 1.5.0](CHANGELOG.md#150---2026-12-26) introduced summary filters
 and mod exclusions. [Version 1.6.0](CHANGELOG.md#160---2026-12-27) hides
 previously excluded mods. Open **Visibility → Mods** to show them again.
+[Version 1.7.0](CHANGELOG.md#170---2026-12-30) adds a searchable save browser,
+additional saved-key discovery, unified browsing filters and source provenance filters.
 
 ## Finding a conflict
 
@@ -54,7 +56,7 @@ them to one key table, and shows where the same key is claimed twice.
 Requires Mod Organizer 2.5 or later (PyQt6). Download the ZIPs you need from
 [Releases](https://github.com/glitchwerks/mo2-keybind-manager/releases).
 
-1. **MO2 plugin** — Close MO2 and extract `keybind-manager-1.6.0.zip` into
+1. **MO2 plugin** — Close MO2 and extract `keybind-manager-1.7.0.zip` into
    MO2's `plugins/` folder. Check that `plugins/keybind_manager/__init__.py`
    exists, then restart MO2 and open **Tools → Keybind Manager**.
 2. **Optional in-game viewer** — With Magelight UI 1.12.0 or newer installed,
@@ -520,7 +522,7 @@ deployed and the script exits 1. `--dry-run` previews every target.
 
 Deploy also writes a `BUILD` stamp into the installed folder: the git short SHA of the
 working copy, with `-dirty` appended if tracked files have uncommitted changes. The
-dialog title shows it (for example `Keybind Manager 1.6.0.0 · abc1234-dirty`), so you can
+dialog title shows it (for example `Keybind Manager 1.7.0.0 · abc1234-dirty`), so you can
 tell which build MO2 is running. Release zips have no `BUILD` file, so their title shows
 only the version.
 
