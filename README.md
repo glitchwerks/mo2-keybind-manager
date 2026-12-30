@@ -15,18 +15,20 @@ updates Magelight settings.
 
 [Version 1.5.0](CHANGELOG.md#150---2026-12-26) introduced summary filters
 and mod exclusions. [Version 1.6.0](CHANGELOG.md#160---2026-12-27) hides
-previously excluded mods. Open **Mods** in the left sidebar to show them again.
+previously excluded mods. Open **Visibility → Mods** to show them again.
 
 ## Finding a conflict
 
 1. Press **Ctrl+F** and enter `key:d` for D with any modifiers, or
    `key:d modifier:none` for D alone. Try `action:"open map"` or use
-   [the Keys popup](docs/design/key-filtering.md#keys-popup) to browse.
-2. Pick a mod under **Contexts** in the [sidebar](docs/design/context-sidebar.md).
-   Global rows can still appear because they can conflict with that mod. The eye or
-   **H** hides a context and recalculates conflicts. Filtering alone keeps
-   the summary counts intact.
-3. Select a row to compare its winning source and any overridden copies.
+   **Add filter → [Keys](docs/design/key-filtering.md#keys)** to browse.
+2. Use **Add filter → Scope** to pick a context or mod. Global rows can still
+   appear because they can conflict with that mod. Select a summary count or
+   add a device filter to narrow further. Active filter chips let you inspect
+   or remove each choice. **Clear filters** restores the visible results.
+3. Open **Visibility** to hide contexts or mods and recalculate conflicts.
+   Browsing filters leave summary counts intact.
+4. Select a row to compare its winning source and any overridden copies.
    For supported character-specific controls, [choose a save](#checking-a-saved-key)
    before interpreting the results.
 
@@ -72,26 +74,31 @@ save to check supported MCM controls and Extended Hotkey System assignments.
 
 ## Browsing contexts
 
-In the **Contexts** tab, right-click the tree and choose **Expand All** to
+In **Add filter → Scope**, right-click the tree and choose **Expand All** to
 see each context's mods, including Global. **Collapse All** leaves the
 context names visible.
 Use the arrow beside a context to change it individually. Your filters,
 selection and hidden contexts stay in place. Rescanning keeps the tree as
 you left it until you close the dialog.
 
-The **Mods** tab lists each mod once. Clear its checkbox to hide its bindings
-from the table, search, Keys popup and context tree across all contexts.
+Choose **Pin scope** to keep the tree beside the table. **Ctrl+B** toggles
+this pane. The same scope choices apply in both positions.
+
+**Visibility → Mods** lists each mod once. Clear its checkbox to hide its bindings
+from the table, search, Keys picker and scope tree across all contexts.
 Counts and conflicts update immediately. Check the box again to restore the
 mod in visible contexts. With the mod focused, **Space** or **X** toggles it.
+**Visibility → Contexts** lets you do the same for an entire context.
+Use **Restore all** to include all hidden contexts and mods again.
 
 MO2 remembers hidden mods. Hover over the footer count to see their names.
-Switching tabs keeps your filters and selection. If you hide the last
+Changing visibility keeps your browsing filters. If you hide the last
 selected mod, the tree returns to **All**. The viewer shortcut check still
 uses the full scan, and mod visibility leaves the in-game export unchanged.
 
 In the binding table, **Group by Key** shows compact headers with the key,
-device icon and binding count. Confirmed conflict groups have an emphasized
-header. Hover over a header for its full device name and conflict details.
+device icon and binding count. Conflict groups have a severity icon and accent.
+Hover over a header for its full device name and conflict details.
 **Group by Mod** shows the mod name and count.
 
 Click a group header to collapse or expand its rows, or focus it and use
@@ -102,6 +109,9 @@ Collapsing a group leaves its bindings in the totals and conflict checks.
 Jumping to a binding from the details pane opens its group automatically.
 
 ## Opening files
+
+The inspector groups binding, findings, context, source and overridden sources.
+Collapse it to give the table more room, then reopen it to return to the selected binding.
 
 **Open source file** opens a text source in VS Code at the recorded line
 when available. To use another editor, set
@@ -180,7 +190,7 @@ default may still be available.
 
 **Plugin default** shows the initial key from the winning quest record.
 For example, OBody NG 5.2.0 ships with **O**. Your character may use a different
-key. Enable **Assumed/Default Conflicts** to check for possible conflicts and
+key. Enable **Include assumed** to check for possible conflicts and
 overlaps when no save is selected or the save cannot confirm a key. For
 example, OBody's default **O** may overlap Open Animation Replacer's
 **LShift + O**. Select either row for details. The count beside the checkbox
@@ -230,7 +240,7 @@ Check the SKSE log to confirm the plugin loaded.
 ## Conflict levels
 
 Global bindings are checked against every visible context. Left and right
-modifiers count separately. **Conflicts only** includes warnings and excludes
+modifiers count separately. **Issues only** includes warnings and excludes
 rows marked solely as Same mod.
 
 Select a summary count for conflicts, overlap warnings, modifier warnings,
@@ -244,12 +254,12 @@ Other filters stay in effect, so the table may show fewer rows than the total.
 | Same mod | one owner for every bind in a conflict, overlap or modifier warning |
 | Overlap | same key and context, bare vs with modifiers (G vs LShift + G) |
 | Modifier warning | a bare key that another bind uses as its modifier |
-| Assumed | possible conflict or overlap involving a plugin default when **Assumed/Default Conflicts** is on |
+| Assumed | possible conflict or overlap involving a plugin default when **Include assumed** is on |
 | Unpaired | a modifier setting with no key to pair with |
 
 ## Setting a context yourself
 
-Use the detail pane for a single binding. Open **Contexts…** (**Ctrl+M**)
+Use the inspector for a single binding. Open **Tools → Context rules…** (**Ctrl+M**)
 for a mod-wide default that includes new bindings. Individual choices take
 precedence. **Use detected** in the pane removes the individual choice, so
 a mod-wide setting can still apply. Choose **Detected** on the mod row to
@@ -266,7 +276,7 @@ folder appears under Data in MO2. Press **F11** by default in Skyrim to browse b
 search actions or chords, and filter by context and device. The viewer remembers
 your choices per profile when local storage is available. **Reset** shows all visible bindings.
 
-With the companion enabled, **Viewer key…** in Keybind Manager checks the shortcut
+With the companion enabled, **Tools → Viewer key…** in Keybind Manager checks the shortcut
 against the full profile, including hidden contexts and modified chords. Type a
 key name to narrow the list or click **Capture key** and press a key. **Esc**
 cancels capture. [Magelight's viewer shortcuts](https://github.com/Severause/MagelightUI/blob/main/docs/TROUBLESHOOTING.md#magelightjson)
@@ -395,10 +405,12 @@ fail. A failed assertion counts as exercised. Missing and skipped checks
 do not. Checks 05 and 06 require complete key cells at 1280 px with the
 sidebar open and collapsed, and at 1800 px with the sidebar open (#81).
 Check 12 also verifies the rendered gap between mod names and checkboxes
-at 140 px and 290 px sidebar widths (#85). The Python 3.11 CI job uses
+at 140 px and 290 px list widths (#85). The Python 3.11 CI job uses
 PyQt6 and Qt 6.7.1 to reproduce the MO2 layout. The other jobs use current
 PyQt6 releases.
 Additional 1.4 checks cover the context tree and viewer shortcut picker.
+Additional #113 checks cover the unified filter chooser, pinned scope,
+visibility, Clear filters and the inspector.
 
 Before each release, [review UI automation candidates](docs/CONTRIBUTING.md#review-ui-automation-candidates).
 Compare new interactions and manual test results with existing coverage,

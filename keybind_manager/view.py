@@ -499,7 +499,7 @@ def modifier_note(b: Keybind, result: ScanResult) -> str:
     for f in marks(b, result):
         if f.severity is Severity.MODIFIER_WARNING:
             n = len(f.bind_ids) - 1
-            return f"Modifier warning: also the modifier in {n} combo{'s' * (n != 1)}"
+            return f"Also modifier in {n} combo{'s' * (n != 1)}"
     return ""
 
 
@@ -891,23 +891,19 @@ def detail(b: Keybind, result: ScanResult) -> Detail:
     grid = [
         ("Key code", code),
         ("Modifier", modifier),
+        ("Status", b.status.value),
         ("Context", context_text(b)),
         ("Source", f"{src.kind} · {filename}"),
-        (
-            "Set in",
-            src.set_in.value
-            if b.status is BindStatus.SET_IN_GAME
-            else f"{src.set_in.value} · {b.status.value}",
-        ),
+        ("Set in", src.set_in.value),
         ("Setting", src.setting),
         ("Value", src.raw_value or "—"),
     ]
     if b.behavior_note:
-        grid.insert(4, ("Behavior", b.behavior_note))
+        grid.insert(3, ("Behavior", b.behavior_note))
     if src.set_in is SetIn.PLUGIN_DEFAULT:
-        grid.insert(4, ("Winning mod", src.origin))
+        grid.insert(-2, ("Winning mod", src.origin))
     elif src.set_in is SetIn.SAVE:
-        grid.insert(4, ("Profile", src.origin))
+        grid.insert(-2, ("Profile", src.origin))
     layers = [
         f"{r.origin} · {r.set_in.value}"
         + (

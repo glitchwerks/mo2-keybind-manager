@@ -79,6 +79,17 @@ class TestReport(unittest.TestCase):
         self.assertIn("| 26 | fail |", report)
         self.assertIn("F11 clipped", report)
 
+    def test_unified_ui_failure_blocks_additional_feature_checks(self):
+        results = {name: ("pass", "") for name in checks.TESTS}
+        results["test_clear_filters_keeps_visibility_grouping_and_assumptions"] = (
+            "fail",
+            "Clear changed analysis visibility",
+        )
+        report, ok = checks.report("1", "abc", results)
+        self.assertFalse(ok)
+        self.assertIn("113-unified-ui — fail", report)
+        self.assertIn("Clear changed analysis visibility", report)
+
     def test_assertion_failure_is_not_a_pass(self):
         class Example(unittest.TestCase):
             def test_example(self):

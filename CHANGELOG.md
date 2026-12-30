@@ -15,6 +15,14 @@ All notable changes to this project are documented here. This project adheres to
   auto-properties. Show recovered keys, explicit clears, source evidence and
   partial coverage in the dialog (#103).
 
+### Changed
+
+- Unified browsing controls with search, an Add filter chooser for scope,
+  keys, device and findings, removable active filter chips, and Clear filters.
+  Pin scope when useful and manage context and mod exclusions in a separate
+  Visibility window. Compact toolbar, quieter result rows and a collapsible
+  inspector with fixed source actions make more space for bindings (#113).
+
 ## [1.6.0] - 2026-12-27
 
 ### Changed

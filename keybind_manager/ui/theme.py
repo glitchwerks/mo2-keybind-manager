@@ -57,19 +57,15 @@ PALETTE = {
     "danger": "#e5534b",
     "ember": "#ffb454",
     "ember_bg": "#3d2a0e",
-    "ember_head": "#59380f",
-    "ember_row": "#2b2416",
     "ember_text": "#ffcf8f",
     "ember_border": "#a8732a",
     "magicka": "#7fa7f0",
     "magicka_bg": "#172540",
-    "magicka_row": "#141d2e",
     "magicka_text": "#cfdcf8",
     "magicka_pill": "#a9c2f2",
     "magicka_note": "#a9bbe0",
     "stamina": "#8fc26a",
     "stamina_bg": "#1c2b16",
-    "stamina_row": "#161f12",
     "stamina_text": "#cde6b8",
     "stamina_note": "#b2d69a",
     "chip_border": "#3f5f9e",
@@ -77,14 +73,14 @@ PALETTE = {
     "chip_fg": "#c4d6fa",
 }
 
-# Severity -> (icon colour, header/callout background, header text, row tint)
+# Severity -> (icon colour, callout background, callout text).
 SEVERITY = {
-    Severity.CONFLICT: ("ember", "ember_bg", "ember_text", "ember_row"),
-    Severity.OVERLAP: ("magicka", "magicka_bg", "magicka_text", "magicka_row"),
-    Severity.MODIFIER_WARNING: ("stamina", "stamina_bg", "stamina_text", "stamina_row"),
-    Severity.UNPAIRED: ("mute", "head", "soft", None),
-    Severity.SAME_MOD: ("mute", "head", "soft", None),
-    Severity.ASSUMED: ("gold", "badge_gold", "gold_hi", None),
+    Severity.CONFLICT: ("ember", "ember_bg", "ember_text"),
+    Severity.OVERLAP: ("magicka", "magicka_bg", "magicka_text"),
+    Severity.MODIFIER_WARNING: ("stamina", "stamina_bg", "stamina_text"),
+    Severity.UNPAIRED: ("mute", "head", "soft"),
+    Severity.SAME_MOD: ("mute", "head", "soft"),
+    Severity.ASSUMED: ("gold", "badge_gold", "gold_hi"),
 }
 ICONS = {
     Severity.CONFLICT: "conflict",
@@ -132,7 +128,8 @@ def load_fonts() -> None:
 # darker fill, focus = a FOCUS_W gold ring (replaces the border; padding gives the
 # difference back so nothing shifts), disabled = muted text on a plain fill.
 QSS = """
-QDialog#KeybindDialog, QDialog#detailsBox, QDialog#modContexts {{ background: {ground}; }}
+QDialog#KeybindDialog, QDialog#detailsBox, QDialog#modContexts,
+QDialog#filterPanel, QDialog#visibilityDialog {{ background: {ground}; }}
 QLabel#modBadge {{ background: {badge_gold}; color: {gold_hi}; border-radius: {radius}px;
   padding: 0 {sp_s}px; font-size: {fs_xs}px; }}
 QWidget {{ color: {bone}; }}
@@ -158,6 +155,7 @@ QPushButton#primary:pressed {{ background: {gold_lo}; }}
 QPushButton#primary:disabled {{ background: {raised}; color: {mute}; }}
 QPushButton[active="true"] {{ border-color: {gold}; color: {gold_hi}; }}
 QFrame#keysPopup {{ background: {panel}; border: {border}px solid {line_hi}; }}
+QFrame#keysPopup[embedded="true"] {{ border: 0; }}
 QPushButton#small {{ font-size: {fs_xs}px; padding: 0 {sp_s}px; }}
 QPushButton#small:focus {{ padding: 0 {sp_s_f}px; }}
 QFrame#segments {{ border: {border}px solid {line_hi}; border-radius: {radius}px;
@@ -207,18 +205,37 @@ QPushButton#modifierButton:checked:pressed {{ background: {gold_lo}; }}
 QLabel#jumpHead {{ color: {stamina_text}; font-weight: 700; }}
 QLabel#jumpRow {{ color: {bone}; }}
 QLabel#jumpRow:hover {{ color: {gold_hi}; text-decoration: underline; }}
-QLabel#pill {{ padding: {sp_xs}px {sp_m}px; border-radius: {radius}px; background: {raised};
+QLabel#pill {{ padding: {sp_xs}px {sp_s}px; background: transparent;
   color: {soft}; }}
-QPushButton#pill[tone="conflict"]:!checked {{ background: {ember_bg}; color: {ember}; }}
-QPushButton#pill[tone="overlap"]:!checked {{ background: {magicka_bg}; color: {magicka_pill}; }}
-QPushButton#pill[tone="modifier"]:!checked {{ background: {stamina_bg}; color: {stamina_text}; }}
-QPushButton#pill[tone="muted"]:!checked {{ background: {pill_muted}; color: {dim}; }}
+QPushButton#pill:!checked {{ background: transparent; }}
+QPushButton#pill[tone="conflict"]:!checked {{ color: {ember}; }}
+QPushButton#pill[tone="overlap"]:!checked {{ color: {magicka_pill}; }}
+QPushButton#pill[tone="modifier"]:!checked {{ color: {stamina_text}; }}
+QPushButton#pill[tone="muted"]:!checked {{ color: {dim}; }}
 QPushButton#pill {{ margin: 0; padding: 0 {sp_s}px; border-color: {line_hi}; }}
-QPushButton#pill:hover {{ border-color: {gold}; }}
+QPushButton#pill:hover {{ border-color: {gold}; background: {hover}; }}
 QPushButton#pill:focus {{ border: {focus_w}px solid {gold_hi}; padding: 0 {sp_s_f}px; }}
 QPushButton#pill:checked {{ background: {gold}; color: {ink}; border-color: {gold_hi}; }}
 QPushButton#pill:checked:focus {{ border-color: {ink}; }}
 QLabel#pill[stale="true"], QPushButton#pill[stale="true"] {{ background: {panel}; color: {mute}; }}
+QPushButton#filterChip {{ background: {head}; color: {soft}; padding: 0 {sp_s}px;
+  border-top-right-radius: 0; border-bottom-right-radius: 0; }}
+QPushButton#filterChip:hover {{ background: {hover}; }}
+QPushButton#filterChip:focus {{ padding: 0 {sp_s_f}px; }}
+QToolButton#filterChipRemove, QToolButton#queryHelp {{ background: {head}; color: {soft};
+  border: {border}px solid {line_hi}; border-radius: {radius}px; padding: 0;
+  min-width: {ctl_in}px; min-height: {ctl_in}px; font-size: {fs_lg}px; }}
+QToolButton#filterChipRemove {{ border-top-left-radius: 0; border-bottom-left-radius: 0;
+  border-left: 0; }}
+QToolButton#filterChipRemove:hover, QToolButton#queryHelp:hover {{ background: {hover};
+  border-color: {gold}; color: {bone}; }}
+QToolButton#filterChipRemove:focus, QToolButton#queryHelp:focus {{
+  border: {focus_w}px solid {gold_hi}; min-height: {ctl_f}px; min-width: {ctl_f}px; }}
+QToolButton#filterChipRemove:pressed, QToolButton#queryHelp:pressed {{ background: {well}; }}
+QMenu {{ background: {panel}; color: {bone}; border: {border}px solid {line_hi}; }}
+QMenu::item {{ padding: {sp_s}px {sp_xl}px; }}
+QMenu::item:selected {{ background: {select}; color: {bone}; }}
+QMenu::item:disabled {{ color: {mute}; }}
 QLineEdit {{ background: {well}; border: {border}px solid {line_hi}; border-radius: {radius}px;
   padding: 0 {sp_s}px; min-height: {ctl_in}px; selection-background-color: {select};
   placeholder-text-color: {mute}; }}
@@ -237,7 +254,8 @@ QLineEdit#path {{ font-family: "{mono}", monospace; font-size: {fs_xs}px; color:
   border-color: {line}; }}
 QLineEdit#path:focus {{ border-color: {gold}; }}
 QLabel#actionName {{ font-size: {fs_lg}px; font-weight: 600; }}
-QLabel#gridMono {{ font-family: "{mono}", monospace; font-size: {fs_xs}px; }}
+QTextEdit#gridMono {{ font-family: "{mono}", monospace; font-size: {fs_xs}px;
+  background: transparent; border: 0; padding: 0; selection-background-color: {select}; }}
 QTreeView {{ background: {ground}; border: 0; border-top: {border}px solid {line}; outline: 0; }}
 QTreeView::item {{ background: transparent; border: 0; }}
 QTreeView#contextSidebar {{ background: {panel}; border-top: {border}px solid {line};
@@ -248,12 +266,16 @@ QTabWidget#sidebarTabs QTabBar::tab {{ background: {head}; color: {dim}; margin:
 QTabWidget#sidebarTabs QTabBar::tab:hover {{ background: {hover}; color: {bone}; }}
 QTabWidget#sidebarTabs QTabBar::tab:selected {{ background: {panel}; color: {gold_hi};
   border-bottom-color: {gold}; }}
-QListWidget#modVisibility {{ background: {panel}; color: {soft}; border: 0;
+QListWidget#modVisibility, QListWidget#contextVisibility, QListWidget#findingCategories {{
+  background: {panel}; color: {soft}; border: 0;
   border-right: {border}px solid {line}; outline: 0; }}
 /* Qt 6.7 needs a styled item background to honor padding when painting the label. */
-QListWidget#modVisibility::item {{ background: {panel}; padding: {sp_xs}px {sp_s}px; }}
-QListWidget#modVisibility::item:hover {{ background: {hover}; }}
-QListWidget#modVisibility::item:selected {{ background: {select}; color: {bone}; }}
+QListWidget#modVisibility::item, QListWidget#contextVisibility::item,
+QListWidget#findingCategories::item {{ background: {panel}; padding: {sp_xs}px {sp_s}px; }}
+QListWidget#modVisibility::item:hover, QListWidget#contextVisibility::item:hover,
+QListWidget#findingCategories::item:hover {{ background: {hover}; }}
+QListWidget#modVisibility::item:selected, QListWidget#contextVisibility::item:selected,
+QListWidget#findingCategories::item:selected {{ background: {select}; color: {bone}; }}
 QListWidget#modVisibility::indicator {{ left: 0; width: {indicator}px; height: {indicator}px;
   border: {border}px solid {line_hi}; border-radius: {radius}px; background: {well}; }}
 QListWidget#modVisibility::indicator:checked {{ background: {gold}; border-color: {gold}; }}
@@ -263,8 +285,11 @@ QHeaderView::section {{ background: {head}; color: {dim}; border: 0;
   font-weight: 600; }}
 QHeaderView::section:hover {{ background: {raised}; color: {bone}; }}
 QHeaderView::section:pressed {{ background: {well}; color: {gold_hi}; }}
-QHeaderView::up-arrow, QHeaderView::down-arrow {{ width: 0; height: 0; }}  /* arrow is in the label */
+QHeaderView::up-arrow, QHeaderView::down-arrow {{ width: 0; height: 0; }}
 QFrame#detail {{ background: {panel}; border-left: {border}px solid {line}; }}
+QFrame#detailSection, QFrame#detailActions {{ border-top: {border}px solid {line}; }}
+QLabel#detailSectionHead {{ color: {gold}; font-family: "{heading}", serif;
+  font-size: {fs_xs}px; font-weight: 700; }}
 QLabel#detailHead {{ font-family: "{heading}", serif; font-size: {fs_xs}px; font-weight: 700;
   color: {gold}; }}
 QLabel#gridKey, QLabel#caption {{ color: {mute}; }}
@@ -275,15 +300,15 @@ QLabel#callout[tone="overlap"] {{ background: {magicka_bg}; color: {magicka_text
 QLabel#callout[tone="modifier"] {{ background: {stamina_bg}; color: {stamina_text}; }}
 QLabel#callout[tone="muted"] {{ background: {raised}; color: {soft}; }}
 QLabel#notice {{ color: {ember}; }}
-QFrame#reserved {{ border: {border}px dashed {rule}; border-radius: {radius}px; }}
 QFrame#footer {{ background: {panel}; border-top: {border}px solid {line}; }}
 QLabel#selectionText {{ color: {soft}; font-size: {fs_sm}px; }}
 QLabel#footerText {{ color: {dim}; font-size: {fs_sm}px; }}
 QLabel#empty {{ color: {mute}; font-size: {fs_md}px; }}
 QSplitter::handle {{ background: {line}; }}
-QToolButton#sidebarToggle {{ background: {panel}; border: 0; border-right: {border}px solid {line};
-  border-radius: 0; padding: 0; }}
-QToolButton#sidebarToggle:hover {{ background: {hover}; }}
+QToolButton#sidebarToggle {{ background: {panel}; color: {soft};
+  border: {border}px solid {line_hi}; border-radius: {radius}px; padding: 0;
+  min-width: {sp_xl}px; min-height: {sp_xl}px; font-size: {fs_lg}px; }}
+QToolButton#sidebarToggle:hover {{ background: {hover}; border-color: {gold}; }}
 QToolButton#sidebarToggle:pressed {{ background: {well}; }}
 QToolButton#sidebarToggle:focus {{ border: {focus_w}px solid {gold_hi}; }}
 QScrollArea {{ border: 0; background: transparent; }}

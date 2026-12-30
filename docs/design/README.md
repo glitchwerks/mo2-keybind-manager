@@ -111,7 +111,7 @@ and issue [#103](https://github.com/glitchwerks/mo2-keybind-manager/issues/103).
    a **Same mod** note. A separate pass reports unpaired modifiers even though
    they lack a chord (`keybind_manager/model.py:L29-L45` and `L111-L113`,
    `keybind_manager/conflicts.py:L28-L110`).
-4. With **Assumed/Default Conflicts** enabled, the dialog checks included mods again
+4. With **Include assumed** enabled, the dialog checks included mods again
    with plugin defaults included. It adds only conflicts and overlaps involving
    those defaults, with a separate count. Saved keys and explicit clears still
    take precedence (#50, `keybind_manager/view.py:L271-L300`,
@@ -121,9 +121,9 @@ and issue [#103](https://github.com/glitchwerks/mo2-keybind-manager/issues/103).
 
 | View | Scope |
 | --- | --- |
-| [Sidebar](context-sidebar.md) and summary | Hiding a context removes its rows. Hiding a mod removes its bindings across contexts before both conflict passes. The Mods tab uses the full scan so hidden mods remain available for restoration (#77). |
-| [Table and Keys popup](key-filtering.md) | Selecting a summary count narrows the rows alongside the other filters. The summary and conflict calculation stay intact (#66). |
-| Mod contexts and Viewer key | Both use the full dialog scan, including hidden contexts and mods. Shortcut checks consider eligible keys and modifiers, including supported saved keys. |
+| [Visibility](context-sidebar.md) and summary | Hiding a context removes its bindings. Hiding a mod removes its bindings across contexts before both conflict passes. The Visibility dialog uses the full scan so hidden mods remain available for restoration (#77, #113). |
+| [Table and Add filter](key-filtering.md) | Selecting scope, keys, device or a finding narrows the rows alongside the search query. The summary and conflict calculation stay intact. Filter chips expose and clear browsing state (#66, #113). |
+| Context rules and Viewer key | Both use the full dialog scan, including hidden contexts and mods. Shortcut checks consider eligible keys and modifiers, including supported saved keys. |
 | In-game viewer | Uses eligible chords from the launch scan after applying overrides and excluding hidden contexts. It cannot see the dialog's save or table filters. |
 
 Table groups use their key code or mod name as an identity within the
