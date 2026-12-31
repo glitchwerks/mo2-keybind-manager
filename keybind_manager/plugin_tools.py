@@ -11,6 +11,10 @@ VERSION = mobase.VersionInfo(1, 7, 0)
 LOG = logging.getLogger(__name__)
 
 
+class _LaunchSaveChanged(ValueError):
+    """The selected save is no longer the one used by the launch scan."""
+
+
 class KeybindManagerTool(mobase.IPluginTool):
     def __init__(self):
         super().__init__()
@@ -32,7 +36,6 @@ class KeybindManagerTool(mobase.IPluginTool):
                 return True
             from .vfs import OrganizerVfs, profile_saves
             from .viewer import (
-                EXPORT,
                 MANIFEST,
                 SAVE_CHOICES,
                 SAVE_UNAVAILABLE,
@@ -41,6 +44,7 @@ class KeybindManagerTool(mobase.IPluginTool):
                 publish,
                 resolve_save,
                 save_choice,
+                save_revision,
                 saved_revision,
                 with_save_choice,
             )
@@ -48,41 +52,78 @@ class KeybindManagerTool(mobase.IPluginTool):
             organizer = self._organizer
             if not organizer.getFileOrigins(MANIFEST):
                 return True
-            root = Path(organizer.overwritePath())
-            if not root.is_absolute():
-                raise ValueError("Missing absolute MO2 Overwrite path")
-            try:
-                store = _PersistentStore(organizer, self.name())
-                profile = organizer.profileName()
-                choices = store.get(SAVE_CHOICES, "")
-                choice = save_choice(choices, profile)
-                revision = saved_revision(choices, profile)
-                selected = notice = ""
-                if choice:
-                    try:
-                        selected = resolve_save(profile_saves(organizer, profile), choice, revision)
-                    except (OSError, ValueError):
-                        selected = ""
-                    if not selected:
-                        notice = SAVE_UNAVAILABLE
-                data = export_data(
+            profile = organizer.profileName()
+            target = self._viewer_target(profile)
+
+            def validate_target():
+                if not organizer.getFileOrigins(MANIFEST):
+                    raise ValueError("Viewer companion no longer enabled for launch.")
+                if self._viewer_target(profile) != target:
+                    raise ValueError("Viewer output changed during launch scan.")
+
+            def resolve_choice():
+                try:
+                    return resolve_save(profile_saves(organizer, profile), choice, revision)
+                except (OSError, ValueError):
+                    return ""
+
+            def refresh(path, notice):
+                validate_target()
+                return export_data(
                     OrganizerVfs(organizer),
                     profile,
                     store.get("context_overrides", ""),
                     store.get("hidden_contexts", ""),
                     hidden_mods=store.get("excluded_mods", ""),
-                    save_path=selected,
+                    save_path=path,
                     notice=notice,
                     expected_revision=revision,
                 )
-                if organizer.profileName() != profile:
-                    raise ValueError("Profile changed during viewer scan.")
-                if choice and data["snapshot"]["mode"] == "profile":
-                    store.set(SAVE_CHOICES, with_save_choice(choices, profile, ""))
+
+            failed = {"schema": SCHEMA, "unavailable": True, "reason": "scan_failed"}
+            try:
+                store = _PersistentStore(organizer, self.name())
+                choices = store.get(SAVE_CHOICES, "")
+                choice = save_choice(choices, profile)
+                revision = saved_revision(choices, profile)
+                selected = resolve_choice() if choice else ""
+                data = refresh(selected, SAVE_UNAVAILABLE if choice and not selected else "")
             except Exception:
                 LOG.exception("Keybind Manager viewer scan failed")
-                data = {"schema": SCHEMA, "unavailable": True, "reason": "scan_failed"}
-            publish(root / EXPORT, data)
+                publish(target, failed, validate=validate_target)
+                return True
+
+            def validate_selected():
+                validate_target()
+                current = resolve_choice()
+                validate_target()
+                if current != selected or save_revision(selected) != revision:
+                    raise _LaunchSaveChanged("Selected save changed during viewer publication.")
+
+            if data["snapshot"]["mode"] == "save":
+                try:
+                    publish(target, data, validate=validate_selected)
+                    return True
+                except _LaunchSaveChanged:
+                    try:
+                        data = refresh("", SAVE_UNAVAILABLE)
+                    except Exception:
+                        LOG.exception("Keybind Manager viewer fallback scan failed")
+                        data = failed
+            validate_target()
+            if choice:
+                try:
+                    current = store.get(SAVE_CHOICES, "")
+                    if (
+                        save_choice(current, profile) == choice
+                        and saved_revision(current, profile) == revision
+                    ):
+                        store.set(SAVE_CHOICES, with_save_choice(current, profile, ""))
+                except Exception:
+                    # The stale choice can be retried on the next launch, but its
+                    # persistence failure must not suppress this safe fallback.
+                    LOG.exception("Cannot clear unavailable Keybind Manager viewer save choice")
+            publish(target, data, validate=validate_target)
         except Exception:
             LOG.exception("Cannot refresh Keybind Manager viewer. Previous data may remain.")
         return True
@@ -137,7 +178,7 @@ class KeybindManagerTool(mobase.IPluginTool):
             != selected
         ):
             raise ValueError("Selected save is no longer available. Rescan first.")
-        if selected and not save_readable(result, selected):
+        if selected and not save_readable(selected):
             raise ValueError("Selected save could not be read. Rescan or clear it.")
         store = _PersistentStore(organizer, self.name())
         previous = store.get(SAVE_CHOICES, "")
@@ -172,8 +213,6 @@ class KeybindManagerTool(mobase.IPluginTool):
         )
 
         organizer = self._organizer
-        if organizer.profileName() != profile:
-            raise ValueError("Profile changed. Reopen Keybind Manager.")
         store = _PersistentStore(organizer, self.name())
         choices = store.get(SAVE_CHOICES, "")
         choice = save_choice(choices, profile)
@@ -182,13 +221,18 @@ class KeybindManagerTool(mobase.IPluginTool):
             and saved_revision(choices, profile) == save_revision(selected)
         ):
             return
-        if organizer.profileName() != profile:
-            raise ValueError("Profile changed. Reopen Keybind Manager.")
         store.set(SAVE_CHOICES, with_save_choice(choices, profile, ""))
-        if organizer.getFileOrigins(MANIFEST):
+        if organizer.profileName() == profile and organizer.getFileOrigins(MANIFEST):
+            target = self._viewer_target(profile)
+
+            def validate():
+                if self._viewer_target(profile) != target:
+                    raise ValueError("Viewer output changed. Reopen Keybind Manager.")
+
             publish(
-                self._viewer_target(profile),
+                target,
                 {"schema": SCHEMA, "unavailable": True, "reason": "selection_changed"},
+                validate=validate,
             )
 
     def name(self) -> str:

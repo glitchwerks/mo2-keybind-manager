@@ -15,6 +15,7 @@ from . import view
 from .keycodes import label
 from .model import BindStatus, ScanResult, SetIn
 from .parsers.ess import read_save
+from .parsers.save_keys import validate_papyrus
 from .scanner import load_overrides, reapply, scan
 from .snapshot import capture
 from .vfs import Vfs
@@ -108,16 +109,14 @@ def save_revision(path: str) -> str | None:
         return None
 
 
-def save_readable(result: ScanResult, path: str) -> bool:
-    """Check ESS readability when the scanner has no recovered ESS-backed values."""
-    if any(b.source.set_in is SetIn.SAVE and b.source.real_path == path for b in result.binds):
-        return True
+def save_readable(path: str) -> bool:
+    """Validate ESS and supported Papyrus structures independently of recovered rows."""
     try:
-        read_save(path)
+        validate_papyrus(read_save(path))
     except ValueError as exc:
         # A parsed ESS without Papyrus state has no supported Papyrus values.
         return str(exc) == "no Papyrus data in save"
-    except (OSError, struct.error, zlib.error):
+    except (OSError, IndexError, struct.error, zlib.error):
         return False
     return True
 
@@ -204,7 +203,7 @@ def export_data(
     result = scan(
         capture(vfs, include_save_sources=bool(save_path)), save_path=save_path, profile=profile
     )
-    if save_path and (not save_readable(result, save_path) or save_revision(save_path) != revision):
+    if save_path and (not save_readable(save_path) or save_revision(save_path) != revision):
         save_path, notice = "", SAVE_UNAVAILABLE
         result = scan(capture(vfs))
     effective = reapply(result, load_overrides(overrides))

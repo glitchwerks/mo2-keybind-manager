@@ -37,8 +37,8 @@ creates three files in `dist/` (`tools/package_viewer.py:L16-L68`,
 
 1. Browse saves in Keybind Manager and use the selected save. Wait for the scan to finish.
 2. Choose **Tools → Publish selected save to viewer**. The dialog publishes the successful scan and remembers the selection for this profile. The viewer displays the save caption, profile, UTC publication time and coverage. The current loaded save remains unknown.
-3. Launch through MO2. The callback checks the published filename uniquely against the active profile's save inventory and verifies the file/co-save revision before rescanning. Missing, unreadable, ambiguous or changed saves fall back to profile-only data with a notice.
-4. Changing or clearing the desktop selection invalidates the prior save publication. With no save selected, choose **Tools → Publish profile-only snapshot to viewer** to publish immediately. The save browser's transient selection is separate from the remembered publication choice.
+3. Launch through MO2. The callback checks the published filename uniquely against the active profile's save inventory and verifies the file/co-save revision before rescanning and before replacing the export. Missing, structurally unreadable, ambiguous or changed saves fall back to profile-only data with a notice. A valid save with no recovered controls remains a selected save snapshot.
+4. Changing or clearing the desktop selection invalidates the prior save publication for that dialog's profile. With no save selected, choose **Tools → Publish profile-only snapshot to viewer** to publish immediately. The save browser's transient selection is separate from the remembered publication choice.
 
 ## Controls
 

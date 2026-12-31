@@ -385,6 +385,18 @@ class TestPapyrusMembers(unittest.TestCase):
                 self.assertIsNone(result.value)
                 self.assertEqual(result.reason, save_keys.MemberIssue.MALFORMED_SAVE)
 
+    def test_validate_papyrus_reads_array_data_even_without_member_queries(self):
+        source = papyrus_save(
+            [("Leaf", "", [("Keys", "Int[]")])],
+            [(10, "Leaf", 1)],
+            [(10, [(13, 99)])],
+            arrays=[(99, 3, [(3, 42)])],
+        )
+        save_keys.validate_papyrus(source)
+        corrupt = Save(source.plugins, source.forms, source.papyrus[:-1])
+        with self.assertRaises(ValueError):
+            save_keys.validate_papyrus(corrupt)
+
     def test_impossible_definition_count_is_rejected_before_indexing(self):
         source = example_save()
         reader = Reader(source.papyrus)

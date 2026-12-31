@@ -76,6 +76,21 @@ test('schema 2 rejects missing or contradictory identity, rows and coverage', ()
   ]) assert.throws(() => viewer.validate(invalid), /Incompatible key list/);
 });
 
+test('rejects impossible UTC calendar dates in both export schemas', () => {
+  for (const base of [payload, saved]) {
+    for (const generatedUtc of ['2026-02-30T00:00:00Z', '2026-02-29T00:00:00+00:00',
+      '2026-04-31T00:00:00Z', '2026-12-30T24:00:00Z', '2026-12-30T12:00:00-05:00',
+      '2026-12-30T12:00:00']) {
+      assert.throws(() => viewer.validate({...base, generatedUtc}), /Incompatible key list/, generatedUtc);
+    }
+    for (const generatedUtc of ['2024-02-29T12:34:56Z', '2024-02-29T12:34:56.123456+00:00']) {
+      const data = {...base, generatedUtc};
+      assert.deepEqual(viewer.validate(data), data);
+      assert.equal(viewer.snapshotDetails(data).time, 'Generated: 2024-02-29 12:34:56 UTC');
+    }
+  }
+});
+
 test('unavailable markers explain a failed scan or changed selection', async () => {
   for (const [reason, message] of [['scan_failed', /scan failed/], ['selection_changed', /selection changed/]]) {
     const host = {files: {read: async () => JSON.stringify({schema: 2, unavailable: true, reason})}};

@@ -4,8 +4,13 @@ const coverageFields = ["total", "active", "unbound", "other", "saved", "hidden"
   "unread", "partial", "skipped", "warnings"];
 const string = value => typeof value === "string";
 const hasText = value => string(value) && value.trim().length > 0;
-const utcTime = value => string(value) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)$/.test(value)
-  && Number.isFinite(Date.parse(value));
+function utcTime(value) {
+  if (!string(value) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)$/.test(value)) return false;
+  const timestamp = Date.parse(value);
+  // Date.parse can normalize nonexistent dates. Require the original UTC calendar time.
+  return Number.isFinite(timestamp)
+    && new Date(timestamp).toISOString().slice(0, 19) === value.slice(0, 19);
+}
 
 function validBinding(row) {
   return row && [row.mod, row.action, row.context, row.device].every(string)
