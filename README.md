@@ -111,10 +111,13 @@ Changing visibility keeps your browsing filters. If you hide the last
 selected mod, the tree returns to **All**. The viewer shortcut check still
 uses the full scan, and mod visibility leaves the in-game export unchanged.
 
-In the binding table, **Group by Key** shows compact headers with the key,
-device icon and binding count. Conflict groups have a severity icon and accent.
-Hover over a header for its full device name and conflict details.
-**Group by Mod** shows the mod name and count.
+In the binding table, **Group by Key** shows the base key and numeric code once
+per header, with a device icon and binding count. Each binding row shows its
+modifier chips (or **No modifiers**) alongside the mod and action. Conflict
+groups have a severity icon and accent. Hover over a header for its full device
+name and conflict details. Unpaired and unbound rows retain their status, and
+the inspector shows the selected binding's complete chord and code.
+**Group by Mod** and **None** show complete chords and codes in every row.
 
 Click a group header to collapse or expand its rows, or focus it and use
 **Space**, **Enter** or the left and right arrow keys. Right-click the table

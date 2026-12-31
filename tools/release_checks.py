@@ -17,6 +17,7 @@ TESTS = {
     "test_checked_summary_keeps_label_space_and_highlight_under_host_theme": (4, 5, 6, 7),
     "test_key_column_fits_long_chords_and_codes_even_after_filtering": (5, 6),
     "test_release_rendered_key_cells": (5, 6),
+    "test_grouped_key_cells_render_only_modifiers_and_special_statuses": (5, 6),
     "test_default_width_keeps_long_keys_and_readable_text_columns": (5, 6),
     "test_release_owner_across_contexts": (12, 14, 18),
     "test_release_mod_labels_clear_checkboxes": (12,),

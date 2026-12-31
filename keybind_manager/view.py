@@ -799,8 +799,21 @@ class Group:
     tooltip: str = ""
 
     @property
+    def key_code(self) -> int | None:
+        """The base code for a numeric key group, or None for other groups."""
+        if self.identity and self.identity[0] == "Key" and isinstance(self.identity[1], int):
+            return self.identity[1]
+        return None
+
+    @property
+    def heading(self) -> str:
+        """Use the base label and code together in the displayed group header."""
+        code = self.key_code
+        return self.title if code is None else f"{self.title} · {code}"
+
+    @property
     def accessible_text(self) -> str:
-        parts = [self.title, self.device, self.sub]
+        parts = [self.heading, self.device, self.sub]
         if self.severity is Severity.CONFLICT:
             parts.append("Conflict")
         return ", ".join(part for part in parts if part)
@@ -869,11 +882,10 @@ def group(
             title = k
             n = sum(row_severity(b, result) is Severity.CONFLICT for b in members)
             details = sub + (f" · {n} in conflict" if n else "")
-        heading = f"{title} ({device})" if device else title
-        tooltip = f"{heading}\n{details}"
-        groups.append(
-            (k, Group(title, sub, _worst(members, result), members, (by, k), device, tooltip))
-        )
+        g = Group(title, sub, _worst(members, result), members, (by, k), device)
+        heading = f"{g.heading} ({device})" if device else g.heading
+        g.tooltip = f"{heading}\n{details}"
+        groups.append((k, g))
 
     def order(item):
         k, g = item

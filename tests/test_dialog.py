@@ -389,7 +389,7 @@ class TestDialog(unittest.TestCase):
         d = self.open()
         rows = self.rows(d)
         headers = [t for k, t in rows if k == "group"]
-        self.assertEqual(headers[0], "F")
+        self.assertEqual(headers[0], "F · 33")
         self.assertEqual(sum(k == "bind" for k, _ in rows), 19)
         self.assertTrue(d.tree.isFirstColumnSpanned(0, d.tree.rootIndex()))
         self.assertEqual(d.tree.currentIndex().data(KIND_ROLE), "bind")  # first bind selected
@@ -398,7 +398,7 @@ class TestDialog(unittest.TestCase):
         d = self.open()
         d.filter_box.setText("shift g")
         d._refresh()
-        self.assertEqual(self.rows(d), [("group", "G"), ("bind", "Open Animation Replacer")])
+        self.assertEqual(self.rows(d), [("group", "G · 34"), ("bind", "Open Animation Replacer")])
         d.filter_box.setText("no such key")
         d._refresh()
         self.assertIs(d.stack.currentWidget(), d.message)
@@ -410,6 +410,120 @@ class TestDialog(unittest.TestCase):
             for row, group in d.model.groups.items()
             if group.title == title and (not device or group.device == device)
         )
+
+    def test_key_group_headers_identify_equal_labels_on_different_devices(self):
+        from keybind_manager.ui.bind_model import COL_ACTION, COL_KEY, COL_MOD
+
+        from .helpers import bind
+
+        d = self.shown(self.open())
+        binds = [
+            bind(1, 30, mod="Bare owner", action="Bare action"),
+            bind(2, 30, (29, 42), mod="Combo owner", action="Combo action"),
+            bind(3, 276, mod="Gamepad owner"),
+        ]
+        d._scanned(dataclasses.replace(d._full, binds=binds))
+        keyboard = self.bind_group(d, "A", "Keyboard")
+        gamepad = self.bind_group(d, "A", "Gamepad")
+        self.assertEqual(keyboard.data(), "A · 30")
+        self.assertEqual(gamepad.data(), "A · 276")
+        self.assertEqual(keyboard.data(Qt.ItemDataRole.AccessibleTextRole).count("30"), 1)
+        self.assertEqual(gamepad.data(Qt.ItemDataRole.ToolTipRole).count("276"), 1)
+        self.assertEqual(d.model.rowCount(keyboard), 2)
+        self.assertEqual(d.model.rowCount(gamepad), 1)
+
+        d.jump_to(2)
+        current = d.tree.currentIndex()
+        self.assertEqual(current.parent(), keyboard)
+        self.assertEqual(current.siblingAtColumn(COL_KEY).data(), "LCtrl + LShift + A")
+        self.assertEqual(current.siblingAtColumn(COL_MOD).data(), "Combo owner")
+        self.assertEqual(current.siblingAtColumn(COL_ACTION).data(), "Combo action")
+        self.assertEqual(d.detail.caps._key, "A")
+        self.assertEqual(d.detail.caps._mods, ["LCtrl", "LShift"])
+        self.assertIn(
+            "30 (Keyboard)", [lbl.text() for lbl in d.detail.binding_section.findChildren(QLabel)]
+        )
+        for grouping in ("Mod", "None", "Key"):
+            d.grouping.setCurrentText(grouping)
+            self.assertEqual(d.tree.currentIndex().data(ID_ROLE), 2)
+            self.assertEqual(d.detail.action.text(), "Combo action")
+
+    def test_grouped_key_cells_render_only_modifiers_and_special_statuses(self):
+        from PyQt6.QtGui import QFontMetrics
+
+        from keybind_manager.model import BindStatus
+        from keybind_manager.ui import theme
+        from keybind_manager.ui.bind_model import COL_KEY
+        from keybind_manager.ui.paint import paint_chord
+
+        from .helpers import bind
+
+        d = self.shown(self.open())
+        binds = [
+            bind(1, 30, mod="Bare owner"),
+            bind(2, 30, (29, 42), mod="Combo owner"),
+            bind(3, 29, mod="Modifier owner"),
+            bind(4, unpaired=157, mod="Unpaired owner"),
+            bind(5, status=BindStatus.UNBOUND, mod="Unbound owner"),
+        ]
+        d._scanned(dataclasses.replace(d._full, binds=binds))
+        body = QFontMetrics(theme.font(theme.BODY, theme.FS_XS))
+        mono = QFontMetrics(theme.font(theme.MONO, theme.FS_XS))
+        # Two modifier chips with their separator, and no trailing separator or base key.
+        mod_end = theme.SP_S + mono.horizontalAdvance("LCtrlLShift") + 32 + 18
+        bare_end = theme.SP_S + body.horizontalAdvance("No modifiers")
+        for width in (1280, 1800):
+            d.resize(width, 860)
+            for number in range(1, 6):
+                with self.subTest(width=width, number=number):
+                    index = d._find_row(number).siblingAtColumn(COL_KEY)
+                    d.tree.scrollTo(index)
+                    self.app.processEvents()
+                    rect = d.tree.visualRect(index)
+                    viewport = d.tree.viewport()
+                    self.assertTrue(viewport.rect().contains(rect))
+                    image = viewport.grab(rect).toImage()
+                    scale = image.devicePixelRatio()
+
+                    def has_text(left, top, right, bottom):
+                        return any(
+                            image.pixelColor(x, y).lightness() > 105
+                            for x in range(round(left * scale), round(right * scale))
+                            for y in range(round(top * scale), round(bottom * scale))
+                        )
+
+                    if number == 2:
+                        self.assertTrue(has_text(theme.SP_S, 8, mod_end, 28))
+                        self.assertFalse(has_text(mod_end + 2, 8, rect.width() - 1, 28))
+                    elif number in (1, 3):
+                        self.assertTrue(has_text(bare_end - 24, 8, bare_end, 28))
+                        self.assertFalse(has_text(bare_end + 2, 8, rect.width() - 1, 28))
+                        self.assertFalse(
+                            any(
+                                image.pixelColor(x, y) == theme.color("well")
+                                for x in range(round(theme.SP_S * scale), round(bare_end * scale))
+                                for y in range(round(8 * scale), round(28 * scale))
+                            ),
+                            "bare row still paints a base-key cap",
+                        )
+                        if number == 3:
+                            self.assertTrue(has_text(theme.SP_S, 32, rect.width(), 48))
+                    else:
+                        row = d.model.rows[number]
+                        self.assertEqual(
+                            row.code, "unpaired modifier" if number == 4 else "unbound"
+                        )
+                        end = paint_chord(
+                            None,
+                            theme.SP_S,
+                            0,
+                            row.modifiers,
+                            row.key,
+                            big=False,
+                            key_fg=theme.color("bone"),
+                            key_border=theme.color("line_hi"),
+                        )
+                        self.assertTrue(has_text(end + 6, 8, rect.width() - 1, 28))
 
     def test_group_header_mouse_and_keys_expand_and_collapse(self):
         d = self.shown(self.open())
@@ -1579,6 +1693,7 @@ class TestDialog(unittest.TestCase):
         from keybind_manager.ui.paint import paint_chord
 
         d = self.shown(self.open())
+        d.grouping.setCurrentText("None")
         source = next(b for b in d.result.binds if b.counts)
         d.resize(1800, 860)
         self.app.processEvents()
@@ -1626,6 +1741,7 @@ class TestDialog(unittest.TestCase):
         from .helpers import bind
 
         d = self.shown(self.open())
+        d.grouping.setCurrentText("Mod")
         d.resize(1280, 860)
         binds = [bind(1, 87, (29, 42)), bind(2, 183, (29,)), bind(3, 29, mod="Bare Ctrl")]
         d._scanned(dataclasses.replace(d._full, binds=binds))
@@ -1672,6 +1788,43 @@ class TestDialog(unittest.TestCase):
         d._scanned(d._full)
         self.assertEqual(width(COL_KEY), 160)
         self.assertGreaterEqual(min(width(COL_MOD), width(COL_ACTION)), 90)
+
+    def test_automatic_key_width_follows_grouping_but_manual_width_is_preserved(self):
+        from keybind_manager.ui.bind_model import COL_KEY
+
+        from .helpers import bind
+
+        d = self.shown(self.open())
+        binds = [bind(1, 87, (29, 42)), bind(2, 183, (29,))]
+        d._scanned(dataclasses.replace(d._full, binds=binds))
+        orientation = Qt.Orientation.Horizontal
+        self.assertEqual(d.model.headerData(COL_KEY, orientation), "Modifiers")
+        self.assertEqual(
+            d.model.headerData(COL_KEY, orientation, Qt.ItemDataRole.AccessibleTextRole),
+            "Modifiers, ascending",
+        )
+        compact = d.tree.columnWidth(COL_KEY)
+        d.tree.setExpanded(d._find_row(2).parent(), False)
+        d.jump_to(1)
+        d.grouping.setCurrentText("None")
+        self.assertEqual(d.model.headerData(COL_KEY, orientation), "Key")
+        full = d.tree.columnWidth(COL_KEY)
+        self.assertGreater(full, compact)
+        self.assertEqual(d.tree.currentIndex().data(ID_ROLE), 1)
+        d.grouping.setCurrentText("Mod")
+        self.assertEqual(d.tree.columnWidth(COL_KEY), full)
+        d.grouping.setCurrentText("Key")
+        self.assertEqual(d.model.headerData(COL_KEY, orientation), "Modifiers")
+        self.assertEqual(d.tree.columnWidth(COL_KEY), compact)
+        self.assertFalse(d.tree.isExpanded(d._find_row(2).parent()))
+        d.filter_box.setText("key:F11")
+        d._refresh()
+        self.assertEqual(set(d.model.rows), {1})
+        self.assertEqual(d.tree.columnWidth(COL_KEY), compact)
+        d.tree.setColumnWidth(COL_KEY, 180)
+        d.grouping.setCurrentText("None")
+        d._scanned(d._full)
+        self.assertEqual(d.tree.columnWidth(COL_KEY), 180)
 
     def test_long_save_name_leaves_details_and_action_visible(self):
         from .helpers import TempTree
@@ -2891,12 +3044,16 @@ class TestDialog(unittest.TestCase):
         binds = [bind(1, 87, (29, 42)), bind(2, 183, (29,)), bind(3, 29, mod="Bare Ctrl")]
         d._scanned(dataclasses.replace(d._full, binds=binds))
         metrics = QFontMetrics(theme.font(theme.BODY, theme.FS_XS))
-        for width, collapsed in ((1280, False), (1280, True), (1800, False)):
+        layouts = ((1280, False), (1280, True), (1800, False))
+        for grouping, (width, collapsed) in [
+            (g, layout) for g in ("Mod", "None") for layout in layouts
+        ]:
+            d.grouping.setCurrentText(grouping)
             d.resize(width, 860)
             d.set_sidebar_collapsed(collapsed)
             self.app.processEvents()
             for number, row in d.model.rows.items():
-                with self.subTest(width=width, collapsed=collapsed, key=row.key):
+                with self.subTest(grouping=grouping, width=width, collapsed=collapsed, key=row.key):
                     index = d._find_row(number).siblingAtColumn(COL_KEY)
                     rect = d.tree.visualRect(index)
                     viewport = d.tree.viewport()

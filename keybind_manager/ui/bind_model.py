@@ -45,9 +45,10 @@ class RowView:
     context_known: bool
     modifier_tip: str  # tooltip on the key cell: combos that use this key as modifier
     can_open: bool
+    modifiers_only: bool = False
 
 
-def row_view(b: Keybind, result: ScanResult) -> RowView:
+def row_view(b: Keybind, result: ScanResult, *, modifiers_only: bool = False) -> RowView:
     mods, key = view.key_parts(b)
     return RowView(
         view.row_severity(b, result),
@@ -61,6 +62,7 @@ def row_view(b: Keybind, result: ScanResult) -> RowView:
         b.context_known,
         view.modifier_tip(b, result),
         b.source.can_open,
+        modifiers_only,
     )
 
 
@@ -71,11 +73,13 @@ class BindModel(QStandardItemModel):
         self.groups: dict[int, view.Group] = {}  # top-level row -> group
         self.setHorizontalHeaderLabels(list(view.COLUMNS))
 
-    def set_sort(self, column: int, descending: bool) -> None:
+    def set_sort(self, column: int, descending: bool, *, grouped_by_key: bool = False) -> None:
         """Mark the sort column without relying on the bundled font's arrow glyphs."""
         orientation = Qt.Orientation.Horizontal
         icon = self._sort_icon(descending)
         for col, name in enumerate(view.COLUMNS):
+            if col == COL_KEY and grouped_by_key:
+                name = "Modifiers"
             direction = f", {'descending' if descending else 'ascending'}" if col == column else ""
             self.setHeaderData(col, orientation, name)
             self.setHeaderData(
@@ -108,7 +112,7 @@ class BindModel(QStandardItemModel):
         for g in groups:
             parent = root
             if g.title:
-                head = QStandardItem(g.title)
+                head = QStandardItem(g.heading)
                 head.setData("group", KIND_ROLE)
                 head.setEditable(False)
                 head.setData(g.accessible_text, Qt.ItemDataRole.AccessibleTextRole)
@@ -117,7 +121,7 @@ class BindModel(QStandardItemModel):
                 root.appendRow([head] + [self._blank() for _ in view.COLUMNS[1:]])
                 parent = head
             for b in g.binds:
-                self.rows[b.id] = row_view(b, result)
+                self.rows[b.id] = row_view(b, result, modifiers_only=g.key_code is not None)
                 parent.appendRow(self._bind_row(b, self.rows[b.id]))
         self.blockSignals(False)
         self.endResetModel()
@@ -178,27 +182,32 @@ class BindDelegate(QStyledItemDelegate):
     CHIP_H = 20
     CODE_GAP = 6
     MIN_KEY_WIDTH = 140
+    NO_MODIFIERS = "No modifiers"
 
     @classmethod
-    def key_width(cls, result: ScanResult) -> int:
+    def key_width(cls, result: ScanResult, *, grouped_by_key: bool = False) -> int:
         """Measure the full scan once so filtering cannot resize the column."""
         metrics = QFontMetrics(theme.font(theme.BODY, theme.FS_XS))
         width = cls.MIN_KEY_WIDTH
         for bind in result.binds:
             mods, key = view.key_parts(bind)
+            modifiers_only = grouped_by_key and bind.chord is not None
             end = paint_chord(
                 None,
                 0,
                 0,
                 mods,
-                key,
+                None if modifiers_only else key,
                 big=False,
                 key_fg=theme.color("bone"),
                 key_border=theme.color("line_hi"),
             )
-            code = metrics.horizontalAdvance(view.code_text(bind))
+            if modifiers_only:
+                content = end if mods else metrics.horizontalAdvance(cls.NO_MODIFIERS)
+            else:
+                content = end + cls.CODE_GAP + metrics.horizontalAdvance(view.code_text(bind))
             note = metrics.horizontalAdvance(view.modifier_note(bind, result))
-            width = max(width, 2 * theme.SP_S + max(int(end) + cls.CODE_GAP + code, note))
+            width = max(width, 2 * theme.SP_S + max(int(content), note))
         return width
 
     def sizeHint(self, option, index):
@@ -249,19 +258,20 @@ class BindDelegate(QStyledItemDelegate):
                 r.left() + theme.SP_S,
                 top,
                 rv.modifiers,
-                rv.key,
+                None if rv.modifiers_only else rv.key,
                 big=False,
                 key_fg=key_fg,
                 key_border=border,
             )
             p.setPen(theme.color("mute"))
             p.setFont(theme.font(theme.BODY, theme.FS_XS))
-            code_x = end + self.CODE_GAP
-            p.drawText(
-                QRectF(code_x, top, max(0.0, r.right() - code_x), self.CHIP_H),
-                Qt.AlignmentFlag.AlignVCenter,
-                rv.code,
-            )
+            if not rv.modifiers_only or not rv.modifiers:
+                code_x = end if rv.modifiers_only else end + self.CODE_GAP
+                p.drawText(
+                    QRectF(code_x, top, max(0.0, r.right() - code_x), self.CHIP_H),
+                    Qt.AlignmentFlag.AlignVCenter,
+                    self.NO_MODIFIERS if rv.modifiers_only else rv.code,
+                )
             if rv.note:
                 p.setPen(theme.color("stamina_note"))
                 p.drawText(
@@ -357,7 +367,7 @@ class BindDelegate(QStyledItemDelegate):
         right = min(r.right(), self.parent().viewport().rect().right()) - theme.SP_S
         title_metrics = QFontMetrics(title_font)
         title = title_metrics.elidedText(
-            g.title, Qt.TextElideMode.ElideRight, int(max(0, right - x - sub_width - theme.SP_M))
+            g.heading, Qt.TextElideMode.ElideRight, int(max(0, right - x - sub_width - theme.SP_M))
         )
         tw = title_metrics.horizontalAdvance(title) + 2
         p.setFont(title_font)
