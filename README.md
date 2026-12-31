@@ -37,10 +37,13 @@ additional saved-key discovery, unified browsing filters and source provenance f
 
 **Source** filters the kind of winning data (such as `MCM hotkey`, `SKSE plugin`
 or `Skyrim save`). **Set in** filters where that active value came from (such as
-`Mod default`, `Overwrite` or `Save game`). A saved explicit clear still
-counts as Save game provenance even when the row is unbound. Each picker supports
-multiple choices and shows counts for the current other filters. You can also
-type `source:"MCM hotkey"` or `setin:"Save game"` directly in search.
+`Mod default`, `Overwrite` or `Save game`). Choose `File/Disk` to include all
+file-backed values, including external Papyrus JSON keymaps. A saved explicit
+clear still counts as Save game provenance even when the row is unbound.
+Each picker supports multiple choices and shows counts for the current other
+filters, including supported choices with zero matches. You can also type
+`source:"MCM hotkey"` or `setin:"Save game"` directly in search for an exact
+source kind or provenance.
 
 ## Why it exists
 

@@ -13,6 +13,12 @@ All notable changes to this project are documented here. This project adheres to
   launch from the selected profile and fall back safely for a changed or
   unavailable save. Requires the matching Magelight viewer 0.3.0 (#107).
 
+### Changed
+
+- Add more internal space around the labels in the Add filter tabs (#120).
+- Keep supported Source and Set in choices visible at zero matches, and add
+  File/Disk as a combined Set in filter for file-backed winning values (#122).
+
 ## [1.7.0] - 2026-12-30
 
 ### Added

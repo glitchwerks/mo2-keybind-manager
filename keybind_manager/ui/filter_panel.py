@@ -104,7 +104,7 @@ class FilterPanel(_LiveEditor):
         source_layout.addWidget(source_widget, 1)
         set_in_layout = self._tab("Set in")
         set_in_layout.addWidget(
-            _caption("Where the winning value was read, including cleared keys.")
+            _caption("File/Disk combines file-backed values. Save game includes saved clears.")
         )
         set_in_layout.addWidget(set_in_widget, 1)
 
