@@ -1,0 +1,882 @@
+"use strict";
+
+// The shared application is started by its host. Native operations are injected;
+// the projection and its metadata can never confer host capabilities.
+window.unifiedViewer = (() => {
+  const tabs = [["scope", "Scope"], ["keys", "Keys"], ["devices", "Device"],
+    ["sources", "Source"], ["setIns", "Set in"], ["findings", "Findings"]];
+  const facetLabels = {scope: "Scope", keys: "Key", keyGroups: "Key group", modifiers: "Modifier",
+    devices: "Device", sources: "Source", setIns: "Set in", findings: "Finding"};
+  const findingLabels = {conflicts: "Conflicts", overlaps: "Overlaps", modifier: "Modifier warnings",
+    unbound: "Unbound", unpaired: "Unpaired", assumed: "Assumed"};
+  const severity = {
+    CONFLICT: ["⚠", "Conflict", "severity-conflict"],
+    OVERLAP: ["◆", "Overlap", "severity-overlap"],
+    MODIFIER_WARNING: ["•", "Modifier warning", "severity-modifier"],
+    UNPAIRED: ["!", "Unpaired modifier", "severity-unpaired"],
+    ASSUMED: ["?", "Assumed conflict", "severity-assumed"],
+    SAME_MOD: ["•", "Same mod", "muted"]
+  };
+  const coverageLabels = {total: "Total visible bindings", active: "Active bindings", unbound: "Unbound entries",
+    other: "Other inactive entries", saved: "From selected save", hidden: "Hidden entries", unread: "Mods unread",
+    partial: "Partial mods", skipped: "Skipped library binds", warnings: "Warnings"};
+  const toolActions = [["publish", "Publish snapshot to game"], ["openBrowser", "Open in browser"],
+    ["exportHtml", "Export standalone HTML"], ["contextRules", "Context rules"], ["viewerShortcut", "Viewer shortcut"]];
+  const sortLabels = {key: "Key", mod: "Mod", action: "Action", context: "Context", source: "Source", setIn: "Set in"};
+
+  function element(tag, text = "", attributes = {}) {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
+    return node;
+  }
+
+  function button(text, attributes = {}) {
+    return element("button", text, {type: "button", ...attributes});
+  }
+
+  function clear(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function describeSeverity(value, row) {
+    return severity[value] || ["·", row ? row.status : "", "muted"];
+  }
+
+  function mark(value, row) {
+    const [symbol, label, css] = describeSeverity(value, row);
+    return element("span", symbol, {class: "status-icon " + css, title: label, "aria-label": label});
+  }
+
+  function keycaps(row, includeKey) {
+    const chips = element("div", "", {class: "key-chips"});
+    for (const modifier of row.modifierLabels) chips.appendChild(element("span", modifier, {class: "keycap"}));
+    if (includeKey) {
+      chips.appendChild(element("span", row.keyLabel || row.keyText || "—", {class: "keycap"}));
+    } else if (row.modifierLabels.length === 0) {
+      chips.appendChild(element("span", "No modifiers", {class: "no-mod"}));
+    }
+    return chips;
+  }
+
+  function details(values) {
+    const list = element("dl", "", {class: "detail-grid"});
+    for (const [name, value] of values) {
+      list.appendChild(element("dt", name));
+      list.appendChild(element("dd", value == null || value === "" ? "—" : value));
+    }
+    return list;
+  }
+
+  function detailSection(title, content) {
+    const section = element("section", "", {class: "detail-section"});
+    section.appendChild(element("h4", title));
+    section.appendChild(content);
+    return section;
+  }
+
+  let active = null;
+
+  function start({mode = "offline", snapshot = null, capabilities = {}, actions = {}, refresh, close} = {}) {
+    if (!["mo2", "game", "offline"].includes(mode)) throw Error("Unknown viewer host");
+    if (active) active.destroy();
+    const $ = id => document.getElementById(id);
+    const app = $("app");
+    app.dataset.host = mode;
+    document.documentElement.dataset.host = mode;
+    const state = browseModel.createState();
+    const collapsed = new Set();
+    const popups = [["filterPanel", "addFilter"], ["groupMenu", "groupButton"], ["sortMenu", "sortButton"],
+      ["toolsMenu", "toolsButton"], ["searchHelp", "help"]];
+    const listeners = [];
+    let data = null, view = null, tab = "scope", pinned = false, inspectorOpen = false;
+    let modalReturn = null, compact = false, busy = false, destroyed = false, revision = 0;
+    let rowIndex = new Map(), findingIndex = new Map();
+    const can = action => (mode === "mo2" || mode === "offline" && action === "importSnapshot")
+      && capabilities[action] === true && typeof actions[action] === "function";
+
+    function on(target, type, handler) {
+      target.addEventListener(type, handler);
+      listeners.push(() => target.removeEventListener(type, handler));
+    }
+
+    function status(message, error = false) {
+      const node = $("snapshotStatus");
+      node.textContent = message;
+      node.hidden = !message;
+      node.dataset.error = String(error);
+    }
+
+    function setSnapshot(snapshotValue) {
+      let next;
+      try {
+        next = projectionContract.validateProjection(snapshotValue);
+      } catch (error) {
+        status((data ? "Showing previous snapshot. " : "") + error.message, true);
+        return false;
+      }
+      // Row handles only identify this generation. Do not select a different
+      // binding on a refreshed generation just because it has the same ID.
+      const switched = !data || data.profile !== next.profile || data.snapshot.save !== next.snapshot.save;
+      if (switched) clearBrowse();
+      else {
+        const scopeKeys = new Set(next.scopes.map(scope => JSON.stringify([scope.context, scope.mod])));
+        state.filters.scope = state.filters.scope.filter(value => scopeKeys.has(value));
+      }
+      if (switched || data.generation !== next.generation) {
+        state.selected = null;
+        collapsed.clear();
+      }
+      data = next;
+      rowIndex = new Map(next.rows.map(row => [row.id, row]));
+      findingIndex = new Map(next.findings.map(finding => [finding.id, finding]));
+      revision++;
+      status(next.snapshot.notice);
+      render();
+      return true;
+    }
+
+    function clearBrowse() {
+      state.query = "";
+      state.lastValidQuery = "";
+      state.issues = false;
+      for (const name of Object.keys(state.filters)) state.filters[name] = [];
+      collapsed.clear();
+    }
+
+    function reset() {
+      clearBrowse();
+      render();
+    }
+
+    function setFilter(facet, value) {
+      const previous = state.filters[facet];
+      if (!previous) return;
+      if (facet === "scope" && value === JSON.stringify(["All", null])) state.filters.scope = [];
+      else if (previous.includes(value)) state.filters[facet] = previous.filter(entry => entry !== value);
+      else if (facet === "modifiers") state.filters[facet] = value === "None" ? [value] : [...previous.filter(entry => entry !== "None"), value];
+      else state.filters[facet] = [...previous, value];
+      collapsed.clear();
+      render();
+    }
+
+    function toggleKeyGroup(value) {
+      const group = view.facets.keyGroups.find(option => option.label === value);
+      if (!state.filters.keyGroups.includes(value) && group) {
+        const children = new Set(group.keys.map(key => key.label));
+        state.filters.keys = state.filters.keys.filter(label => !children.has(label));
+      }
+      setFilter("keyGroups", value);
+    }
+
+    function toggleKey(value, groupName) {
+      if (state.filters.keyGroups.includes(groupName)) {
+        const group = view.facets.keyGroups.find(option => option.label === groupName);
+        state.filters.keyGroups = state.filters.keyGroups.filter(label => label !== groupName);
+        const remaining = group ? group.keys.map(key => key.label).filter(label => label !== value) : [];
+        state.filters.keys = Array.from(new Set([...state.filters.keys.filter(label => label !== value), ...remaining]));
+        collapsed.clear();
+        render();
+      } else setFilter("keys", value);
+    }
+
+    function formatScope(value) {
+      const option = view.facets.scope.find(item => item.value === value);
+      return option ? (option.mod ? option.context + " / " + option.mod : option.label) : value;
+    }
+
+    function renderIdentity() {
+      $("readOnly").hidden = mode === "mo2" && Object.keys(actions).some(can);
+      $("refresh").textContent = mode === "mo2" ? "Rescan" : "Refresh";
+      $("refresh").disabled = busy || typeof refresh !== "function";
+      $("closeApp").hidden = typeof close !== "function";
+      $("saveBrowse").hidden = !can("selectSave");
+      $("includeAssumed").hidden = !can("setAssumedDefaults");
+      $("visibility").hidden = !can("setVisibility");
+      $("importButton").hidden = !can("importSnapshot");
+      if (!data) {
+        $("profile").textContent = "No snapshot available";
+        $("snapshotTime").textContent = "";
+        $("portableSettings").textContent = "";
+        return;
+      }
+      const info = data.snapshot;
+      $("profile").textContent = data.profile + " · " + (info.save || "Profile only");
+      const datetime = new Date(data.generatedUtc).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+      $("snapshotTime").textContent = datetime + (mode !== "mo2" && info.mode === "save" ? " · Loaded save unknown" : "");
+      $("saveBrowse").textContent = "Select save ▾";
+      $("includeAssumed").setAttribute("aria-checked", String(data.assumeDefaults));
+      $("portableSettings").textContent = mode === "mo2" ? "" :
+        `${info.coverage.hidden} hidden · Assumed ${data.assumeDefaults ? "included" : "excluded"}`;
+    }
+
+    function renderMetrics() {
+      const metrics = $("metrics");
+      clear(metrics);
+      if (!data) return;
+      const c = data.summary.counts;
+      metrics.appendChild(element("span", `${c.binds} binds`, {class: "metric info"}));
+      const definitions = [
+        ["conflicts", `${c.conflicts} conflicts · ${c.conflict_binds} binds`, "severity-conflict"],
+        ["overlaps", `${c.overlaps} overlaps`, "severity-overlap"],
+        [null, `${c.sources} sources`, ""],
+        ["modifier", `${c.modifier_warnings} modifier warnings`, "severity-modifier"],
+        ["unbound", `${c.unbound} unbound`, ""],
+        ["unpaired", `${c.unpaired} unpaired`, "severity-unpaired"],
+        ["assumed", `${c.assumed} assumed`, "severity-assumed"]
+      ];
+      for (const [name, label, css] of definitions) {
+        metrics.appendChild(name ? button(label, {class: "metric " + css, "data-finding": name,
+          "aria-pressed": state.filters.findings.includes(name)}) : element("span", label, {class: "metric info"}));
+      }
+    }
+
+    function renderChips() {
+      const chips = $("chips");
+      clear(chips);
+      function chip(facet, value, text) {
+        const label = facetLabels[facet] || (facet === "query" ? "Search" : "Issues");
+        const control = button("", {class: "chip", "data-remove-facet": facet, "data-value": value,
+          "aria-label": "Remove " + label + ": " + text});
+        control.appendChild(element("b", label + ":"));
+        control.appendChild(element("span", text));
+        control.appendChild(element("span", "×", {"aria-hidden": "true"}));
+        chips.appendChild(control);
+      }
+      if (state.query) chip("query", state.query, state.query);
+      if (state.issues) chip("issues", "true", "Only");
+      for (const [facet, values] of Object.entries(state.filters)) {
+        for (const value of values) chip(facet, value, facet === "scope" ? formatScope(value) :
+          facet === "findings" ? findingLabels[value] || value : value);
+      }
+      chips.hidden = !chips.childElementCount;
+      const count = Object.values(state.filters).reduce((sum, values) => sum + values.length, 0);
+      $("filterCount").textContent = count ? `(${count})` : "";
+    }
+
+    function renderGrouping() {
+      $("groupValue").textContent = state.group;
+      for (const control of $("groupMenu").querySelectorAll("[data-group]")) {
+        control.setAttribute("aria-selected", String(control.dataset.group === state.group));
+      }
+      const arrow = state.descending ? " ↓" : " ↑";
+      $("sortValue").textContent = sortLabels[state.sort] + arrow;
+      for (const control of app.querySelectorAll("[data-sort]")) {
+        const selected = control.dataset.sort === state.sort;
+        control.textContent = sortLabels[control.dataset.sort] + (selected ? arrow : "");
+        const heading = control.closest("th");
+        if (heading) heading.setAttribute("aria-sort", selected ? (state.descending ? "descending" : "ascending") : "none");
+        else control.setAttribute("aria-selected", String(selected));
+      }
+    }
+
+    function renderRows() {
+      const body = $("rows");
+      clear(body);
+      const rows = document.createDocumentFragment();
+      const selected = state.selected;
+      for (const group of view.groups) {
+        const groupKey = JSON.stringify(group.identity);
+        if (group.identity !== null) {
+          const header = element("tr");
+          const cell = element("td", "", {colspan: "6", class: "group-cell"});
+          const toggle = button("", {class: "group-toggle", "data-group-key": groupKey,
+            "aria-expanded": !collapsed.has(groupKey), "aria-label": `${group.title}, ${group.rows.length} binds`});
+          toggle.appendChild(element("span", collapsed.has(groupKey) ? "▸" : "▾", {"aria-hidden": "true"}));
+          toggle.appendChild(mark(group.severity));
+          toggle.appendChild(element("span", group.title, {class: "group-name"}));
+          toggle.appendChild(element("span", `${group.rows.length} binds`, {class: "group-sub"}));
+          if (group.device) toggle.appendChild(element("span", group.device, {class: "device-tag"}));
+          cell.appendChild(toggle);
+          header.appendChild(cell);
+          rows.appendChild(header);
+        }
+        if (collapsed.has(groupKey)) continue;
+        for (const row of group.rows) {
+          const tr = element("tr", "", {class: "bind-row", "data-row": row.id,
+            "aria-selected": row.id === selected, tabindex: row.id === selected ? 0 : -1,
+            "aria-label": `${row.keyText}, ${row.mod}, ${row.action}, ${row.contextText}, ${row.status}`});
+          const key = element("td");
+          const keyCell = element("div", "", {class: "key-cell", title: row.keyText + " · " + row.status});
+          keyCell.appendChild(mark(row.severity, row));
+          keyCell.appendChild(keycaps(row, state.group !== "Key"));
+          key.appendChild(keyCell);
+          tr.appendChild(key);
+          const mod = element("td", "", {title: row.mod});
+          mod.appendChild(element("span", row.mod, {class: "desktop-mod"}));
+          const compactDetails = element("span", "", {class: "compact-secondary"});
+          compactDetails.appendChild(element("strong", row.action));
+          compactDetails.appendChild(element("span", row.mod + " · " + row.contextText));
+          compactDetails.appendChild(element("small", row.source.kind + " · " + row.setInText));
+          mod.appendChild(compactDetails);
+          tr.appendChild(mod);
+          for (const value of [row.action, row.contextText, row.source.kind, row.setInText]) {
+            tr.appendChild(element("td", value, {title: value}));
+          }
+          rows.appendChild(tr);
+        }
+      }
+      if (!view.rows.length) {
+        const tr = element("tr");
+        tr.appendChild(element("td", data ? "No bindings match the current filters." : "No snapshot available.",
+          {class: "empty", colspan: "6"}));
+        rows.appendChild(tr);
+      }
+      body.appendChild(rows);
+      // Keep the binding list keyboard-reachable even if the chosen group is collapsed.
+      if (!body.querySelector('[data-row][tabindex="0"]')) {
+        const first = body.querySelector("[data-row]");
+        if (first) first.tabIndex = 0;
+      }
+    }
+
+    function sourceDetails(source) {
+      return details([["Kind", source.kind], ["Set in", source.setIn], ["Origin", source.origin]]);
+    }
+
+    function renderInspector() {
+      const content = $("inspectorContent");
+      clear(content);
+      clear($("inspectorActions"));
+      $("inspectorActions").hidden = true;
+      const row = rowIndex.get(state.selected);
+      $("inspector").hidden = !inspectorOpen;
+      $("workspace").classList.toggle("no-inspector", !inspectorOpen);
+      $("inspectorToggle").setAttribute("aria-expanded", String(inspectorOpen));
+      if (!row) {
+        content.appendChild(element("p", "Select a binding to inspect it.", {class: "muted"}));
+        return;
+      }
+      const title = element("div", "", {class: "inspector-title"});
+      title.appendChild(keycaps(row, true));
+      const heading = element("div");
+      heading.appendChild(element("h3", row.action));
+      heading.appendChild(element("p", row.mod));
+      title.appendChild(heading);
+      content.appendChild(title);
+      content.appendChild(detailSection("Binding", details([["Key", row.keyText], ["Device", row.device],
+        ["Modifier", row.modifierLabels.join(" + ") || "None"], ["Status", row.status], ["Source state", row.setInText]])));
+      const findings = element("div");
+      for (const id of row.findingIds) {
+        const finding = findingIndex.get(id);
+        if (!finding) continue;
+        const [, label, css] = describeSeverity(finding.severity);
+        const card = element("div", "", {class: "finding-card " + css});
+        card.appendChild(element("strong", label + (finding.ignored ? " (ignored)" : "")));
+        card.appendChild(element("p", finding.summary));
+        for (const peerId of finding.rowIds) {
+          if (peerId === row.id) continue;
+          const peer = rowIndex.get(peerId);
+          if (peer) card.appendChild(button(`${peer.mod} · ${peer.action} ↗`, {class: "peer-link", "data-peer": peer.id}));
+        }
+        findings.appendChild(card);
+      }
+      if (!findings.childElementCount) findings.appendChild(element("p", "No findings for this binding.", {class: "muted"}));
+      content.appendChild(detailSection("Findings", findings));
+      content.appendChild(detailSection("Context", details([["Effective", row.contextText], ["Detected", row.detectedContext || (row.contextKnown ? row.context : "Assumed from analysis")], ["Override", row.override]])));
+      const sources = element("div");
+      sources.appendChild(sourceDetails(row.source));
+      for (const layer of row.layers) {
+        const description = element("div", "", {class: "layer"});
+        description.appendChild(sourceDetails(layer));
+        sources.appendChild(description);
+      }
+      if (!row.layers.length) sources.appendChild(element("p", "No overridden layers.", {class: "muted"}));
+      content.appendChild(detailSection("Source", sources));
+      const actionsNode = $("inspectorActions");
+      for (const [action, label] of [["openSource", "Open source"], ["setContext", "Edit context"]]) {
+        if (can(action)) actionsNode.appendChild(button(label, {"data-action": action}));
+      }
+      actionsNode.hidden = !actionsNode.childElementCount;
+    }
+
+    function filterOption(facet, value, label, count, child = false, groupName = "", partial = false) {
+      const checked = facet === "scope" && value === JSON.stringify(["All", null]) ?
+        !state.filters.scope.length : state.filters[facet].includes(value) ||
+          (facet === "keys" && state.filters.keyGroups.includes(groupName));
+      const option = button("", {class: "filter-option" + (child ? " child" : ""), role: "checkbox",
+        "aria-checked": !checked && partial ? "mixed" : checked, "data-option": facet, "data-value": value, "data-count": count});
+      if (groupName) {
+        option.dataset.keyGroup = groupName;
+        option.title = "Matches the key label across devices";
+      }
+      option.appendChild(element("span", "", {class: "check-mark", "aria-hidden": "true"}));
+      option.appendChild(element("span", label, {class: "choice"}));
+      option.appendChild(element("span", count, {class: "option-count"}));
+      return option;
+    }
+
+    function scopeOptions(container) {
+      clear(container);
+      for (const option of view.facets.scope) {
+        container.appendChild(filterOption("scope", option.value, option.label, option.count, option.kind === "mod"));
+      }
+    }
+
+    function renderFilterOptions() {
+      const bar = $("filterTabs");
+      clear(bar);
+      for (const [name, label] of tabs) {
+        bar.appendChild(button(label, {role: "tab", "data-facet": name, "aria-selected": name === tab,
+          "aria-controls": "filterOptions", id: "tab-" + name}));
+      }
+      const options = $("filterOptions");
+      clear(options);
+      options.setAttribute("aria-labelledby", "tab-" + tab);
+      if (!view) return;
+      function grid(facet, list, title) {
+        if (title) options.appendChild(element("h3", title, {class: "filter-title"}));
+        const grid = element("div", "", {class: "option-grid"});
+        for (const option of list) {
+          grid.appendChild(filterOption(facet, option.label, facet === "findings" ? findingLabels[option.label] : option.label, option.count));
+        }
+        options.appendChild(grid);
+      }
+      if (tab === "scope") {
+        const scope = element("div", "", {class: "scope-options"});
+        scopeOptions(scope);
+        options.appendChild(scope);
+      } else if (tab === "keys") {
+        grid("modifiers", view.facets.modifiers, "Modifiers");
+        options.appendChild(element("h3", "Key groups", {class: "filter-title"}));
+        for (const group of view.facets.keyGroups) {
+          const section = element("div", "", {class: "key-filter-group"});
+          const partial = group.keys.some(key => state.filters.keys.includes(key.label));
+          section.appendChild(filterOption("keyGroups", group.label, group.label, group.count, false, "", partial));
+          const keys = element("div", "", {class: "option-grid key-filter-children"});
+          for (const key of group.keys) keys.appendChild(filterOption("keys", key.label, key.label, key.count, false, group.label));
+          section.appendChild(keys);
+          options.appendChild(section);
+        }
+      } else grid(tab, view.facets[tab]);
+      $("filterMatches").textContent = `${view.rows.length} matching bindings`;
+      $("pinScope").hidden = tab !== "scope" || compact;
+      $("pinScope").textContent = pinned ? "Unpin scope" : "Pin scope";
+    }
+
+    function renderScope() {
+      $("scopePanel").hidden = !pinned || compact;
+      $("workspace").classList.toggle("pinned", pinned && !compact);
+      if (pinned && !compact && view) scopeOptions($("scopeTree"));
+    }
+
+    function renderTools() {
+      const menu = $("toolsMenu");
+      clear(menu);
+      for (const [action, label] of toolActions) {
+        if (can(action)) menu.appendChild(button(label, {"data-action": action}));
+      }
+      menu.appendChild(button("Reset browsing", {"data-reset": "true"}));
+    }
+
+    function render() {
+      renderIdentity();
+      renderTools();
+      $("query").value = state.query;
+      $("issuesOnly").setAttribute("aria-checked", String(state.issues));
+      view = data ? browseModel.project(data, state) : null;
+      if (!view) {
+        clear($("rows"));
+        clear($("metrics"));
+        clear($("chips"));
+        $("chips").hidden = true;
+        $("queryError").hidden = true;
+        $("filterCount").textContent = "";
+        $("shownText").textContent = "No snapshot available";
+        $("coverageText").textContent = "";
+        $("warnings").textContent = "Warnings";
+        renderGrouping();
+        renderScope();
+        renderInspector();
+        return;
+      }
+      if (!view.error) state.lastValidQuery = state.query;
+      $("queryError").hidden = !view.error;
+      $("queryError").textContent = view.error ? `${view.error.message} (position ${view.error.pos + 1})` : "";
+      $("query").setAttribute("aria-invalid", String(Boolean(view.error)));
+      state.selected = view.selected ? view.selected.id : null;
+      renderMetrics();
+      renderChips();
+      renderGrouping();
+      renderRows();
+      renderScope();
+      renderInspector();
+      if (!$("filterPanel").hidden) {
+        renderFilterOptions();
+        positionFilter();
+      }
+      const coverage = data.snapshot.coverage;
+      $("shownText").textContent = `Showing ${view.rows.length} of ${data.rows.length} · ${coverage.hidden} hidden`;
+      $("coverageText").textContent = `Coverage · ${coverage.active} active · ${coverage.saved} saved · ${coverage.unread} unread · ${coverage.partial} partial · ${coverage.skipped} skipped`;
+      $("warnings").textContent = `${coverage.warnings} warnings`;
+    }
+
+    function syncWidth() {
+      const previous = compact;
+      const fontSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      compact = app.clientWidth < fontSize * 66;
+      app.classList.toggle("is-compact", compact);
+      $("compactSort").hidden = !compact;
+      if (!compact && !$("sortMenu").hidden) closePopups();
+      if (compact && !previous) inspectorOpen = false;
+      renderScope();
+      renderInspector();
+      if (!$("filterPanel").hidden) positionFilter();
+    }
+
+    function positionFilter() {
+      const panel = $("filterPanel");
+      const header = app.querySelector(".app-head");
+      const unit = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      // Keep the panel's Done button within the app even when chips enlarge the header.
+      const top = Math.max(0, Math.min(header.offsetHeight, app.clientHeight - 17 * unit));
+      panel.style.top = top + "px";
+      panel.style.maxHeight = Math.max(0, Math.min(32 * unit, app.clientHeight - top - unit)) + "px";
+    }
+
+    function visibleRows() {
+      return Array.from($("rows").querySelectorAll("[data-row]"));
+    }
+
+    function selectRow(id, open = false, focus = false) {
+      if (!rowIndex.has(id)) return;
+      state.selected = id;
+      if (open) inspectorOpen = true;
+      for (const row of visibleRows()) {
+        const selected = Number(row.dataset.row) === id;
+        row.setAttribute("aria-selected", String(selected));
+        row.tabIndex = selected ? 0 : -1;
+        if (selected && focus) row.focus();
+      }
+      renderInspector();
+      if (open && compact) $("closeInspector").focus();
+    }
+
+    function closeInspector() {
+      inspectorOpen = false;
+      renderInspector();
+      (visibleRows().find(row => Number(row.dataset.row) === state.selected) || $("inspectorToggle")).focus();
+    }
+
+    function jumpPeer(id) {
+      if (!view.rows.some(row => row.id === id)) {
+        clearBrowse();
+        // Moving to a related binding must be possible even if the old filters hid it.
+        status("Cleared browsing filters to show related binding.");
+      }
+      collapsed.clear();
+      state.selected = id;
+      render();
+      selectRow(id, true, !compact);
+      const target = visibleRows().find(row => Number(row.dataset.row) === id);
+      if (target) target.scrollIntoView({block: "nearest"});
+    }
+
+    function closePopups(returnFocus = false) {
+      let closed = false;
+      for (const [panel, trigger] of popups) {
+        if ($(panel).hidden) continue;
+        $(panel).hidden = true;
+        $(trigger).setAttribute("aria-expanded", "false");
+        if (returnFocus) $(trigger).focus();
+        closed = true;
+      }
+      return closed;
+    }
+
+    function togglePopup(panel, trigger) {
+      const open = $(panel).hidden;
+      closePopups();
+      if (!open) { $(trigger).focus(); return; }
+      if (panel === "filterPanel") renderFilterOptions();
+      if (panel === "toolsMenu") renderTools();
+      $(panel).hidden = false;
+      if (panel === "filterPanel") positionFilter();
+      $(trigger).setAttribute("aria-expanded", "true");
+      const choice = $(panel).querySelector('[aria-selected="true"]') || $(panel).querySelector("button");
+      if (choice) choice.focus();
+    }
+
+    function openModal(title, body) {
+      closePopups();
+      modalReturn = document.activeElement;
+      $("modalTitle").textContent = title;
+      clear($("modalBody"));
+      $("modalBody").appendChild(body);
+      $("overlay").hidden = false;
+      $("closeModal").focus();
+    }
+
+    function closeModal() {
+      $("overlay").hidden = true;
+      if (modalReturn && modalReturn.isConnected) modalReturn.focus();
+      modalReturn = null;
+    }
+
+    function coverageModal() {
+      if (!data) return;
+      const content = element("div", "", {class: "coverage-grid"});
+      for (const [name, label] of Object.entries(coverageLabels)) {
+        const item = element("div", "", {class: "coverage-item"});
+        item.appendChild(element("span", label));
+        item.appendChild(element("strong", data.snapshot.coverage[name]));
+        content.appendChild(item);
+      }
+      openModal("Coverage details", content);
+    }
+
+    function warningModal() {
+      if (!data) return;
+      const warnings = data.snapshot.coverage.warnings;
+      openModal("Scan warnings", element("p", warnings ? `${warnings} warnings reported by this snapshot. Inspect the host scan for details.` : "No scan warnings."));
+    }
+
+    async function reload() {
+      if (busy || typeof refresh !== "function") return;
+      busy = true;
+      const before = revision;
+      status(mode === "mo2" ? "Rescanning…" : "Refreshing…");
+      renderIdentity();
+      try {
+        const next = await refresh();
+        if (!destroyed && before === revision && setSnapshot(next)) status(data.snapshot.notice || "Snapshot refreshed.");
+      } catch (error) {
+        if (!destroyed && before === revision) status((data ? "Showing previous snapshot. " : "") + (error.message || error), true);
+      } finally {
+        busy = false;
+        if (!destroyed) renderIdentity();
+      }
+    }
+
+    async function invoke(action) {
+      if (!can(action)) return;
+      const before = revision;
+      const row = rowIndex.get(state.selected);
+      try {
+        const next = await actions[action]({generation: data ? data.generation : null, rowId: row ? row.id : null,
+          assumeDefaults: data ? !data.assumeDefaults : false});
+        if (next && !destroyed && before === revision) setSnapshot(next);
+      } catch (error) {
+        if (!destroyed && before === revision) status(error.message || String(error), true);
+      }
+    }
+
+    function sortBy(column) {
+      state.descending = state.sort === column ? !state.descending : false;
+      state.sort = column;
+      render();
+    }
+
+    function refocusOption(facet, value, parent, groupName = "") {
+      const match = Array.from(parent.querySelectorAll("[data-option]"))
+        .find(control => control.dataset.option === facet && control.dataset.value === value && (control.dataset.keyGroup || "") === groupName);
+      if (match) match.focus();
+      else if (!$("filterPanel").hidden) $("tab-" + tab).focus();
+    }
+
+    on(app, "click", event => {
+      const control = event.target.closest("button");
+      const row = event.target.closest("[data-row]");
+      if (row && !control) {
+        closePopups();
+        selectRow(Number(row.dataset.row), true, !compact);
+        return;
+      }
+      if (!control) {
+        if (!event.target.closest(".popover")) closePopups();
+        if (event.target === $("overlay")) closeModal();
+        return;
+      }
+      const d = control.dataset;
+      const clickedInsidePopup = Boolean(control.closest(".popover"));
+      if (d.option) {
+        if (!view) return;
+        const parent = control.closest("#scopePanel") || $("filterPanel");
+        if (d.option === "keyGroups") toggleKeyGroup(d.value);
+        else if (d.option === "keys") toggleKey(d.value, d.keyGroup);
+        else setFilter(d.option, d.value);
+        refocusOption(d.option, d.value, parent, d.keyGroup);
+      } else if (d.facet) {
+        tab = d.facet;
+        renderFilterOptions();
+        $("tab-" + tab).focus();
+      } else if (d.finding) {
+        setFilter("findings", d.finding);
+        const match = Array.from($("metrics").querySelectorAll("[data-finding]")).find(item => item.dataset.finding === d.finding);
+        if (match) match.focus();
+      } else if (d.removeFacet) {
+        if (d.removeFacet === "query") { state.query = ""; state.lastValidQuery = ""; render(); }
+        else if (d.removeFacet === "issues") { state.issues = false; render(); }
+        else setFilter(d.removeFacet, d.value);
+        $("addFilter").focus();
+      } else if (d.group) {
+        state.group = d.group;
+        collapsed.clear();
+        closePopups(true);
+        render();
+      } else if (d.groupKey) {
+        if (collapsed.has(d.groupKey)) collapsed.delete(d.groupKey); else collapsed.add(d.groupKey);
+        renderRows();
+        const toggle = Array.from($("rows").querySelectorAll("[data-group-key]")).find(item => item.dataset.groupKey === d.groupKey);
+        if (toggle) toggle.focus();
+      } else if (d.sort) {
+        if (!$("sortMenu").hidden) closePopups(true);
+        sortBy(d.sort);
+      } else if (d.peer) jumpPeer(Number(d.peer));
+      else if (d.action) { closePopups(true); invoke(d.action); }
+      else if (d.reset) { closePopups(true); reset(); }
+      else {
+        const popup = popups.find(([, trigger]) => trigger === control.id);
+        if (popup) { togglePopup(...popup); return; }
+        switch (control.id) {
+          case "closeFilter": case "filterDone": case "closeHelp": closePopups(true); break;
+          case "pinScope": pinned = !pinned; renderScope(); renderFilterOptions(); break;
+          case "unpinScope": pinned = false; renderScope(); $("addFilter").focus(); break;
+          case "issuesOnly": state.issues = !state.issues; collapsed.clear(); render(); break;
+          case "reset": reset(); break;
+          case "inspectorToggle": if (inspectorOpen) closeInspector(); else if (state.selected !== null) selectRow(state.selected, true); break;
+          case "closeInspector": closeInspector(); break;
+          case "refresh": reload(); break;
+          case "coverage": coverageModal(); break;
+          case "warnings": warningModal(); break;
+          case "modalDone": case "closeModal": closeModal(); break;
+          case "closeApp": if (typeof close === "function") close(); break;
+          case "saveBrowse": invoke("selectSave"); break;
+          case "visibility": invoke("setVisibility"); break;
+          case "includeAssumed": invoke("setAssumedDefaults"); break;
+          case "importButton": invoke("importSnapshot"); break;
+        }
+      }
+      if (!clickedInsidePopup && !popups.some(([, trigger]) => trigger === control.id)) closePopups();
+    });
+
+    on($("query"), "input", event => {
+      state.query = event.target.value;
+      collapsed.clear();
+      render();
+    });
+
+    function visibleControls(parent) {
+      return Array.from(parent.querySelectorAll("button:not([disabled]), input:not([disabled])"))
+        .filter(node => node.getClientRects().length);
+    }
+
+    function focusBinding() {
+      const target = visibleRows().find(row => Number(row.dataset.row) === state.selected) || visibleRows()[0];
+      if (target) selectRow(Number(target.dataset.row), false, true);
+      else $("addFilter").focus();
+    }
+
+    function focusNextControl(controls, target, direction) {
+      const next = Math.max(0, Math.min(controls.length - 1, controls.indexOf(target) + direction));
+      if (controls[next]) controls[next].focus();
+    }
+
+    on(document, "keydown", event => {
+      if (event.defaultPrevented) return;
+      const target = event.target;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (!$("overlay").hidden) closeModal();
+        else if (closePopups(true)) return;
+        else if (inspectorOpen) closeInspector();
+        else if (typeof close === "function") close();
+        return;
+      }
+      if (!$("overlay").hidden) {
+        if (event.key === "Tab") {
+          const controls = visibleControls($("modal"));
+          const next = event.shiftKey ? controls[controls.length - 1] : controls[0];
+          const boundary = event.shiftKey ? controls[0] : controls[controls.length - 1];
+          if (target === boundary && next) { event.preventDefault(); next.focus(); }
+        }
+        return;
+      }
+      const popup = popups.find(([panel]) => !$(panel).hidden && $(panel).contains(target));
+      if (popup && ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+        const controls = visibleControls($(popup[0]));
+        const i = controls.indexOf(target);
+        const next = event.key === "Home" ? 0 : event.key === "End" ? controls.length - 1 :
+          Math.max(0, Math.min(controls.length - 1, i + (["ArrowDown", "ArrowRight"].includes(event.key) ? 1 : -1)));
+        if (controls[next]) { event.preventDefault(); controls[next].focus(); }
+        return;
+      }
+      // Magelight maps controller buttons to keyboard events. Enter/Space must
+      // activate the focused custom control even for a synthesized key event.
+      if (mode === "game" && target.tagName === "BUTTON" && ["Enter", " "].includes(event.key)) {
+        event.preventDefault();
+        target.click();
+        return;
+      }
+      const row = target.closest && target.closest("[data-row]");
+      const group = target.closest && target.closest("[data-group-key]");
+      if (row || group) {
+        const id = row ? Number(row.dataset.row) : state.selected;
+        if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+          const controls = mode === "game" ? Array.from($("rows").querySelectorAll("[data-row], [data-group-key]")) : visibleRows();
+          const current = controls.indexOf(row || group);
+          const next = event.key === "Home" ? 0 : event.key === "End" ? controls.length - 1 :
+            current + (event.key === "ArrowDown" ? 1 : -1);
+          if (controls[next]) {
+            event.preventDefault();
+            if (controls[next].dataset.row) selectRow(Number(controls[next].dataset.row), false, true);
+            else controls[next].focus();
+          } else if (mode === "game") {
+            event.preventDefault();
+            if (next < 0) $("addFilter").focus();
+            else $("coverage").focus();
+          }
+        } else if (row && ["Enter", " ", "ArrowRight"].includes(event.key)) {
+          event.preventDefault();
+          selectRow(id, true);
+          if (event.key === "ArrowRight") $("closeInspector").focus();
+        } else if (event.key === "ArrowLeft") { event.preventDefault(); $("addFilter").focus(); }
+      } else if (target === $("query") && event.key === "ArrowDown") {
+        const first = visibleRows().find(item => Number(item.dataset.row) === state.selected) || visibleRows()[0];
+        if (first) { event.preventDefault(); selectRow(Number(first.dataset.row), false, true); }
+      } else if (mode === "game" && event.key === "ArrowLeft" && $("inspector").contains(target)) {
+        event.preventDefault(); closeInspector();
+      } else if (mode === "game" && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
+        const header = app.querySelector(".app-head");
+        const footer = app.querySelector(".foot");
+        if (header.contains(target)) {
+          if (target.tagName === "INPUT" && ["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+          event.preventDefault();
+          if (event.key === "ArrowDown") focusBinding();
+          else if (event.key === "ArrowUp") $("coverage").focus();
+          else focusNextControl(visibleControls(header), target, event.key === "ArrowRight" ? 1 : -1);
+        } else if (footer.contains(target)) {
+          event.preventDefault();
+          if (event.key === "ArrowUp") focusBinding();
+          else if (event.key === "ArrowDown") $("addFilter").focus();
+          else focusNextControl(visibleControls(footer), target, event.key === "ArrowRight" ? 1 : -1);
+        } else if ($("inspector").contains(target)) {
+          event.preventDefault();
+          focusNextControl(visibleControls($("inspector")), target, event.key === "ArrowUp" ? -1 : 1);
+        } else { event.preventDefault(); focusBinding(); }
+      } else if ((event.key === "/" || event.ctrlKey && event.key === "f") && target.tagName !== "INPUT") {
+        event.preventDefault(); $("query").focus();
+      }
+    });
+
+    on(window, "resize", syncWidth);
+    function destroy() {
+      destroyed = true;
+      for (const remove of listeners) remove();
+      closePopups();
+      closeModal();
+      if (active === controller) active = null;
+    }
+    const controller = {setSnapshot, state, render, destroy};
+    active = controller;
+    syncWidth();
+    inspectorOpen = !compact;
+    if (snapshot) {
+      if (!setSnapshot(snapshot)) render();
+    } else { status("No snapshot available.", true); render(); }
+    if (mode === "game") focusBinding();
+    return controller;
+  }
+
+  return {start};
+})();

@@ -423,6 +423,13 @@ parity corpus. Run `python -m unittest tests.test_projection_publication`
 to check the corpus and paired publication. The existing Node viewer suite
 also tests the version compatibility contract.
 
+### Shared browsing UI (#141)
+
+Run `node --test tests/browse-model.test.cjs tests/shared-browse-dom.test.cjs`
+with Node.js 22+ and a local Chromium browser to verify the unified frontend.
+The [shared browsing verification guide](docs/design/shared-browsing.md)
+describes the portable synthetic host review and the MO2/Magelight checks.
+
 ### Offline keybind discovery (#103)
 
 Run `python -m tools.probe_cosave_records --help` to inventory all co-save

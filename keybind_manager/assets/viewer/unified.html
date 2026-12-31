@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Keybind Manager</title>
+  <link rel="stylesheet" href="unified.css">
+</head>
+<body>
+<main id="app" data-host="offline" class="app">
+  <header class="app-head">
+    <div class="identity-row">
+      <h1>Keybind Manager</h1>
+      <div id="snapshotInfo" class="identity-info"><strong id="profile"></strong><small id="snapshotTime"></small></div>
+      <button id="saveBrowse" type="button" hidden></button>
+      <span class="spacer"></span>
+      <span id="readOnly" class="read-only">Read-only snapshot</span>
+      <button id="importButton" type="button" hidden>Import JSON</button>
+      <button id="refresh" type="button">Refresh</button>
+      <div class="popup-anchor">
+        <button id="toolsButton" type="button" aria-expanded="false" aria-controls="toolsMenu">Tools <span aria-hidden="true">▾</span></button>
+        <div id="toolsMenu" class="popover menu" role="group" aria-label="Tools" hidden></div>
+      </div>
+    </div>
+    <p id="snapshotStatus" role="status" hidden></p>
+    <div class="metrics-row">
+      <div id="metrics" class="metrics" aria-label="Analysis summary"></div>
+      <div class="analysis-actions">
+        <button id="issuesOnly" class="check-control" type="button" role="checkbox" aria-checked="false"><span class="check-mark" aria-hidden="true"></span>Issues only</button>
+        <button id="includeAssumed" class="check-control" type="button" role="checkbox" aria-checked="false" hidden><span class="check-mark" aria-hidden="true"></span>Include assumed</button>
+        <button id="visibility" type="button" hidden>Visibility</button>
+        <span id="portableSettings" class="muted"></span>
+      </div>
+    </div>
+    <div class="search-row">
+      <div class="search-box">
+        <span aria-hidden="true">⌕</span>
+        <input id="query" type="search" aria-label="Search bindings" placeholder="Search mods, actions or keys…" autocomplete="off" spellcheck="false" aria-describedby="queryError">
+        <button id="help" type="button" aria-label="Search syntax" aria-expanded="false" aria-controls="searchHelp">?</button>
+      </div>
+      <div class="popup-anchor filter-anchor">
+        <button id="addFilter" type="button" aria-expanded="false" aria-controls="filterPanel">+ Add filter <span id="filterCount"></span> <span aria-hidden="true">▾</span></button>
+        <div class="popover filter-panel" id="filterPanel" role="dialog" aria-label="Browse filters" hidden>
+          <div class="panel-head"><h2>Browse filters</h2><button id="closeFilter" type="button" aria-label="Close filters">×</button></div>
+          <div id="filterTabs" class="filter-tabs" role="tablist" aria-label="Filter categories"></div>
+          <div id="filterOptions" class="filter-options" role="tabpanel"></div>
+          <div class="panel-foot"><span id="filterMatches" aria-live="polite"></span><span class="spacer"></span><button id="pinScope" type="button">Pin scope</button><button id="filterDone" type="button">Done</button></div>
+        </div>
+      </div>
+      <div class="group-by popup-anchor">
+        <span id="groupLabel">Group by</span>
+        <button id="groupButton" type="button" aria-labelledby="groupLabel groupButton" aria-haspopup="listbox" aria-expanded="false" aria-controls="groupMenu"><span id="groupValue">Key</span> <span aria-hidden="true">▾</span></button>
+        <div id="groupMenu" class="popover menu" role="listbox" aria-labelledby="groupLabel" hidden>
+          <button type="button" role="option" data-group="Key" aria-selected="true">Key</button>
+          <button type="button" role="option" data-group="Mod" aria-selected="false">Mod</button>
+          <button type="button" role="option" data-group="None" aria-selected="false">None</button>
+        </div>
+      </div>
+      <div class="popup-anchor" id="compactSort" hidden>
+        <button id="sortButton" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="sortMenu">Sort by <span id="sortValue">Key ↑</span> <span aria-hidden="true">▾</span></button>
+        <div id="sortMenu" class="popover menu" role="listbox" aria-label="Sort by" hidden>
+          <button type="button" role="option" data-sort="key">Key</button>
+          <button type="button" role="option" data-sort="mod">Mod</button>
+          <button type="button" role="option" data-sort="action">Action</button>
+          <button type="button" role="option" data-sort="context">Context</button>
+          <button type="button" role="option" data-sort="source">Source</button>
+          <button type="button" role="option" data-sort="setIn">Set in</button>
+        </div>
+      </div>
+      <button id="inspectorToggle" type="button" aria-controls="inspector" aria-expanded="false">Inspector</button>
+      <button id="reset" type="button">Reset</button>
+    </div>
+    <p id="queryError" class="query-error" role="status" hidden></p>
+    <div id="chips" class="chips" aria-label="Active filters" hidden></div>
+    <div class="popover search-help" id="searchHelp" role="dialog" aria-label="Search syntax" hidden>
+      <div class="panel-head"><h2>Search syntax</h2><button id="closeHelp" type="button" aria-label="Close search help">×</button></div>
+      <p>Search words, quoted phrases, or fields like <code>key:f</code>, <code>modifier:shift</code>, <code>mod:"Better Control Map"</code> and <code>action:toggle</code>.</p>
+      <p>Spaces mean AND. Combine alternatives using OR, exclude with NOT, and use parentheses to group terms.</p>
+    </div>
+  </header>
+  <div class="workspace" id="workspace">
+    <aside id="scopePanel" class="scope-panel" aria-label="Pinned scope" hidden>
+      <div class="panel-head"><h2>Scope</h2><button id="unpinScope" type="button" aria-label="Unpin scope">×</button></div>
+      <div id="scopeTree" class="scope-tree"></div>
+    </aside>
+    <section id="tableWrap" class="table-wrap" aria-label="Bindings">
+      <table class="bindings" aria-label="Binding table">
+        <colgroup><col><col><col><col><col><col></colgroup>
+        <thead><tr>
+          <th scope="col"><button type="button" data-sort="key">Key</button></th>
+          <th scope="col"><button type="button" data-sort="mod">Mod</button></th>
+          <th scope="col"><button type="button" data-sort="action">Action</button></th>
+          <th scope="col"><button type="button" data-sort="context">Context</button></th>
+          <th scope="col"><button type="button" data-sort="source">Source</button></th>
+          <th scope="col"><button type="button" data-sort="setIn">Set in</button></th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </section>
+    <aside class="inspector" id="inspector" aria-label="Binding inspector" hidden>
+      <div class="panel-head"><h2>Inspector</h2><button type="button" id="closeInspector">Collapse</button></div>
+      <div id="inspectorContent" class="inspector-content"></div>
+      <div id="inspectorActions" class="inspector-actions" hidden></div>
+    </aside>
+  </div>
+  <footer class="foot">
+    <div class="foot-status"><strong id="shownText" aria-live="polite"></strong><small id="coverageText"></small></div>
+    <span class="focus-hint"><kbd>↑ ↓</kbd> Navigate <kbd>Enter</kbd> Details <kbd>Esc</kbd> Back</span>
+    <div class="footer-actions"><button type="button" id="coverage">Coverage details</button><button type="button" id="warnings">Warnings</button><button type="button" id="closeApp" hidden>Close</button></div>
+  </footer>
+  <div id="overlay" class="overlay" hidden>
+    <section id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="panel-head"><h2 id="modalTitle"></h2><button type="button" id="closeModal" aria-label="Close dialog">×</button></div>
+      <div id="modalBody" class="modal-body"></div>
+      <div class="panel-foot"><span class="spacer"></span><button type="button" id="modalDone">Close</button></div>
+    </section>
+  </div>
+</main>
+<script src="projection-contract.js"></script>
+<script src="browse-model.js"></script>
+<script src="unified.js"></script>
+</body>
+</html>
