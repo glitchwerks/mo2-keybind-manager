@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from . import conflicts, query
@@ -652,7 +653,9 @@ class Filter:
         return not self.parsed.active or self.parsed.matches(query_fields(b))
 
 
-def device_counts(binds, flt: Filter, result: ScanResult) -> list[tuple[str, int]]:
+def device_counts(
+    binds: Iterable[Keybind], flt: Filter, result: ScanResult
+) -> list[tuple[str, int]]:
     """Count the three devices under every other facet, retaining zero counts."""
     others = dataclasses.replace(flt, devices=frozenset())
     counts = Counter(device(b) for b in binds if others.accepts(b, result))
