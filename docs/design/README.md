@@ -133,8 +133,9 @@ selected grouping mode. The dialog records collapsed identities for the
 session and restores them after rebuilding the filtered group model.
 Grouping and collapsing leave the scan and its totals intact. A detail-pane
 jump expands the target group before selecting the binding (#94).
-For numeric key groups, the header shows the base key and code. The row delegate
-shows modifiers only, keeping the full chord in model data and the inspector.
+For numeric key groups, the header shows the base key with its device icon. The
+row delegate shows modifiers only, keeping the full chord and code in model data
+and the inspector.
 Special unpaired and unbound groups, Mod grouping and ungrouped rows retain the
 full key/status presentation. The automatic Key column width is measured from
 the full scan for the current grouping; a user-sized column survives grouping

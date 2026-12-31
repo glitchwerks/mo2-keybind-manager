@@ -112,7 +112,7 @@ class BindModel(QStandardItemModel):
         for g in groups:
             parent = root
             if g.title:
-                head = QStandardItem(g.heading)
+                head = QStandardItem(g.title)
                 head.setData("group", KIND_ROLE)
                 head.setEditable(False)
                 head.setData(g.accessible_text, Qt.ItemDataRole.AccessibleTextRole)
@@ -367,7 +367,7 @@ class BindDelegate(QStyledItemDelegate):
         right = min(r.right(), self.parent().viewport().rect().right()) - theme.SP_S
         title_metrics = QFontMetrics(title_font)
         title = title_metrics.elidedText(
-            g.heading, Qt.TextElideMode.ElideRight, int(max(0, right - x - sub_width - theme.SP_M))
+            g.title, Qt.TextElideMode.ElideRight, int(max(0, right - x - sub_width - theme.SP_M))
         )
         tw = title_metrics.horizontalAdvance(title) + 2
         p.setFont(title_font)

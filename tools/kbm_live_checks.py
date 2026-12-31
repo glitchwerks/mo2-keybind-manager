@@ -402,7 +402,7 @@ def _table_groups(d, report):
         for row, group in groups.items():
             compact = group.key_code is not None
             require(
-                d.model.index(row, 0).data() == group.heading
+                d.model.index(row, 0).data() == group.title
                 and all(d.model.rows[b.id].modifiers_only == compact for b in group.binds),
                 "Key group presentation is incorrect",
             )

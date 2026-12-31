@@ -389,7 +389,7 @@ class TestDialog(unittest.TestCase):
         d = self.open()
         rows = self.rows(d)
         headers = [t for k, t in rows if k == "group"]
-        self.assertEqual(headers[0], "F · 33")
+        self.assertEqual(headers[0], "F")
         self.assertEqual(sum(k == "bind" for k, _ in rows), 19)
         self.assertTrue(d.tree.isFirstColumnSpanned(0, d.tree.rootIndex()))
         self.assertEqual(d.tree.currentIndex().data(KIND_ROLE), "bind")  # first bind selected
@@ -398,7 +398,7 @@ class TestDialog(unittest.TestCase):
         d = self.open()
         d.filter_box.setText("shift g")
         d._refresh()
-        self.assertEqual(self.rows(d), [("group", "G · 34"), ("bind", "Open Animation Replacer")])
+        self.assertEqual(self.rows(d), [("group", "G"), ("bind", "Open Animation Replacer")])
         d.filter_box.setText("no such key")
         d._refresh()
         self.assertIs(d.stack.currentWidget(), d.message)
@@ -425,10 +425,14 @@ class TestDialog(unittest.TestCase):
         d._scanned(dataclasses.replace(d._full, binds=binds))
         keyboard = self.bind_group(d, "A", "Keyboard")
         gamepad = self.bind_group(d, "A", "Gamepad")
-        self.assertEqual(keyboard.data(), "A · 30")
-        self.assertEqual(gamepad.data(), "A · 276")
-        self.assertEqual(keyboard.data(Qt.ItemDataRole.AccessibleTextRole).count("30"), 1)
-        self.assertEqual(gamepad.data(Qt.ItemDataRole.ToolTipRole).count("276"), 1)
+        self.assertEqual(keyboard.data(), "A")
+        self.assertEqual(gamepad.data(), "A")
+        self.assertEqual(d.model.groups[keyboard.row()].identity, ("Key", 30))
+        self.assertEqual(d.model.groups[gamepad.row()].identity, ("Key", 276))
+        self.assertTrue(
+            keyboard.data(Qt.ItemDataRole.AccessibleTextRole).startswith("A, Keyboard,")
+        )
+        self.assertTrue(gamepad.data(Qt.ItemDataRole.ToolTipRole).startswith("A (Gamepad)\n"))
         self.assertEqual(d.model.rowCount(keyboard), 2)
         self.assertEqual(d.model.rowCount(gamepad), 1)
 

@@ -23,7 +23,7 @@ All notable changes to this project are documented here. This project adheres to
   File/Disk as a combined Set in filter for file-backed winning values (#122).
 - Select Keyboard, Mouse and Gamepad together with device checkbox filters,
   marginal counts and persisted selections (#121).
-- Show the base key and code once in each key-group header and highlight the
+- Show the base key once in each key-group header and highlight the
   binding modifiers, mod and action in its rows. Full chords remain visible in
   other groupings and in the selected binding's inspector (#118).
 
