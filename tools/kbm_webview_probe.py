@@ -527,6 +527,9 @@ def start_probe(org, parent, request_path):
             None if request["live_scan"] else request.get("screenshot"),
         )
         require(all(report["checks"].get(check) for check in REQUIRED_CHECKS), "Incomplete probe")
+        require(report["page_loads"] == [True, True], "Incomplete page-load evidence")
+        require(not report["renderer_terminations"], "Renderer terminated during probe")
+        require(not report.get("failed_view_cleanup_deferred"), "View cleanup deferred")
         report["passed"] = True
     except Exception as exc:
         logging.exception("WebView prototype failed")

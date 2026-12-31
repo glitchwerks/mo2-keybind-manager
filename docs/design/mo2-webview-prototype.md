@@ -172,13 +172,15 @@ in #139 and PR #145.
 | Co-located executable, DLLs, six resource files and locale pack | Viewer loads, bridge works, close and reopen succeeds |
 
 Both failed isolated runs exited MO2 normally with deferred teardown. The
-co-located resource variant passed four independent launches. Three used the
-final 11-check harness: two synthetic snapshot runs and one live MO2 VFS scan
+co-located resource variant passed five independent launches. Four used the
+final 11-check harness: three synthetic snapshot runs and one live MO2 VFS scan
 of the synthetic profile. Every final run rendered 17 active bindings out of 19,
 loaded both fresh views, recorded three successful bridge reads and one denied
 request, and blocked an attempted local script outside the allowlist. No renderer
 termination was recorded and the original profile and Keybind Manager settings
-were verified after exit.
+were verified after exit. The proof validator explicitly rejects incomplete
+page loads, renderer terminations and deferred view cleanup; the last run
+passed with that stricter gate.
 
 The result qualifies Qt WebEngine as the preferred renderer on the tested
 official MO2 2.5.2 runtime. The local resource bundle is required by the proven

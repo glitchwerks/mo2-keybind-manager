@@ -73,11 +73,21 @@ class ProbeTest(unittest.TestCase):
             "run_id": "expected",
             "passed": True,
             "blockers": [],
+            "page_loads": [True, True],
+            "renderer_terminations": [],
             "checks": {check: True for check in helper.REQUIRED_CHECKS},
         }
         runner.validate_result(report, "expected")
         with self.assertRaises(runner.EvidenceError):
             runner.validate_result(report, "wrong")
+        for failure in (
+            {"page_loads": [True]},
+            {"page_loads": [True, False]},
+            {"renderer_terminations": [{"code": 1}]},
+            {"failed_view_cleanup_deferred": True},
+        ):
+            with self.subTest(failure=failure), self.assertRaises(runner.EvidenceError):
+                runner.validate_result(report | failure, "expected")
         del report["checks"]["reopen"]
         with self.assertRaises(runner.EvidenceError):
             runner.validate_result(report, "expected")

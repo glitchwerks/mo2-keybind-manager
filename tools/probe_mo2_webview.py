@@ -185,6 +185,9 @@ def validate_result(report, run_id):
     if (
         report.get("passed") is not True
         or report.get("blockers") != []
+        or report.get("page_loads") != [True, True]
+        or report.get("renderer_terminations") != []
+        or report.get("failed_view_cleanup_deferred")
         or not isinstance(checks, dict)
         or any(checks.get(check) is not True for check in helper.REQUIRED_CHECKS)
     ):
