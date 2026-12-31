@@ -126,6 +126,7 @@ and issue [#103](https://github.com/glitchwerks/mo2-keybind-manager/issues/103).
 | [Table and Add filter](key-filtering.md) | Selecting scope, keys, device, a finding, source kind or winning provenance narrows the rows alongside the search query. The summary and conflict calculation stay intact. Filter chips expose and clear browsing state (#66, #113, #114). |
 | Context rules and Viewer key | Both use the full dialog scan, including hidden contexts and mods. Shortcut checks consider eligible keys and modifiers, including supported saved keys. |
 | In-game viewer | Uses confirmed active chords from the launch scan or explicitly published dialog scan after applying overrides and excluding hidden contexts and mods. The snapshot includes supported saved assignments when explicitly selected. Table filters remain browsing state. |
+| Offline browser viewer | Opens or exports the current successful dialog scan with the same viewer assets, visibility rules, save selection and coverage. A standalone HTML document embeds the snapshot and supports importing compatible local viewer JSON. |
 
 Table groups use their key code or mod name as an identity within the
 selected grouping mode. The dialog records collapsed identities for the

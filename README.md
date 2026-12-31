@@ -287,6 +287,23 @@ remove that setting too.
 and are shared across profiles in the same MO2 instance. They change where
 an eligible key is checked. A context change alone cannot confirm a plugin default.
 
+## Offline browser viewer
+
+After a successful scan, choose **Tools → Open in browser** to browse the
+current snapshot in your default browser, or **Tools → Export browser viewer…**
+to keep a standalone HTML file. Magelight and Skyrim are optional.
+The exported document contains its own fonts, styles, scripts and snapshot.
+It works without a network connection.
+
+The viewer uses the active profile, visibility settings and current save
+selection. It displays confirmed bindings, the profile, snapshot time,
+coverage and whether the scan used a selected save or profile-only values.
+Search by action, mod or chord, filter by context and device, or use the
+keyboard to navigate. **Import JSON…** reads a compatible local viewer JSON
+snapshot. Rescan and open or export again to capture updated bindings.
+Temporary browser documents are available until MO2 closes. Explicitly
+exported HTML files remain available until you remove them.
+
 ## Optional in-game viewer
 
 After [installation](#install), check that the mod's `Magelight/KeybindManager/`

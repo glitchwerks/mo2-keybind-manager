@@ -75,6 +75,23 @@ async function read(host) {
   return validate(JSON.parse(text));
 }
 
+function readBrowserSnapshot(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (_) {
+    throw Error("Invalid JSON. Choose a Keybind Manager snapshot.");
+  }
+  if (data && ![1, 2].includes(data.schema)) {
+    throw Error("Unsupported snapshot schema. Export a new snapshot from Keybind Manager.");
+  }
+  try {
+    return validate(data);
+  } catch (_) {
+    throw Error("Invalid key list. Export a new snapshot from Keybind Manager.");
+  }
+}
+
 function genericKey(key) {
   return key.replace(/^[lr](ctrl|alt|shift)$/, "$1");
 }
@@ -161,6 +178,9 @@ function start() {
   const $ = selector => document.querySelector(selector);
   const input = $("#query"), nav = $("#mods"), list = $("#list"), refresh = $("#refresh");
   const picker = $("#contextButton"), choices = $("#choices"), devices = $("#devices");
+  const embedded = $("#browserSnapshot"), importInput = $("#importSnapshot");
+  const importButton = $("#importButton");
+  let browserText = embedded?.textContent;
   let storage;
   try { storage = window.localStorage; } catch (_) { /* File previews may lack storage. */ }
   let rows = [], state = {...defaults}, profile = null, message = "";
@@ -273,8 +293,9 @@ function start() {
     render();
   }
 
-  async function load() {
+  async function load(file) {
     refresh.disabled = true;
+    if (importButton) importButton.disabled = true;
     toggleMenu(false);
     // Refresh discards the last snapshot until the newly read data has been validated.
     rows = [];
@@ -284,7 +305,11 @@ function start() {
     showSnapshot({profile: message});
     rebuildChoices();
     try {
-      const data = await read(window.magelight);
+      if (file) {
+        browserText = "";
+        browserText = await file.text();
+      }
+      const data = embedded ? readBrowserSnapshot(browserText) : await read(window.magelight);
       rows = data.binds;
       profile = data.profile;
       state = restore(storage, profile, rows);
@@ -295,12 +320,14 @@ function start() {
       profile = null;
       state = {...defaults};
       showSnapshot({profile: "Viewer unavailable"});
-      message = err?.code === "not-found" ? "No export found. Launch SKSE through MO2 with Keybind Manager enabled."
+      message = embedded ? err?.message || "Could not read the selected local snapshot."
+        : err?.code === "not-found" ? "No export found. Launch SKSE through MO2 with Keybind Manager enabled."
         : ["denied", "off", "not-declared"].includes(err?.code) ? "Allow KeybindManager file reads in Magelight."
         : err instanceof SyntaxError ? "Invalid JSON. Relaunch through MO2 to regenerate the export."
         : err?.message || "Could not load the key list. Check Magelight.log.";
     } finally {
       refresh.disabled = false;
+      if (importButton) importButton.disabled = false;
     }
     rebuildChoices();
   }
@@ -362,10 +389,19 @@ function start() {
     } else return;
     event.preventDefault();
   });
-  refresh.onclick = load;
+  if (importInput) {
+    importButton.onclick = () => importInput.click();
+    importInput.onchange = () => {
+      const file = importInput.files[0];
+      importInput.value = "";
+      if (file) load(file);
+    };
+  }
+  refresh.onclick = () => load();
   load();
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = {read, validate, snapshotDetails, matches, filtered, remember, restore, nextZone};
+  module.exports = {read, readBrowserSnapshot, validate, snapshotDetails, matches, filtered,
+    remember, restore, nextZone};
 } else start();

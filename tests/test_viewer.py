@@ -779,10 +779,19 @@ class TestViewer(unittest.TestCase):
         self.assertEqual(list(self.file.parent.iterdir()), [])
 
     def test_manifest_grants_only_the_export_folder(self):
-        manifest = Path(__file__).parents[1] / viewer.MANIFEST
-        spec = json.loads(manifest.read_bytes())
-        self.assertEqual(spec["readFolders"], ["SKSE/Plugins/KeybindManager"])
-        self.assertEqual(spec["modId"], manifest.parent.name)
-        self.assertEqual(spec["views"]["viewer"]["gamepad"], "keys")
-        self.assertTrue(spec["views"]["viewer"]["launcher"])
-        self.assertTrue((manifest.parent / spec["views"]["viewer"]["path"]).is_file())
+        from zipfile import ZipFile
+
+        from tools.package_viewer import build
+
+        manifest = Path(viewer.MANIFEST)
+        archive, _ = build(self.org.root)
+        with ZipFile(archive) as package:
+            spec = json.loads(package.read(manifest.as_posix()))
+            self.assertEqual(spec["readFolders"], ["SKSE/Plugins/KeybindManager"])
+            self.assertEqual(spec["modId"], manifest.parent.name)
+            self.assertEqual(spec["views"]["viewer"]["gamepad"], "keys")
+            self.assertTrue(spec["views"]["viewer"]["launcher"])
+            self.assertIn(
+                (manifest.parent / spec["views"]["viewer"]["path"]).as_posix(),
+                package.namelist(),
+            )

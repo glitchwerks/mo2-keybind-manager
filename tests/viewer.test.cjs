@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const viewer = require('../Magelight/KeybindManager/viewer.js');
+const viewer = require('../keybind_manager/assets/viewer/viewer.js');
 const row = {mod: 'Photo Mode', action: 'Take screenshot', keys: ['LCtrl', 'F12'],
              context: 'Global', device: 'Keyboard'};
 const payload = {schema: 1, profile: 'Test', generatedUtc: '2026-12-20T00:00:00Z', binds: [row]};
@@ -178,4 +178,12 @@ test('controller navigation reaches filters, scrolling and reset without a mouse
   assert.equal(viewer.nextZone('devices', 1), 'reset');
   assert.equal(viewer.nextZone('reset', 1), 'mods');
   assert.equal(viewer.nextZone('mods', -1), 'reset');
+});
+
+test('offline import accepts the current and legacy schemas and explains invalid files', () => {
+  assert.deepEqual(viewer.readBrowserSnapshot(JSON.stringify(saved)), saved);
+  assert.deepEqual(viewer.readBrowserSnapshot(JSON.stringify(payload)), payload);
+  assert.throws(() => viewer.readBrowserSnapshot('{'), /Invalid JSON/);
+  assert.throws(() => viewer.readBrowserSnapshot(JSON.stringify({...saved, schema: 7})), /Unsupported/);
+  assert.throws(() => viewer.readBrowserSnapshot(JSON.stringify({...saved, binds: null})), /Invalid key list/);
 });

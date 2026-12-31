@@ -44,7 +44,7 @@ creates three files in `dist/` (`tools/package_viewer.py:L16-L68`,
 
 Viewer search uses words and chords such as `ctrl+k`. It matches all terms
 against mod, action, context or key labels. The MO2 [query grammar](key-filtering.md#query-examples)
-is specific to the desktop dialog (`Magelight/KeybindManager/viewer.js:L22-L53`).
+is specific to the desktop dialog (`keybind_manager/assets/viewer/viewer.js:L22-L53`).
 
 | To | Keyboard | Controller |
 | --- | --- | --- |
@@ -54,7 +54,32 @@ is specific to the desktop dialog (`Magelight/KeybindManager/viewer.js:L22-L53`)
 | Open or close the context list, or activate Reset | Enter | A |
 | Close the viewer | Esc | B |
 
-The viewer remembers search text, mod, context and device per profile name if local storage is available. **Reset** clears them. The controller column describes Magelight’s key mapping. Physical input and return to gameplay still need in-game verification (`Magelight/KeybindManager/viewer.js:L191-L213` and `L252-L290`, [Magelight manifest](https://github.com/Severause/MagelightUI/blob/main/docs/MANIFEST.md), fetched 2026-12-20).
+The viewer remembers search text, mod, context and device per profile name if local storage is available. **Reset** clears them. The controller column describes Magelight’s key mapping. Physical input and return to gameplay still need in-game verification (`keybind_manager/assets/viewer/viewer.js`, [Magelight manifest](https://github.com/Severause/MagelightUI/blob/main/docs/MANIFEST.md), fetched 2026-12-20).
+
+## Offline browser viewer
+
+The standalone viewer (#108) uses the same HTML, CSS, JavaScript, fonts and
+snapshot schema as the Magelight viewer. The canonical assets are packaged
+with the MO2 plugin from [assets/viewer](../../keybind_manager/assets/viewer/);
+the companion build copies them to the manifest's Magelight resource paths.
+The preview uses the standalone export with synthetic data.
+
+Tools actions **Open in browser** and **Export browser viewer…** use the
+latest successful dialog scan, applying its current visibility settings and
+selected save. They validate the profile and save revision before writing.
+Open creates a temporary document available during the MO2 session; Export
+creates an HTML file at the chosen location. The browser receives embedded
+JSON and inline resources with a local-only content security policy. The
+document can also read a selected local JSON file through **Import JSON…**.
+Invalid imports clear the displayed bindings and display an error. The
+snapshot is read-only and can be refreshed from the current embedded or
+imported data.
+
+For verification, open the profile-only and selected-save scans with the
+Magelight companion disabled. Compare representative active assignments,
+coverage, visibility and filters with MO2, close the dialog, and confirm a
+saved HTML file still works without network access. Import valid, malformed
+and unsupported snapshots. Confirm invalid files show a clear message.
 
 ## Design and validation
 

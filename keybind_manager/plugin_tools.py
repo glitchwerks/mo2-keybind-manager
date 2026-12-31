@@ -2,7 +2,9 @@
 
 import logging
 from pathlib import Path, PureWindowsPath
+from tempfile import TemporaryDirectory
 from typing import List, Optional
+from uuid import uuid4
 
 import mobase
 from PyQt6.QtGui import QIcon
@@ -20,6 +22,7 @@ class KeybindManagerTool(mobase.IPluginTool):
         super().__init__()
         self._organizer: Optional[mobase.IOrganizer] = None
         self._parent_widget = None
+        self._browser_dir: TemporaryDirectory | None = None
 
     def init(self, organizer: mobase.IOrganizer) -> bool:
         self._organizer = organizer
@@ -235,6 +238,45 @@ class KeybindManagerTool(mobase.IPluginTool):
                 validate=validate,
             )
 
+    def _export_browser_snapshot(
+        self, profile, result, selected, hidden, hidden_mods, expected_revision, target=None
+    ) -> Path:
+        """Export the active dialog scan without changing the in-game publication."""
+        from .browser_viewer import export_html
+        from .vfs import profile_saves
+        from .viewer import payload, resolve_save, save_readable, save_revision
+
+        organizer = self._organizer
+
+        def validate():
+            if organizer.profileName() != profile:
+                raise ValueError("Profile changed. Reopen Keybind Manager.")
+            if selected and (
+                expected_revision is None
+                or resolve_save(
+                    profile_saves(organizer, profile),
+                    PureWindowsPath(selected).name,
+                    expected_revision,
+                )
+                != selected
+                or save_revision(selected) != expected_revision
+            ):
+                raise ValueError("Selected save changed or is no longer available. Rescan first.")
+            if organizer.profileName() != profile:
+                raise ValueError("Profile changed. Reopen Keybind Manager.")
+
+        validate()
+        if selected and not save_readable(selected):
+            raise ValueError("Selected save could not be read. Rescan or clear it.")
+        data = payload(result, profile, hidden, hidden_mods=hidden_mods, save=selected)
+        if target is None:
+            if self._browser_dir is None:
+                self._browser_dir = TemporaryDirectory(prefix="KeybindManager-")
+            target = Path(self._browser_dir.name, f"{uuid4().hex}.html")
+        path = Path(target)
+        export_html(path, data, validate=validate)
+        return path
+
     def name(self) -> str:
         return "Keybind Manager"
 
@@ -304,6 +346,11 @@ class KeybindManagerTool(mobase.IPluginTool):
                     else None
                 ),
                 viewer_selection_changed=lambda save: self._viewer_selection_changed(profile, save),
+                export_browser=lambda result, save, hidden, mods, revision, target: (
+                    self._export_browser_snapshot(
+                        profile, result, save, hidden, mods, revision, target
+                    )
+                ),
             ),
         )
 

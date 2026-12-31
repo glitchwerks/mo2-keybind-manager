@@ -170,7 +170,7 @@ Follow the surrounding code's naming and formatting.
   record and how a save or explicit clear affects the same control. For
   [behavior handlers](../README.md#adding-a-mod-behavior-handler), test
   detection, missing data and the effect on existing rows.
-- In the [Magelight viewer](../Magelight/KeybindManager/viewer.js), use
+- In the [shared viewer](../keybind_manager/assets/viewer/viewer.js), use
   `camelCase` for functions and variables. Keep filtering and key matching
   testable in Node without a running game.
 
