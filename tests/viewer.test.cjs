@@ -187,3 +187,156 @@ test('offline import accepts the current and legacy schemas and explains invalid
   assert.throws(() => viewer.readBrowserSnapshot(JSON.stringify({...saved, schema: 7})), /Unsupported/);
   assert.throws(() => viewer.readBrowserSnapshot(JSON.stringify({...saved, binds: null})), /Invalid key list/);
 });
+
+// The portable schema 3 reader is independent of the released renderer.
+const publicationId = '0123456789abcdef0123456789abcdef';
+const legacyPath = 'SKSE/Plugins/KeybindManager/viewer.json';
+const currentPath = 'SKSE/Plugins/KeybindManager/projection.json';
+
+function emptyPair() {
+  const snapshot = {mode: 'profile', save: '', notice: '', coverage: {
+    total: 0, active: 0, unbound: 0, other: 0, saved: 0, hidden: 0,
+    unread: 0, partial: 0, skipped: 0, warnings: 0
+  }};
+  const legacy = {schema: 2, profile: 'Synthetic', generatedUtc: '2026-12-31T00:00:00+00:00',
+    binds: [], publicationId, snapshot};
+  const projection = {schema: 3, profile: legacy.profile, generatedUtc: legacy.generatedUtc,
+    generation: 0, publicationId, snapshot: structuredClone(snapshot), assumeDefaults: false,
+    rows: [], findings: [], summary: {counts: {binds: 0, conflicts: 0, conflict_binds: 0,
+      overlaps: 0, sources: 0, modifier_warnings: 0, unbound: 0, unpaired: 0, assumed: 0},
+      rowIds: {conflicts: [], overlaps: [], modifier: [], unbound: [], unpaired: [], assumed: []}}, facets: {
+      devices: [], sources: [], setIns: [], keys: [], keyGroups: [], modifiers: []
+    }, scopes: [], groupings: {key: [], mod: []}};
+  return {legacy, projection};
+}
+
+function publicationHost(legacy, projection, paths = []) {
+  const files = new Map([[legacyPath, legacy], [currentPath, projection]]);
+  return {files: {read: async path => {
+    paths.push(path);
+    if (!files.has(path) || files.get(path) === undefined) throw Error('File not found');
+    return typeof files.get(path) === 'string' ? files.get(path) : JSON.stringify(files.get(path));
+  }}};
+}
+
+test('portable publication accepts a matching dual export and never grants native actions', async () => {
+  const contract = require('../keybind_manager/assets/viewer/projection-contract.js');
+  const {legacy, projection} = emptyPair(), paths = [];
+  const result = await contract.readPublication(publicationHost(legacy, projection, paths), viewer.validate);
+  assert.deepEqual(result.data, projection);
+  assert.deepEqual(paths, [legacyPath, currentPath]);
+  assert.equal(result.reducedReason, null);
+  assert.equal(result.capabilities.fullProjection, true);
+  assert.equal(result.capabilities.nativeActions, false);
+  assert.equal(result.capabilities.readOnly, true);
+  // The v1.8 reader accepts the same marker-bearing legacy commit file.
+  assert.deepEqual(await viewer.read(publicationHost(legacy, projection)), legacy);
+});
+
+test('portable publication falls back to the committed legacy snapshot during interruption or downgrade', async () => {
+  const contract = require('../keybind_manager/assets/viewer/projection-contract.js');
+  const {legacy, projection} = emptyPair();
+  for (const current of [undefined, '{', {...projection, publicationId: 'f'.repeat(32)},
+    {...projection, profile: 'Other'}, {...projection, generatedUtc: '2026-12-31T01:00:00Z'},
+    {...projection, snapshot: {...projection.snapshot, notice: 'different'}},
+    {...projection, snapshot: {...projection.snapshot,
+      coverage: {...projection.snapshot.coverage, hidden: 1}}}]) {
+    const result = await contract.readPublication(publicationHost(legacy, current), viewer.validate);
+    assert.deepEqual(result.data, legacy);
+    assert.ok(result.reducedReason);
+    assert.equal(result.capabilities.fullProjection, false);
+    assert.equal(result.capabilities.coverage, true);
+    assert.equal(result.capabilities.nativeActions, false);
+  }
+  const oldExporter = {...legacy};
+  delete oldExporter.publicationId;
+  for (const old of [payload, oldExporter]) {
+    const paths = [];
+    const result = await contract.readPublication(publicationHost(old, projection, paths), viewer.validate);
+    assert.deepEqual(result.data, old);
+    assert.ok(result.reducedReason);
+    assert.deepEqual(paths, [legacyPath]);
+    assert.equal(result.capabilities.coverage, old.schema === 2);
+  }
+});
+
+test('portable publication requires a valid legacy commit marker file even if projection exists', async () => {
+  const contract = require('../keybind_manager/assets/viewer/projection-contract.js');
+  const {projection} = emptyPair();
+  for (const legacy of [undefined, '{', {schema: 2, unavailable: true, reason: 'scan_failed'},
+    {schema: 2, unavailable: true, reason: 'selection_changed'}]) {
+    const paths = [];
+    await assert.rejects(contract.readPublication(publicationHost(legacy, projection, paths), viewer.validate));
+    assert.deepEqual(paths, [legacyPath]);
+  }
+});
+
+test('portable offline import accepts independent schema 3 and legacy snapshots, always read-only', () => {
+  const contract = require('../keybind_manager/assets/viewer/projection-contract.js');
+  const {projection} = emptyPair();
+  delete projection.publicationId;
+  for (const input of [projection, saved, payload]) {
+    const imported = contract.readPortable(JSON.stringify(input), viewer.validate);
+    assert.deepEqual(imported.data, input);
+    assert.equal(imported.capabilities.nativeActions, false);
+    assert.equal(imported.capabilities.fullProjection, input.schema === 3);
+    assert.equal(imported.capabilities.coverage, input.schema >= 2);
+  }
+  for (const invalid of [null, {...projection, schema: 4}, {...projection, generation: -1},
+    {...projection, generatedUtc: '2026-02-30T00:00:00Z'},
+    {...projection, snapshot: {...projection.snapshot, mode: 'save'}},
+    {...projection, snapshot: {...projection.snapshot, coverage: {...projection.snapshot.coverage, total: 1}}},
+    {...projection, capabilities: {nativeActions: true}}]) {
+    assert.throws(() => contract.readPortable(JSON.stringify(invalid), viewer.validate));
+  }
+  assert.throws(() => contract.readPortable('{', viewer.validate), /Invalid JSON/);
+});
+
+test('schema 3 rejects malformed rows, duplicate IDs and dangling or contradictory references', () => {
+  const contract = require('../keybind_manager/assets/viewer/projection-contract.js');
+  const {projection} = require('./fixtures/shared_projection.json');
+
+  for (const mutate of [
+    value => { value.rows[0].code = '30'; },
+    value => { value.rows[1].id = value.rows[0].id; },
+    value => { value.rows[0].source.path = 'private'; },
+    value => { value.rows[0].sourceHandle = 'opaque'; },
+    value => { value.rows[0].modifierCodes.push(42); },
+    value => { value.rows[0].markIds = [9999]; },
+    value => { value.findings[0].rowIds.push(9999); },
+    value => { value.findings[0].rowIds.pop(); },
+    value => { value.summary.rowIds.conflicts.push(9999); },
+    value => { value.summary.counts.conflicts = 9999; },
+    value => { value.groupings.key[0].identity[1] = 9999; },
+    value => { value.groupings.key[0].rowIds.push(value.groupings.key[1].rowIds[0]); },
+    value => { value.facets.devices = [{label: 'Keyboard', count: -1}]; },
+    value => { value.scopes[0].selectedRowIds.push(9999); }
+  ]) {
+    const invalid = structuredClone(projection);
+    mutate(invalid);
+    assert.throws(() => contract.validateProjection(invalid), /Invalid shared projection/);
+  }
+});
+
+test('both readers accept their actual Python publications and preserve the v1.8 parity corpus', async () => {
+  const contract = require('../keybind_manager/assets/viewer/projection-contract.js');
+  const fixture = require('./fixtures/shared_projection.json');
+  const {legacy, projection} = fixture;
+  const host = publicationHost(legacy, projection);
+  assert.deepEqual(await viewer.read(host), legacy);
+  const current = await contract.readPublication(host, viewer.validate);
+  assert.equal(current.reducedReason, null);
+  assert.deepEqual(current.data.summary.counts, fixture.summary);
+  assert.deepEqual(current.data.summary.rowIds, fixture.summaryRowIds);
+  assert.deepEqual(current.data.rows.map(value => ({id: value.id, key: value.keyText,
+    context: value.contextText, source: value.source.kind, setIn: value.setInText, status: value.status})), fixture.rowLabels);
+  for (const [kind, groups] of Object.entries(fixture.groups)) {
+    assert.deepEqual(current.data.groupings[kind.toLowerCase()].map(group => ({identity: group.identity,
+      title: group.title, device: group.device, rowIds: group.rowIds})), groups);
+  }
+  assert.deepEqual(current.data.groupings.key.filter(group => group.title === 'A').map(group => group.device),
+    ['Keyboard', 'Gamepad']);
+  assert.deepEqual(current.data.rows.filter(value => value.query.mod === 'strasse').map(value => value.id),
+    fixture.cases.find(value => value.name === 'unicode-casefold').rowIds);
+  assert.deepEqual(contract.readPortable(JSON.stringify(projection), viewer.validate).data, projection);
+});
