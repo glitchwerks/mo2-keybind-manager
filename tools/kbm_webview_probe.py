@@ -1,5 +1,6 @@
 """Opt-in installed MO2 helper for the embedded WebEngine prototype."""
 
+import hashlib
 import importlib
 import json
 import logging
@@ -35,12 +36,56 @@ REQUIRED_CHECKS = (
     "url_policy",
     "reopen",
 )
+RENDERER_ENVIRONMENT = {
+    "QTWEBENGINEPROCESS_PATH",
+    "QTWEBENGINE_RESOURCES_PATH",
+    "QTWEBENGINE_LOCALES_PATH",
+}
 
 
 def require(condition, message):
     """Stop the probe at an unverified condition."""
     if not condition:
         raise RuntimeError(message)
+
+
+def configure_renderer(request):
+    """Set only the owned renderer's paths when the MO2 plugin initializes."""
+    values = request.get("renderer_environment")
+    if values is None:
+        return
+    require(set(values) == RENDERER_ENVIRONMENT, "Unexpected renderer environment")
+    require(Path(values["QTWEBENGINEPROCESS_PATH"]).is_file(), "Renderer executable missing")
+    require(
+        all(
+            Path(values[name]).is_dir()
+            for name in RENDERER_ENVIRONMENT - {"QTWEBENGINEPROCESS_PATH"}
+        ),
+        "Renderer resources missing",
+    )
+    os.environ.update(values)
+
+
+def snapshot_labels(data):
+    """Derive the full expected viewer captions from the exported snapshot."""
+    snapshot = data["snapshot"]
+    coverage = snapshot["coverage"]
+    mode = "Profile-only snapshot"
+    if snapshot["mode"] == "save":
+        mode = f"Selected save snapshot: {snapshot['save']} · Loaded save unknown"
+    warnings = "warning" if coverage["warnings"] == 1 else "warnings"
+    return {
+        "profile": f"Profile: {data['profile']}",
+        "snapshotMode": mode,
+        "snapshotNotice": snapshot["notice"],
+        "snapshotCoverage": (
+            f"{coverage['active']}/{coverage['total']} active · {coverage['unbound']} unbound omitted · "
+            f"{coverage['other']} other inactive omitted · {coverage['saved']} save-backed · "
+            f"{coverage['hidden']} hidden · {coverage['unread']} mods unread · "
+            f"{coverage['partial']} partial mods · {coverage['skipped']} library binds skipped · "
+            f"{coverage['warnings']} {warnings}"
+        ),
+    }
 
 
 class SnapshotSource:
@@ -84,7 +129,7 @@ def installed_target(org):
     }
 
 
-def load_webengine(folder, report):
+def load_webengine(folder, report, expected_runtime):
     """Load only the two staged extensions using MO2's own Qt and PyQt runtime."""
     import PyQt6
     from PyQt6 import QtCore, QtGui, QtWebChannel
@@ -108,12 +153,24 @@ def load_webengine(folder, report):
             QtCore.Qt.ApplicationAttribute.AA_ShareOpenGLContexts
         ),
         "global_opengl_share_context": QtGui.QOpenGLContext.globalShareContext() is not None,
+        "renderer_environment": {
+            name: os.environ.get(name) for name in sorted(RENDERER_ENVIRONMENT)
+        },
     }
+    python = ".".join(str(part) for part in os.sys.version_info[:3])
+    require(
+        python == expected_runtime["python"]
+        and report["runtime"]["qt_runtime"] == expected_runtime["qt"]
+        and report["runtime"]["qt_compile"] == expected_runtime["qt"]
+        and report["runtime"]["pyqt"] == expected_runtime["pyqt"],
+        "Installed Python, Qt or PyQt does not match the selected runtime variant",
+    )
     install = Path(QtCore.QCoreApplication.applicationFilePath()).resolve().parent
     native = install / "dlls"
     embedded = install / "plugins" / "plugin_python" / "dlls"
     require((native / "Qt6WebEngineCore.dll").is_file(), "MO2 WebEngine runtime is missing")
-    require((embedded / "python312.dll").is_file(), "MO2 embedded Python runtime is missing")
+    python_dll = f"python{os.sys.version_info.major}{os.sys.version_info.minor}.dll"
+    require((embedded / python_dll).is_file(), "MO2 embedded Python runtime is missing")
     report["runtime"]["dll_search_paths"] = [str(native), str(embedded), str(folder)]
     previous_path = PyQt6.__path__
     PyQt6.__path__ = [str(folder), *previous_path]
@@ -143,11 +200,11 @@ def checkpoint(folder, report, stage):
     (folder / "checkpoint.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
 
-def run_webview(parent, folder, snapshot, report, screenshot=None):
+def run_webview(parent, folder, snapshot, report, expected_runtime, screenshot=None):
     """Exercise the real in-process Chromium page and its narrow WebChannel."""
     from PyQt6 import QtCore, QtGui, QtWebChannel, QtWidgets, sip
 
-    core, widgets = load_webengine(folder / "bindings", report)
+    core, widgets = load_webengine(folder / "bindings", report, expected_runtime)
     checkpoint(folder, report, "bindings imported")
     page_dir = folder / "page"
     denied_resource = page_dir / "probe-denied.js"
@@ -296,6 +353,7 @@ def run_webview(parent, folder, snapshot, report, screenshot=None):
     data = snapshot["binds"]
     require(bool(data), "No active bindings to render")
     coverage = snapshot["snapshot"]["coverage"]
+    labels = snapshot_labels(snapshot)
     expected_rows = [
         [
             row["action"],
@@ -316,6 +374,11 @@ def run_webview(parent, folder, snapshot, report, screenshot=None):
         """,
         )
         require(rows(page) == len(data), "Rendered binding count differs from exported data")
+        for element, expected in labels.items():
+            require(
+                js(page, f"document.getElementById({json.dumps(element)}).textContent") == expected,
+                f"Rendered {element} differs from exported snapshot",
+            )
 
     parts = create_view()
     try:
@@ -332,12 +395,8 @@ def run_webview(parent, folder, snapshot, report, screenshot=None):
         """,
         )
         require(observed == expected_rows, "Rendered row contents differ from the export")
-        text = js(page, "document.querySelector('#snapshotCoverage').textContent")
-        require(
-            text.startswith(f"{coverage['active']}/{coverage['total']} active"),
-            "Rendered coverage differs from the export",
-        )
         report["coverage"] = coverage
+        report["snapshot_labels_verified"] = True
         checks["snapshot"] = True
         wait_until(
             page,
@@ -498,14 +557,20 @@ def run_webview(parent, folder, snapshot, report, screenshot=None):
     report["bridge_denials"] = source.denied
 
 
-def start_probe(org, parent, request_path):
+def start_probe(org, parent, request_path, init_error=""):
     """Load the explicit request, run the probe, report and return control to MO2."""
     from PyQt6.QtCore import QTimer
 
-    request = json.loads(Path(request_path).read_text(encoding="utf-8"))
-    path = Path(request["report"])
-    report = {"run_id": request["run_id"], "passed": False, "checks": {}, "blockers": []}
     try:
+        request = json.loads(Path(request_path).read_text(encoding="utf-8"))
+        path = Path(request["report"])
+        report = {"run_id": request["run_id"], "passed": False, "checks": {}, "blockers": []}
+    except Exception:
+        logging.exception("Invalid WebView probe request")
+        QTimer.singleShot(0, parent.close)
+        return
+    try:
+        require(not init_error, init_error)
         actual = installed_target(org)
         require(actual == request["target"], "Unexpected installed target")
         report["target"] = actual
@@ -519,12 +584,16 @@ def start_probe(org, parent, request_path):
             from keybind_manager.viewer import payload
 
             snapshot = payload(scan(capture(OrganizerVfs(org))), "Live profile")
+        report["bindings_sha256"] = hashlib.sha256(
+            json.dumps(snapshot["binds"], sort_keys=True).encode("utf-8")
+        ).hexdigest()
         run_webview(
             parent,
             folder,
             snapshot,
             report,
-            None if request["live_scan"] else request.get("screenshot"),
+            request["runtime"],
+            request.get("screenshot"),
         )
         require(all(report["checks"].get(check) for check in REQUIRED_CHECKS), "Incomplete probe")
         require(report["page_loads"] == [True, True], "Incomplete page-load evidence")
@@ -554,10 +623,17 @@ def createPlugin():
         def init(self, organizer):
             request = os.environ.get(REQUEST_ENV)
             if request:
+                init_error = ""
+                try:
+                    configure_renderer(json.loads(Path(request).read_text(encoding="utf-8")))
+                except Exception as exc:
+                    init_error = str(exc) or type(exc).__name__
 
                 def ready(parent):
                     def refresh_complete():
-                        QTimer.singleShot(0, lambda: start_probe(organizer, parent, request))
+                        QTimer.singleShot(
+                            0, lambda: start_probe(organizer, parent, request, init_error)
+                        )
 
                     QTimer.singleShot(0, lambda: organizer.onNextRefresh(refresh_complete, True))
 

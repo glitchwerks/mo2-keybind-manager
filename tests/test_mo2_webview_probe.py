@@ -1,16 +1,65 @@
 """Checks for the temporary MO2 WebEngine qualification harness."""
 
 import json
+import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from tools import kbm_webview_probe as helper
 from tools import probe_mo2_webview as runner
 
 
 class ProbeTest(unittest.TestCase):
+    def test_init_failure_records_report_without_starting_webengine(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            request = root / "request.json"
+            report = root / "report.json"
+            request.write_text(
+                json.dumps({"report": str(report), "run_id": "test"}), encoding="utf-8"
+            )
+            timer = Mock()
+            with (
+                patch.dict(sys.modules, {"PyQt6.QtCore": Mock(QTimer=timer)}),
+                patch.object(helper, "installed_target") as target,
+            ):
+                parent = Mock()
+                helper.start_probe(None, parent, request, "Missing renderer resources")
+                self.assertEqual(
+                    json.loads(report.read_text(encoding="utf-8"))["blockers"],
+                    ["Missing renderer resources"],
+                )
+                target.assert_not_called()
+                timer.singleShot.assert_called_once_with(0, parent.close)
+
+    def test_renderer_environment_is_limited_to_verified_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            exe = root / "QtWebEngineProcess.exe"
+            exe.write_bytes(b"renderer")
+            values = {
+                "QTWEBENGINEPROCESS_PATH": str(exe),
+                "QTWEBENGINE_RESOURCES_PATH": str(root),
+                "QTWEBENGINE_LOCALES_PATH": str(root),
+            }
+            with patch.dict(os.environ, clear=True):
+                helper.configure_renderer({"renderer_environment": values})
+                self.assertEqual({key: os.environ[key] for key in values}, values)
+                with self.assertRaises(RuntimeError):
+                    helper.configure_renderer(
+                        {"renderer_environment": values | {"PATH": "untrusted"}}
+                    )
+            with self.assertRaises(RuntimeError):
+                helper.configure_renderer(
+                    {
+                        "renderer_environment": values
+                        | {"QTWEBENGINEPROCESS_PATH": str(root / "missing.exe")}
+                    }
+                )
+
     def test_mo2_command_distinguishes_portable_and_named_instances(self):
         exe = Path("ModOrganizer.exe")
         self.assertEqual(
@@ -41,6 +90,24 @@ class ProbeTest(unittest.TestCase):
         self.assertGreater(len(data["binds"]), 0)
         self.assertEqual(data["snapshot"]["coverage"]["active"], len(data["binds"]))
         self.assertEqual(data["schema"], 2)
+
+    def test_snapshot_labels_cover_saved_identity_and_all_counts(self):
+        data = runner.synthetic_payload()
+        data["snapshot"].update(mode="save", save="Synthetic save", notice="Example notice")
+        coverage = data["snapshot"]["coverage"]
+        coverage["warnings"] = 1
+        labels = helper.snapshot_labels(data)
+        self.assertEqual(labels["profile"], f"Profile: {data['profile']}")
+        self.assertEqual(
+            labels["snapshotMode"], "Selected save snapshot: Synthetic save · Loaded save unknown"
+        )
+        self.assertEqual(labels["snapshotNotice"], "Example notice")
+        self.assertIn(
+            f"{coverage['active']}/{coverage['total']} active", labels["snapshotCoverage"]
+        )
+        self.assertTrue(labels["snapshotCoverage"].endswith("1 warning"))
+        coverage["warnings"] = 2
+        self.assertTrue(helper.snapshot_labels(data)["snapshotCoverage"].endswith("2 warnings"))
 
     def test_snapshot_bridge_exposes_only_exact_logical_file(self):
         raw = {"generatedUtc": "2026-01-01T00:00:00+00:00", "binds": []}

@@ -23,13 +23,12 @@ from tools.live_mo2 import (
     _restore_profile,
     _session_lock,
 )
+from tools.webview_dependencies import VARIANTS
+from tools.webview_renderer_cache import prepare_renderer_cache
 
 ROOT = Path(__file__).resolve().parents[1]
-BINDING_HASHES = {
-    "QtWebEngineCore.pyd": "1ed902bf626de208592e10eb27a0f4e71d8d82d471d995b2369f91a1b1dc2d5c",
-    "QtWebEngineWidgets.pyd": "5611a1044a07d1cb12c05d515b1eddc0f16d9fca0066aee2f12a49579f81b146",
-}
-FORWARDER_SHA256 = "d2e348e615a5d3b08b0bac29b91f79b32f0c1d0be48976450042462466b51123"
+BINDING_HASHES = VARIANTS["2.5.2"].bindings
+FORWARDER_SHA256 = VARIANTS["2.5.2"].forwarder_sha256
 # Native Qt dependency closure of the installed MO2 2.5.2 WebEngine executable.
 RENDERER_DLLS = (
     "Qt6WebEngineCore.dll",
@@ -82,27 +81,29 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def stage_bindings(source, dest):
+def stage_bindings(source, dest, hashes=None):
     """Copy only the audited ABI3 extensions from the pinned Windows wheel."""
-    for name, expected in BINDING_HASHES.items():
+    hashes = BINDING_HASHES if hashes is None else hashes
+    for name, expected in hashes.items():
         path = source / name
         if not path.is_file() or path.is_symlink() or sha256(path) != expected:
             raise ConfigurationError(f"Missing or mismatched binding extension: {name}")
-    for name in BINDING_HASHES:
+    for name in hashes:
         path = dest / name
         with path.open("xb") as output:
             output.write((source / name).read_bytes())
-        if sha256(path) != BINDING_HASHES[name]:
+        if sha256(path) != hashes[name]:
             raise ConfigurationError(f"Staged extension mismatch: {name}")
 
 
-def stage_forwarder(source, dest):
-    """Copy only the pinned CPython 3.12.3 stable-ABI forwarding DLL."""
-    if not source.is_file() or source.is_symlink() or sha256(source) != FORWARDER_SHA256:
+def stage_forwarder(source, dest, digest=None):
+    """Copy only the pinned CPython stable-ABI forwarding DLL."""
+    digest = FORWARDER_SHA256 if digest is None else digest
+    if not source.is_file() or source.is_symlink() or sha256(source) != digest:
         raise ConfigurationError("Missing or mismatched CPython stable-ABI forwarder")
     with (dest / helper.FORWARDER).open("xb") as output:
         output.write(source.read_bytes())
-    if sha256(dest / helper.FORWARDER) != FORWARDER_SHA256:
+    if sha256(dest / helper.FORWARDER) != digest:
         raise ConfigurationError("Staged stable-ABI forwarder mismatch")
 
 
@@ -123,24 +124,28 @@ def stage_renderer(install, dest):
     return hashes
 
 
-def stage_renderer_resources(install, dest):
-    """Co-locate the matching host's resources and locale packs with the renderer."""
+def renderer_resource_sources(install, resource_names):
+    """Map native resource files to their paths relative to the renderer."""
     locale = Path("translations/qtwebengine_locales")
-    files = [Path("resources") / name for name in RENDERER_RESOURCES]
+    files = [Path("resources") / name for name in resource_names]
     locales = sorted((install / locale).glob("*.pak"))
     if not locales:
         raise ConfigurationError("Installed renderer locale packs missing")
     files.extend(locale / path.name for path in locales)
+    return {relative.as_posix(): install / relative for relative in files}
+
+
+def stage_renderer_resources(install, dest, resource_names=RENDERER_RESOURCES):
+    """Co-locate the matching host's resources and locale packs with the renderer."""
     hashes = {}
-    for relative in files:
-        source = install / relative
+    for relative, source in renderer_resource_sources(install, resource_names).items():
         target = dest / relative
         if not source.is_file() or source.is_symlink():
             raise ConfigurationError(f"Missing installed renderer resource: {relative}")
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
-        hashes[relative.as_posix()] = sha256(source)
-        if sha256(target) != hashes[relative.as_posix()]:
+        hashes[relative] = sha256(source)
+        if sha256(target) != hashes[relative]:
             raise ConfigurationError(f"Staged renderer resource mismatch: {relative}")
     return hashes
 
@@ -276,8 +281,10 @@ def execute(args, report):
     if read_build(str(package)) != args.expected_build:
         raise ConfigurationError("Unexpected installed build")
     report["target"] = target
-    report["binding_sha256"] = BINDING_HASHES
-    report["forwarder_sha256"] = FORWARDER_SHA256
+    variant = VARIANTS[args.mo2_version]
+    report["mo2_version"] = args.mo2_version
+    report["binding_sha256"] = variant.bindings
+    report["forwarder_sha256"] = variant.forwarder_sha256
 
     idle()
     original = _profile_line(ini)
@@ -287,11 +294,17 @@ def execute(args, report):
     scratch.mkdir(exist_ok=True)
     with probe_folder(scratch, report) as folder:
         (folder / "bindings").mkdir()
-        stage_bindings(args.bindings_dir.resolve(strict=True), folder / "bindings")
-        stage_forwarder(args.python_forwarder, folder / "bindings")
+        stage_bindings(
+            args.bindings_dir.resolve(strict=True), folder / "bindings", variant.bindings
+        )
+        stage_forwarder(args.python_forwarder, folder / "bindings", variant.forwarder_sha256)
         (folder / "page").mkdir()
         prepare_page(ROOT / "keybind_manager/assets", folder / "page")
-        data = synthetic_payload()
+        data = (
+            json.loads(args.snapshot.read_text(encoding="utf-8"))
+            if args.snapshot
+            else synthetic_payload()
+        )
         (folder / "snapshot.json").write_text(json.dumps(data), encoding="utf-8")
         request_path = folder / "request.json"
         result_path = folder / "result.json"
@@ -300,9 +313,11 @@ def execute(args, report):
             "target": target,
             "report": str(result_path),
             "live_scan": args.live_scan,
-            "screenshot": str(args.report.with_suffix(".png").resolve()),
+            "runtime": variant.runtime,
+            "screenshot": None
+            if args.live_scan or args.snapshot
+            else str(args.report.with_suffix(".png").resolve()),
         }
-        request_path.write_text(json.dumps(request), encoding="utf-8")
         env = os.environ.copy()
         for variable in (
             "QT_QPA_PLATFORM",
@@ -315,19 +330,50 @@ def execute(args, report):
         env[helper.REQUEST_ENV] = str(request_path)
         env["PATH"] = os.pathsep.join((str(install / "dlls"), env.get("PATH", "")))
         renderer = install
-        if args.stage_renderer:
+        resources = install
+        names = RENDERER_RESOURCES if variant.has_v8_snapshot else RENDERER_RESOURCES[:-1]
+        if args.renderer_cache:
+            cache_root = args.renderer_cache.absolute()
+            resolved_cache = cache_root.resolve()
+            if resolved_cache.is_relative_to(install) or resolved_cache.is_relative_to(instance):
+                raise ConfigurationError(
+                    "Renderer cache must be outside the installed MO2 and instance"
+                )
+            sources = {"QtWebEngineProcess.exe": install / "QtWebEngineProcess.exe"}
+            sources.update({name: install / "dlls" / name for name in RENDERER_DLLS})
+            sources.update(renderer_resource_sources(install, names))
+            renderer, hashes, reused = prepare_renderer_cache(cache_root, sources)
+            report["renderer_cache"] = str(renderer)
+            report["renderer_cache_reused"] = reused
+            report["renderer_sha256"] = {
+                key: value for key, value in hashes.items() if "/" not in key
+            }
+            report["renderer_resources_sha256"] = {
+                key: value for key, value in hashes.items() if "/" in key
+            }
+            resources = renderer
+        elif args.stage_renderer:
             renderer = folder / "renderer"
             renderer.mkdir()
             report["renderer_sha256"] = stage_renderer(install, renderer)
-        resources = install
-        if args.stage_renderer_resources:
+        if args.stage_renderer_resources and not args.renderer_cache:
             if not args.stage_renderer:
                 raise ConfigurationError("Resource staging requires --stage-renderer")
-            report["renderer_resources_sha256"] = stage_renderer_resources(install, renderer)
+            report["renderer_resources_sha256"] = stage_renderer_resources(install, renderer, names)
             resources = renderer
-        env["QTWEBENGINEPROCESS_PATH"] = str(renderer / "QtWebEngineProcess.exe")
-        env["QTWEBENGINE_RESOURCES_PATH"] = str(resources / "resources")
-        env["QTWEBENGINE_LOCALES_PATH"] = str(resources / "translations/qtwebengine_locales")
+        renderer_environment = {
+            "QTWEBENGINEPROCESS_PATH": str(renderer / "QtWebEngineProcess.exe"),
+            "QTWEBENGINE_RESOURCES_PATH": str(resources / "resources"),
+            "QTWEBENGINE_LOCALES_PATH": str(resources / "translations/qtwebengine_locales"),
+        }
+        if args.configure_in_plugin:
+            for name in renderer_environment:
+                env.pop(name, None)
+            request["renderer_environment"] = renderer_environment
+        else:
+            env.update(renderer_environment)
+        report["configure_in_plugin"] = args.configure_in_plugin
+        request_path.write_text(json.dumps(request), encoding="utf-8")
         env["QT_FORCE_STDERR_LOGGING"] = "1"
         env["QTWEBENGINE_CHROMIUM_FLAGS"] = "--enable-logging=stderr"
         env["QT_LOGGING_RULES"] = "qt.webenginecontext.debug=true"
@@ -394,9 +440,24 @@ def main():
     parser.add_argument("--report", required=True, type=Path)
     parser.add_argument("--expected-build", default=None, help="Build stamp; omitted for a release")
     parser.add_argument("--timeout", type=float, default=600)
-    parser.add_argument("--live-scan", action="store_true")
+    parser.add_argument("--mo2-version", choices=VARIANTS, default="2.5.2")
+    snapshots = parser.add_mutually_exclusive_group()
+    snapshots.add_argument("--live-scan", action="store_true")
+    snapshots.add_argument(
+        "--snapshot",
+        type=Path,
+        help="Read an exported viewer snapshot rather than the synthetic fixture",
+    )
     parser.add_argument("--stage-renderer", action="store_true")
     parser.add_argument("--stage-renderer-resources", action="store_true")
+    parser.add_argument(
+        "--renderer-cache", type=Path, help="Reuse a verified local native renderer layout"
+    )
+    parser.add_argument(
+        "--configure-in-plugin",
+        action="store_true",
+        help="Set renderer paths in the temporary plugin's init callback",
+    )
     args = parser.parse_args()
     if args.report.exists() or args.report.with_suffix(".png").exists():
         parser.error("Report and screenshot destinations must not exist")
