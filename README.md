@@ -405,6 +405,16 @@ Install the pinned Ruff development tool with
 See the [Python standards](docs/CONTRIBUTING.md#python-standards) for conventions
 and the testing instructions for automatic fixes.
 
+### Embedded MO2 WebView qualification (#139)
+
+The opt-in `python -m tools.probe_mo2_webview --help` command tests the
+existing viewer in a temporary MO2 Qt WebEngine host. See the
+[prototype guide](docs/design/mo2-webview-prototype.md) for the pinned
+binding requirements, local report and verification procedure. Prepare local
+support archives for the qualified MO2 2.5.0 and 2.5.2 runtimes with
+`python -m tools.webview_dependencies --help`. The probe can reuse a verified
+local renderer cache assembled from the installed MO2 files.
+
 ### Offline keybind discovery (#103)
 
 Run `python -m tools.probe_cosave_records --help` to inventory all co-save
