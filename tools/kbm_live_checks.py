@@ -399,6 +399,13 @@ def _table_groups(d, report):
         d.grouping.setCurrentText("Key")
         groups = d.model.groups
         require(bool(groups), "Key grouping has no sections")
+        for row, group in groups.items():
+            compact = group.key_code is not None
+            require(
+                d.model.index(row, 0).data() == group.title
+                and all(d.model.rows[b.id].modifiers_only == compact for b in group.binds),
+                "Key group presentation is incorrect",
+            )
         d.collapse_groups.trigger()
         require(
             all(not d.tree.isExpanded(d.model.index(row, 0)) for row in groups),
@@ -462,6 +469,14 @@ def _table_groups(d, report):
         )
         require(_totals(d) == baseline, "Group interactions changed scan totals")
         report["table_group_folds"] = "pass"
+        for mode in ("Mod", "None"):
+            d.grouping.setCurrentText(mode)
+            require(
+                all(not row.modifiers_only for row in d.model.rows.values())
+                and d.tree.currentIndex().data(ID_ROLE) == binding,
+                "Grouping change lost the full key or selected binding",
+            )
+        report["key_group_presentation"] = "pass"
     finally:
         d.expand_groups.trigger()
         d.grouping.setCurrentText(grouping)
@@ -655,8 +670,11 @@ def _unified_browsing(d, report):
                 d.filter_box.isVisible() and d.add_filter_button.isVisible(), "Search not visible"
             )
             require(
-                d.tree.columnWidth(COL_KEY) >= BindDelegate.key_width(d.result),
-                "Key column clips chords",
+                d.tree.columnWidth(COL_KEY)
+                >= BindDelegate.key_width(
+                    d.result, grouped_by_key=d.grouping.currentText() == "Key"
+                ),
+                "Key column clips key or modifier information",
             )
             require(
                 d.detail.open_btn.isVisible() and d.detail.copy_btn.isVisible(),

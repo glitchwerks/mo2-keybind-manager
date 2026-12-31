@@ -133,6 +133,13 @@ selected grouping mode. The dialog records collapsed identities for the
 session and restores them after rebuilding the filtered group model.
 Grouping and collapsing leave the scan and its totals intact. A detail-pane
 jump expands the target group before selecting the binding (#94).
+For numeric key groups, the header shows the base key with its device icon. The
+row delegate shows modifiers only, keeping the full chord and code in model data
+and the inspector.
+Special unpaired and unbound groups, Mod grouping and ungrouped rows retain the
+full key/status presentation. The automatic Key column width is measured from
+the full scan for the current grouping; a user-sized column survives grouping
+changes and rescans (#118).
 
 See `keybind_manager/ui/dialog.py:L526-L535`, `L612-L616`, `L641-L676`,
 `L700-L710` and `L729-L766`, `keybind_manager/viewer_key.py:L31-L36` and

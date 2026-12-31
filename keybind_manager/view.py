@@ -799,6 +799,13 @@ class Group:
     tooltip: str = ""
 
     @property
+    def key_code(self) -> int | None:
+        """The base code for a numeric key group, or None for other groups."""
+        if self.identity and self.identity[0] == "Key" and isinstance(self.identity[1], int):
+            return self.identity[1]
+        return None
+
+    @property
     def accessible_text(self) -> str:
         parts = [self.title, self.device, self.sub]
         if self.severity is Severity.CONFLICT:

@@ -423,7 +423,7 @@ class KeybindDialog(QDialog):
         self.grouping = QComboBox()
         self.grouping.setAccessibleName("Group by")
         self.grouping.addItems(view.GROUPINGS)
-        self.grouping.currentTextChanged.connect(lambda _: self._refresh())
+        self.grouping.currentTextChanged.connect(self._grouping_changed)
         controls.addWidget(self.grouping)
         lay.addLayout(controls)
         lay.addWidget(self._build_filter_chips())
@@ -708,7 +708,7 @@ class KeybindDialog(QDialog):
         header.setStretchLastSection(False)
         header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         header.setSectionsClickable(True)
-        self.model.set_sort(COL_KEY, False)
+        self.model.set_sort(COL_KEY, False, grouped_by_key=self.grouping.currentText() == "Key")
         header.sectionClicked.connect(self._sort_clicked)
         self._auto_key_width = BindDelegate.MIN_KEY_WIDTH
         self.tree.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
@@ -1137,10 +1137,7 @@ class KeybindDialog(QDialog):
         self._set_stale(False)
         # The worker saw the overrides as of scan start; keep any made since.
         self._full = reapply(result, self._overrides)
-        # Preserve a user-sized Key column across rescans.
-        if self.tree.columnWidth(COL_KEY) == self._auto_key_width:
-            self._auto_key_width = BindDelegate.key_width(self._full)
-            self.tree.setColumnWidth(COL_KEY, self._auto_key_width)
+        self._resize_key_column()
         for col, label in (
             (COL_CONTEXT, "context"),
             (COL_SOURCE, "source"),
@@ -1393,6 +1390,20 @@ class KeybindDialog(QDialog):
         style.unpolish(self.filter_box)
         style.polish(self.filter_box)
 
+    def _resize_key_column(self) -> None:
+        """Use the scan and grouping mode to size the Key column unless manually resized."""
+        if self._full is not None and self.tree.columnWidth(COL_KEY) == self._auto_key_width:
+            self._auto_key_width = BindDelegate.key_width(
+                self._full, grouped_by_key=self.grouping.currentText() == "Key"
+            )
+            self.tree.setColumnWidth(COL_KEY, self._auto_key_width)
+
+    def _grouping_changed(self, _grouping: str) -> None:
+        col = next(col for col, name in view.SORTABLE.items() if name == self._sort_col)
+        self.model.set_sort(col, self._descending, grouped_by_key=_grouping == "Key")
+        self._resize_key_column()
+        self._refresh()
+
     def _refresh(self) -> None:
         if self.result is None:
             return
@@ -1542,7 +1553,9 @@ class KeybindDialog(QDialog):
         if name is not None:
             self._descending = (not self._descending) if name == self._sort_col else False
             self._sort_col = name
-            self.model.set_sort(col, self._descending)
+            self.model.set_sort(
+                col, self._descending, grouped_by_key=self.grouping.currentText() == "Key"
+            )
             self._refresh()
 
     def _bind_at(self, index: QModelIndex):

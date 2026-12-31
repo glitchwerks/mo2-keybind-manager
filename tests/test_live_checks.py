@@ -137,6 +137,7 @@ class TestLiveChecks(unittest.TestCase):
         self.assertEqual(report["baseline"]["binds"], 19)
         self.assertEqual(report["generic_saved_baseline"], "pass")
         self.assertEqual(report["table_group_folds"], "pass")
+        self.assertEqual(report.get("key_group_presentation"), "pass")
         self.assertEqual(report["dense_conflict_headers"], "pass")
         self.assertEqual(report["group_header_widths"], [1280, 1800])
         self.assertGreaterEqual(report["conflict_key_groups"], 2)

@@ -158,7 +158,7 @@ def paint_chord(
     x: float,
     y: float,
     mods: list[str],
-    key: str,
+    key: str | None,
     *,
     big: bool,
     key_fg: QColor,
@@ -166,7 +166,8 @@ def paint_chord(
 ) -> float:
     """Modifier chips, '+' and the key cap from (x, y); returns the end x.
 
-    With ``p`` None nothing is drawn: the call only measures.
+    With ``p`` None nothing is drawn: the call only measures. With ``key`` None,
+    only the modifiers and the separators between them are shown.
     """
     px = theme.FS_LG if big else theme.FS_XS
     key_px = theme.FS_XL if big else theme.FS_XS
@@ -177,28 +178,30 @@ def paint_chord(
     if p is not None:
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    for m in mods:
-        x += (
-            _cap(
-                p,
-                x,
-                y,
-                h,
-                m,
-                f,
-                theme.color("chip_border"),
-                theme.color("chip_bg"),
-                theme.color("chip_fg"),
-                8,
-            )
-            + 4
+    for i, m in enumerate(mods):
+        x += _cap(
+            p,
+            x,
+            y,
+            h,
+            m,
+            f,
+            theme.color("chip_border"),
+            theme.color("chip_bg"),
+            theme.color("chip_fg"),
+            8,
         )
-        if p is not None:
-            p.setPen(theme.color("mute"))
-            p.setFont(plus)
-            p.drawText(QRectF(x, y, 10, h), Qt.AlignmentFlag.AlignCenter, "+")
-        x += 14
-    x += _cap(p, x, y, h, key, kf, key_border, theme.color("well"), key_fg, 12 if big else 8, 22)
+        if i + 1 < len(mods) or key is not None:
+            x += 4
+            if p is not None:
+                p.setPen(theme.color("mute"))
+                p.setFont(plus)
+                p.drawText(QRectF(x, y, 10, h), Qt.AlignmentFlag.AlignCenter, "+")
+            x += 14
+    if key is not None:
+        x += _cap(
+            p, x, y, h, key, kf, key_border, theme.color("well"), key_fg, 12 if big else 8, 22
+        )
     if p is not None:
         p.restore()
     return x
