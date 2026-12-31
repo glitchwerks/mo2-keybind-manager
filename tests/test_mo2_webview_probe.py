@@ -1,0 +1,121 @@
+"""Checks for the temporary MO2 WebEngine qualification harness."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from tools import kbm_webview_probe as helper
+from tools import probe_mo2_webview as runner
+
+
+class ProbeTest(unittest.TestCase):
+    def test_canonical_assets_preserved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp)
+            names = runner.prepare_page(runner.ROOT / "keybind_manager/assets", page)
+            self.assertEqual(set(names), set(helper.PAGE_FILES))
+            for name in ("viewer.js", "viewer.css"):
+                self.assertEqual(
+                    (page / name).read_bytes(),
+                    (runner.ROOT / "keybind_manager/assets/viewer" / name).read_bytes(),
+                )
+            html = (page / "index.html").read_text(encoding="utf-8")
+            self.assertIn("Content-Security-Policy", html)
+            self.assertLess(html.index("qtwebchannel/qwebchannel.js"), html.index("adapter.js"))
+            self.assertLess(html.index("adapter.js"), html.index("viewer.js"))
+
+    def test_snapshot_uses_production_scanner(self):
+        data = runner.synthetic_payload()
+        self.assertGreater(len(data["binds"]), 0)
+        self.assertEqual(data["snapshot"]["coverage"]["active"], len(data["binds"]))
+        self.assertEqual(data["schema"], 2)
+
+    def test_snapshot_bridge_exposes_only_exact_logical_file(self):
+        raw = {"generatedUtc": "2026-01-01T00:00:00+00:00", "binds": []}
+        source = helper.SnapshotSource(raw)
+        for denied in ("", "../viewer.json", "file:///viewer.json", helper.VIEWER_PATH + "?x"):
+            self.assertEqual(source.read(denied), "")
+        self.assertEqual(source.reads, 0)
+        first = json.loads(source.read(helper.VIEWER_PATH))
+        second = json.loads(source.read(helper.VIEWER_PATH))
+        self.assertEqual(first, raw)
+        self.assertNotEqual(first["generatedUtc"], second["generatedUtc"])
+        self.assertEqual(source.reads, 2)
+        self.assertEqual(source.denied, 4)
+
+    def test_binding_staging_checks_hashes_and_stages_only_extensions(self):
+        with tempfile.TemporaryDirectory() as source, tempfile.TemporaryDirectory() as dest:
+            source, dest = Path(source), Path(dest)
+            (source / "QtWebEngineCore.pyd").write_bytes(b"core")
+            (source / "QtWebEngineWidgets.pyd").write_bytes(b"widgets")
+            (source / "Qt6").mkdir()
+            hashes = {name: runner.sha256(source / name) for name in runner.BINDING_HASHES}
+            with patch.object(runner, "BINDING_HASHES", hashes):
+                runner.stage_bindings(source, dest)
+                self.assertEqual(set(p.name for p in dest.iterdir()), set(hashes))
+            with self.assertRaises(runner.ConfigurationError):
+                runner.stage_bindings(source, dest)
+
+    def test_report_requires_complete_probe_with_matching_run(self):
+        report = {
+            "run_id": "expected",
+            "passed": True,
+            "blockers": [],
+            "checks": {check: True for check in helper.REQUIRED_CHECKS},
+        }
+        runner.validate_result(report, "expected")
+        with self.assertRaises(runner.EvidenceError):
+            runner.validate_result(report, "wrong")
+        del report["checks"]["reopen"]
+        with self.assertRaises(runner.EvidenceError):
+            runner.validate_result(report, "expected")
+
+    def test_forwarder_is_pinned_and_copied_in_isolation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "python3.dll"
+            source.write_bytes(b"stable ABI forwarder")
+            dest = root / "bindings"
+            dest.mkdir()
+            with patch.object(runner, "FORWARDER_SHA256", runner.sha256(source)):
+                runner.stage_forwarder(source, dest)
+                self.assertEqual((dest / "python3.dll").read_bytes(), source.read_bytes())
+            with self.assertRaises(runner.ConfigurationError):
+                runner.stage_forwarder(source, dest)
+
+    def test_running_mo2_preserves_probe_resources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = {}
+            with patch.object(runner, "idle", side_effect=runner.WorkflowError("running")):
+                with self.assertRaises(runner.WorkflowError):
+                    with runner.probe_folder(Path(tmp), report) as folder:
+                        (folder / "request.json").write_text("{}", encoding="utf-8")
+            self.assertTrue((Path(report["retained_probe_folder"]) / "request.json").is_file())
+
+    def test_idle_mo2_removes_probe_resources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = {}
+            with patch.object(runner, "idle"):
+                with runner.probe_folder(Path(tmp), report) as folder:
+                    (folder / "request.json").write_text("{}", encoding="utf-8")
+            self.assertFalse(folder.exists())
+
+    def test_renderer_stage_uses_exact_installed_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            install, stage = root / "install", root / "stage"
+            (install / "dlls").mkdir(parents=True)
+            stage.mkdir()
+            (install / "QtWebEngineProcess.exe").write_bytes(b"renderer")
+            (install / "dlls/Qt6Core.dll").write_bytes(b"qt")
+            with patch.object(runner, "RENDERER_DLLS", ("Qt6Core.dll",)):
+                hashes = runner.stage_renderer(install, stage)
+            self.assertEqual(set(hashes), {"QtWebEngineProcess.exe", "Qt6Core.dll"})
+            self.assertEqual(hashes["Qt6Core.dll"], runner.sha256(install / "dlls/Qt6Core.dll"))
+            self.assertEqual(hashes["Qt6Core.dll"], runner.sha256(stage / "Qt6Core.dll"))
+
+
+if __name__ == "__main__":
+    unittest.main()
