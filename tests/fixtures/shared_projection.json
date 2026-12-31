@@ -1,0 +1,5162 @@
+{
+ "projection": {
+  "schema": 3,
+  "generation": 7,
+  "profile": "Synthetic profile",
+  "generatedUtc": "2026-12-31T00:00:00+00:00",
+  "snapshot": {
+   "mode": "save",
+   "save": "Example.ess",
+   "notice": "",
+   "coverage": {
+    "total": 27,
+    "active": 23,
+    "unbound": 2,
+    "other": 2,
+    "saved": 1,
+    "hidden": 1,
+    "unread": 0,
+    "partial": 0,
+    "skipped": 0,
+    "warnings": 0
+   }
+  },
+  "assumeDefaults": false,
+  "rows": [
+   {
+    "id": 1,
+    "mod": "Dynamic Animation Casting",
+    "action": "Toggle casting mode",
+    "context": "Gameplay",
+    "contextKnown": false,
+    "contextText": "Gameplay (assumed)",
+    "status": "Set in game",
+    "counts": true,
+    "device": "Keyboard",
+    "code": 33,
+    "modifierCodes": [],
+    "modifierLabels": [],
+    "keyLabel": "F",
+    "keyText": "F",
+    "unpairedModifier": null,
+    "keyGroup": "Letters",
+    "modifierNames": [],
+    "source": {
+     "kind": "MCM hotkey",
+     "origin": "Overwrite",
+     "setIn": "Overwrite"
+    },
+    "setIns": [
+     "Overwrite",
+     "File/Disk"
+    ],
+    "setInText": "Overwrite",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "f",
+     "modifiers": [],
+     "mod": "dynamic animation casting",
+     "action": "toggle casting mode",
+     "text": "f dynamic animation casting toggle casting mode",
+     "source": "mcm hotkey",
+     "setIn": "overwrite"
+    },
+    "sort": {
+     "key": [
+      0,
+      33,
+      0
+     ],
+     "mod": "dynamic animation casting",
+     "action": "toggle casting mode",
+     "context": "gameplay",
+     "source": "mcm hotkey",
+     "setIn": "overwrite"
+    },
+    "findingIds": [
+     1
+    ],
+    "markIds": [
+     1
+    ],
+    "severity": "CONFLICT"
+   },
+   {
+    "id": 2,
+    "mod": "Immersive HUD",
+    "action": "Toggle HUD",
+    "context": "Gameplay",
+    "contextKnown": false,
+    "contextText": "Gameplay (assumed)",
+    "status": "Set in game",
+    "counts": true,
+    "device": "Keyboard",
+    "code": 34,
+    "modifierCodes": [],
+    "modifierLabels": [],
+    "keyLabel": "G",
+    "keyText": "G",
+    "unpairedModifier": null,
+    "keyGroup": "Letters",
+    "modifierNames": [],
+    "source": {
+     "kind": "MCM hotkey",
+     "origin": "Overwrite",
+     "setIn": "Overwrite"
+    },
+    "setIns": [
+     "Overwrite",
+     "File/Disk"
+    ],
+    "setInText": "Overwrite",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "g",
+     "modifiers": [],
+     "mod": "immersive hud",
+     "action": "toggle hud",
+     "text": "g immersive hud toggle hud",
+     "source": "mcm hotkey",
+     "setIn": "overwrite"
+    },
+    "sort": {
+     "key": [
+      0,
+      34,
+      0
+     ],
+     "mod": "immersive hud",
+     "action": "toggle hud",
+     "context": "gameplay",
+     "source": "mcm hotkey",
+     "setIn": "overwrite"
+    },
+    "findingIds": [
+     2,
+     5
+    ],
+    "markIds": [
+     2
+    ],
+    "severity": "CONFLICT"
+   },
+   {
+    "id": 3,
+    "mod": "Photo Mode",
+    "action": "Toggle photo mode",
+    "context": "Gameplay",
+    "contextKnown": false,
+    "contextText": "Gameplay (assumed)",
+    "status": "Set in game",
+    "counts": true,
+    "device": "Keyboard",
+    "code": 49,
+    "modifierCodes": [],
+    "modifierLabels": [],
+    "keyLabel": "N",
+    "keyText": "N",
+    "unpairedModifier": null,
+    "keyGroup": "Letters",
+    "modifierNames": [],
+    "source": {
+     "kind": "MCM hotkey",
+     "origin": "Overwrite",
+     "setIn": "Overwrite"
+    },
+    "setIns": [
+     "Overwrite",
+     "File/Disk"
+    ],
+    "setInText": "Overwrite",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "n",
+     "modifiers": [],
+     "mod": "photo mode",
+     "action": "toggle photo mode",
+     "text": "n photo mode toggle photo mode",
+     "source": "mcm hotkey",
+     "setIn": "overwrite"
+    },
+    "sort": {
+     "key": [
+      0,
+      49,
+      0
+     ],
+     "mod": "photo mode",
+     "action": "toggle photo mode",
+     "context": "gameplay",
+     "source": "mcm hotkey",
+     "setIn": "overwrite"
+    },
+    "findingIds": [],
+    "markIds": [],
+    "severity": null
+   },
+   {
+    "id": 4,
+    "mod": "Better Third Person Selection",
+    "action": "Cycle target",
+    "context": "Gameplay",
+    "contextKnown": false,
+    "contextText": "Gameplay (assumed)",
+    "status": "Set in game",
+    "counts": true,
+    "device": "Mouse",
+    "code": 259,
+    "modifierCodes": [],
+    "modifierLabels": [],
+    "keyLabel": "Mouse 4",
+    "keyText": "Mouse 4",
+    "unpairedModifier": null,
+    "keyGroup": "Mouse",
+    "modifierNames": [],
+    "source": {
+     "kind": "MCM keymap",
+     "origin": "Overwrite",
+     "setIn": "Overwrite"
+    },
+    "setIns": [
+     "Overwrite",
+     "File/Disk"
+    ],
+    "setInText": "Overwrite",
+    "layers": [
+     {
+      "kind": "MCM keymap",
+      "origin": "Better Third Person Selection",
+      "setIn": "Mod default"
+     }
+    ],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "mouse4",
+     "modifiers": [],
+     "mod": "better third person selection",
+     "action": "cycle target",
+     "text": "mouse 4 better third person selection cycle target",
+     "source": "mcm keymap",
+     "setIn": "overwrite"
+    },
+    "sort": {
+     "key": [
+      0,
+      259,
+      0
+     ],
+     "mod": "better third person selection",
+     "action": "cycle target",
+     "context": "gameplay",
+     "source": "mcm keymap",
+     "setIn": "overwrite"
+    },
+    "findingIds": [
+     3
+    ],
+    "markIds": [
+     3
+    ],
+    "severity": "CONFLICT"
+   },
+   {
+    "id": 5,
+    "mod": "True Directional Movement",
+    "action": "Target lock",
+    "context": "Gameplay",
+    "contextKnown": false,
+    "contextText": "Gameplay (assumed)",
+    "status": "Set in game",
+    "counts": true,
+    "device": "Keyboard",
+    "code": 34,
+    "modifierCodes": [],
+    "modifierLabels": [],
+    "keyLabel": "G",
+    "keyText": "G",
+    "unpairedModifier": null,
+    "keyGroup": "Letters",
+    "modifierNames": [],
+    "source": {
+     "kind": "MCM keymap",
+     "origin": "Overwrite",
+     "setIn": "Overwrite"
+    },
+    "setIns": [
+     "Overwrite",
+     "File/Disk"
+    ],
+    "setInText": "Overwrite",
+    "layers": [
+     {
+      "kind": "MCM keymap",
+      "origin": "True Directional Movement",
+      "setIn": "Mod default"
+     }
+    ],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "g",
+     "modifiers": [],
+     "mod": "true directional movement",
+     "action": "target lock",
+     "text": "g true directional movement target lock",
+     "source": "mcm keymap",
+     "setIn": "overwrite"
+    },
+    "sort": {
+     "key": [
+      0,
+      34,
+      0
+     ],
+     "mod": "true directional movement",
+     "action": "target lock",
+     "context": "gameplay",
+     "source": "mcm keymap",
+     "setIn": "overwrite"
+    },
+    "findingIds": [
+     2,
+     5
+    ],
+    "markIds": [
+     2
+    ],
+    "severity": "CONFLICT"
+   },
+   {
+    "id": 6,
+    "mod": "True Directional Movement",
+    "action": "Toggle head tracking",
+    "context": "Gameplay",
+    "contextKnown": false,
+    "contextText": "Gameplay (assumed)",
+    "status": "Default, not yet saved in game",
+    "counts": true,
+    "device": "Keyboard",
+    "code": 37,
+    "modifierCodes": [
+     29
+    ],
+    "modifierLabels": [
+     "LCtrl"
+    ],
+    "keyLabel": "K",
+    "keyText": "LCtrl + K",
+    "unpairedModifier": null,
+    "keyGroup": "Letters",
+    "modifierNames": [
+     "ctrl"
+    ],
+    "source": {
+     "kind": "MCM keymap",
+     "origin": "True Directional Movement",
+     "setIn": "Mod default"
+    },
+    "setIns": [
+     "Mod default",
+     "File/Disk"
+    ],
+    "setInText": "Mod default",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": true,
+    "query": {
+     "key": "k",
+     "modifiers": [
+      "ctrl"
+     ],
+     "mod": "true directional movement",
+     "action": "toggle head tracking",
+     "text": "lctrl + k true directional movement toggle head tracking",
+     "source": "mcm keymap",
+     "setIn": "mod default"
+    },
+    "sort": {
+     "key": [
+      0,
+      37,
+      1
+     ],
+     "mod": "true directional movement",
+     "action": "toggle head tracking",
+     "context": "gameplay",
+     "source": "mcm keymap",
+     "setIn": "mod default"
+    },
+    "findingIds": [],
+    "markIds": [],
+    "severity": null
+   },
+   {
+    "id": 7,
+    "mod": "Wheeler",
+    "action": "Open wheel",
+    "context": "Gameplay",
+    "contextKnown": false,
+    "contextText": "Gameplay (assumed)",
+    "status": "Default, not yet saved in game",
+    "counts": true,
+    "device": "Mouse",
+    "code": 259,
+    "modifierCodes": [],
+    "modifierLabels": [],
+    "keyLabel": "Mouse 4",
+    "keyText": "Mouse 4",
+    "unpairedModifier": null,
+    "keyGroup": "Mouse",
+    "modifierNames": [],
+    "source": {
+     "kind": "MCM keymap",
+     "origin": "Wheeler",
+     "setIn": "Mod default"
+    },
+    "setIns": [
+     "Mod default",
+     "File/Disk"
+    ],
+    "setInText": "Mod default",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "mouse4",
+     "modifiers": [],
+     "mod": "wheeler",
+     "action": "open wheel",
+     "text": "mouse 4 wheeler open wheel",
+     "source": "mcm keymap",
+     "setIn": "mod default"
+    },
+    "sort": {
+     "key": [
+      0,
+      259,
+      0
+     ],
+     "mod": "wheeler",
+     "action": "open wheel",
+     "context": "gameplay",
+     "source": "mcm keymap",
+     "setIn": "mod default"
+    },
+    "findingIds": [
+     3
+    ],
+    "markIds": [
+     3
+    ],
+    "severity": "CONFLICT"
+   },
+   {
+    "id": 8,
+    "mod": "Wheeler",
+    "action": "Open wheel (pad)",
+    "context": "Gameplay",
+    "contextKnown": false,
+    "contextText": "Gameplay (assumed)",
+    "status": "Default, not yet saved in game",
+    "counts": true,
+    "device": "Gamepad",
+    "code": 274,
+    "modifierCodes": [],
+    "modifierLabels": [],
+    "keyLabel": "LB",
+    "keyText": "LB",
+    "unpairedModifier": null,
+    "keyGroup": "Gamepad",
+    "modifierNames": [],
+    "source": {
+     "kind": "MCM keymap",
+     "origin": "Wheeler",
+     "setIn": "Mod default"
+    },
+    "setIns": [
+     "Mod default",
+     "File/Disk"
+    ],
+    "setInText": "Mod default",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "lb",
+     "modifiers": [],
+     "mod": "wheeler",
+     "action": "open wheel (pad)",
+     "text": "lb wheeler open wheel (pad)",
+     "source": "mcm keymap",
+     "setIn": "mod default"
+    },
+    "sort": {
+     "key": [
+      0,
+      274,
+      0
+     ],
+     "mod": "wheeler",
+     "action": "open wheel (pad)",
+     "context": "gameplay",
+     "source": "mcm keymap",
+     "setIn": "mod default"
+    },
+    "findingIds": [],
+    "markIds": [],
+    "severity": null
+   },
+   {
+    "id": 9,
+    "mod": "Better Control Map",
+    "action": "Activate",
+    "context": "Gameplay",
+    "contextKnown": true,
+    "contextText": "Gameplay",
+    "status": "Set in game",
+    "counts": true,
+    "device": "Keyboard",
+    "code": 18,
+    "modifierCodes": [],
+    "modifierLabels": [],
+    "keyLabel": "E",
+    "keyText": "E",
+    "unpairedModifier": null,
+    "keyGroup": "Letters",
+    "modifierNames": [],
+    "source": {
+     "kind": "controlmap.txt",
+     "origin": "Better Control Map",
+     "setIn": "Mod file"
+    },
+    "setIns": [
+     "Mod file",
+     "File/Disk"
+    ],
+    "setInText": "Mod file",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "e",
+     "modifiers": [],
+     "mod": "better control map",
+     "action": "activate",
+     "text": "e better control map activate",
+     "source": "controlmap.txt",
+     "setIn": "mod file"
+    },
+    "sort": {
+     "key": [
+      0,
+      18,
+      0
+     ],
+     "mod": "better control map",
+     "action": "activate",
+     "context": "gameplay",
+     "source": "controlmap.txt",
+     "setIn": "mod file"
+    },
+    "findingIds": [],
+    "markIds": [],
+    "severity": null
+   },
+   {
+    "id": 10,
+    "mod": "Better Control Map",
+    "action": "Toggle POV",
+    "context": "Gameplay",
+    "contextKnown": true,
+    "contextText": "Gameplay",
+    "status": "Set in game",
+    "counts": true,
+    "device": "Keyboard",
+    "code": 33,
+    "modifierCodes": [],
+    "modifierLabels": [],
+    "keyLabel": "F",
+    "keyText": "F",
+    "unpairedModifier": null,
+    "keyGroup": "Letters",
+    "modifierNames": [],
+    "source": {
+     "kind": "controlmap.txt",
+     "origin": "Better Control Map",
+     "setIn": "Mod file"
+    },
+    "setIns": [
+     "Mod file",
+     "File/Disk"
+    ],
+    "setInText": "Mod file",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "f",
+     "modifiers": [],
+     "mod": "better control map",
+     "action": "toggle pov",
+     "text": "f better control map toggle pov",
+     "source": "controlmap.txt",
+     "setIn": "mod file"
+    },
+    "sort": {
+     "key": [
+      0,
+      33,
+      0
+     ],
+     "mod": "better control map",
+     "action": "toggle pov",
+     "context": "gameplay",
+     "source": "controlmap.txt",
+     "setIn": "mod file"
+    },
+    "findingIds": [
+     1
+    ],
+    "markIds": [
+     1
+    ],
+    "severity": "CONFLICT"
+   },
+   {
+    "id": 11,
+    "mod": "Better Control Map",
+    "action": "Sprint",
+    "context": "Gameplay",
+    "contextKnown": true,
+    "contextText": "Gameplay",
+    "status": "Set in game",
+    "counts": true,
+    "device": "Keyboard",
+    "code": 56,
+    "modifierCodes": [],
+    "modifierLabels": [],
+    "keyLabel": "LAlt",
+    "keyText": "LAlt",
+    "unpairedModifier": null,
+    "keyGroup": "Modifier keys",
+    "modifierNames": [],
+    "source": {
+     "kind": "controlmap.txt",
+     "origin": "Better Control Map",
+     "setIn": "Mod file"
+    },
+    "setIns": [
+     "Mod file",
+     "File/Disk"
+    ],
+    "setInText": "Mod file",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "lalt",
+     "modifiers": [],
+     "mod": "better control map",
+     "action": "sprint",
+     "text": "lalt better control map sprint",
+     "source": "controlmap.txt",
+     "setIn": "mod file"
+    },
+    "sort": {
+     "key": [
+      0,
+      56,
+      0
+     ],
+     "mod": "better control map",
+     "action": "sprint",
+     "context": "gameplay",
+     "source": "controlmap.txt",
+     "setIn": "mod file"
+    },
+    "findingIds": [
+     8
+    ],
+    "markIds": [
+     8
+    ],
+    "severity": "MODIFIER_WARNING"
+   },
+   {
+    "id": 12,
+    "mod": "Better Control Map",
+    "action": "Quick Map",
+    "context": "Gameplay",
+    "contextKnown": true,
+    "contextText": "Gameplay",
+    "status": "Set in game",
+    "counts": true,
+    "device": "Keyboard",
+    "code": 50,
+    "modifierCodes": [],
+    "modifierLabels": [],
+    "keyLabel": "M",
+    "keyText": "M",
+    "unpairedModifier": null,
+    "keyGroup": "Letters",
+    "modifierNames": [],
+    "source": {
+     "kind": "controlmap.txt",
+     "origin": "Better Control Map",
+     "setIn": "Mod file"
+    },
+    "setIns": [
+     "Mod file",
+     "File/Disk"
+    ],
+    "setInText": "Mod file",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "m",
+     "modifiers": [],
+     "mod": "better control map",
+     "action": "quick map",
+     "text": "m better control map quick map",
+     "source": "controlmap.txt",
+     "setIn": "mod file"
+    },
+    "sort": {
+     "key": [
+      0,
+      50,
+      0
+     ],
+     "mod": "better control map",
+     "action": "quick map",
+     "context": "gameplay",
+     "source": "controlmap.txt",
+     "setIn": "mod file"
+    },
+    "findingIds": [
+     6
+    ],
+    "markIds": [],
+    "severity": null
+   },
+   {
+    "id": 13,
+    "mod": "Better Control Map",
+    "action": "Accept",
+    "context": "Menu Mode",
+    "contextKnown": true,
+    "contextText": "Menu Mode",
+    "status": "Set in game",
+    "counts": true,
+    "device": "Keyboard",
+    "code": 18,
+    "modifierCodes": [],
+    "modifierLabels": [],
+    "keyLabel": "E",
+    "keyText": "E",
+    "unpairedModifier": null,
+    "keyGroup": "Letters",
+    "modifierNames": [],
+    "source": {
+     "kind": "controlmap.txt",
+     "origin": "Better Control Map",
+     "setIn": "Mod file"
+    },
+    "setIns": [
+     "Mod file",
+     "File/Disk"
+    ],
+    "setInText": "Mod file",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "e",
+     "modifiers": [],
+     "mod": "better control map",
+     "action": "accept",
+     "text": "e better control map accept",
+     "source": "controlmap.txt",
+     "setIn": "mod file"
+    },
+    "sort": {
+     "key": [
+      0,
+      18,
+      0
+     ],
+     "mod": "better control map",
+     "action": "accept",
+     "context": "menu mode",
+     "source": "controlmap.txt",
+     "setIn": "mod file"
+    },
+    "findingIds": [],
+    "markIds": [],
+    "severity": null
+   },
+   {
+    "id": 14,
+    "mod": "SSE Display Tweaks",
+    "action": "Toggle on-screen display",
+    "context": "Gameplay",
+    "contextKnown": false,
+    "contextText": "Gameplay (assumed)",
+    "status": "Set in game",
+    "counts": true,
+    "device": "Keyboard",
+    "code": 50,
+    "modifierCodes": [
+     56
+    ],
+    "modifierLabels": [
+     "LAlt"
+    ],
+    "keyLabel": "M",
+    "keyText": "LAlt + M",
+    "unpairedModifier": null,
+    "keyGroup": "Letters",
+    "modifierNames": [
+     "alt"
+    ],
+    "source": {
+     "kind": "SKSE plugin",
+     "origin": "SSE Display Tweaks",
+     "setIn": "Mod file"
+    },
+    "setIns": [
+     "Mod file",
+     "File/Disk"
+    ],
+    "setInText": "Mod file",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": true,
+    "query": {
+     "key": "m",
+     "modifiers": [
+      "alt"
+     ],
+     "mod": "sse display tweaks",
+     "action": "toggle on-screen display",
+     "text": "lalt + m sse display tweaks toggle on-screen display",
+     "source": "skse plugin",
+     "setIn": "mod file"
+    },
+    "sort": {
+     "key": [
+      0,
+      50,
+      1
+     ],
+     "mod": "sse display tweaks",
+     "action": "toggle on-screen display",
+     "context": "gameplay",
+     "source": "skse plugin",
+     "setIn": "mod file"
+    },
+    "findingIds": [
+     4,
+     6,
+     8
+    ],
+    "markIds": [
+     4,
+     6
+    ],
+    "severity": "CONFLICT"
+   },
+   {
+    "id": 15,
+    "mod": "Immersive Equipment Displays",
+    "action": "Open UI",
+    "context": "Gameplay",
+    "contextKnown": false,
+    "contextText": "Gameplay (assumed)",
+    "status": "Set in game",
+    "counts": true,
+    "device": "Keyboard",
+    "code": 50,
+    "modifierCodes": [
+     56
+    ],
+    "modifierLabels": [
+     "LAlt"
+    ],
+    "keyLabel": "M",
+    "keyText": "LAlt + M",
+    "unpairedModifier": null,
+    "keyGroup": "Letters",
+    "modifierNames": [
+     "alt"
+    ],
+    "source": {
+     "kind": "SKSE plugin",
+     "origin": "Overwrite",
+     "setIn": "Overwrite"
+    },
+    "setIns": [
+     "Overwrite",
+     "File/Disk"
+    ],
+    "setInText": "Overwrite",
+    "layers": [
+     {
+      "kind": "SKSE plugin",
+      "origin": "Immersive Equipment Displays",
+      "setIn": "Mod file"
+     }
+    ],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": true,
+    "query": {
+     "key": "m",
+     "modifiers": [
+      "alt"
+     ],
+     "mod": "immersive equipment displays",
+     "action": "open ui",
+     "text": "lalt + m immersive equipment displays open ui",
+     "source": "skse plugin",
+     "setIn": "overwrite"
+    },
+    "sort": {
+     "key": [
+      0,
+      50,
+      1
+     ],
+     "mod": "immersive equipment displays",
+     "action": "open ui",
+     "context": "gameplay",
+     "source": "skse plugin",
+     "setIn": "overwrite"
+    },
+    "findingIds": [
+     4,
+     6,
+     8
+    ],
+    "markIds": [
+     4,
+     6
+    ],
+    "severity": "CONFLICT"
+   },
+   {
+    "id": 16,
+    "mod": "Dual Wield Parrying",
+    "action": "Parry",
+    "context": "Gameplay",
+    "contextKnown": false,
+    "contextText": "Gameplay (assumed)",
+    "status": "Set in game",
+    "counts": false,
+    "device": "Keyboard",
+    "code": null,
+    "modifierCodes": [
+     157
+    ],
+    "modifierLabels": [
+     "RCtrl"
+    ],
+    "keyLabel": "?",
+    "keyText": "RCtrl + ?",
+    "unpairedModifier": 157,
+    "keyGroup": "Modifier keys",
+    "modifierNames": [
+     "ctrl"
+    ],
+    "source": {
+     "kind": "SKSE plugin",
+     "origin": "Dual Wield Parrying",
+     "setIn": "Mod file"
+    },
+    "setIns": [
+     "Mod file",
+     "File/Disk"
+    ],
+    "setInText": "Unpaired",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": true,
+    "query": {
+     "key": "?",
+     "modifiers": [
+      "ctrl"
+     ],
+     "mod": "dual wield parrying",
+     "action": "parry",
+     "text": "rctrl + ? dual wield parrying parry",
+     "source": "skse plugin",
+     "setIn": "mod file"
+    },
+    "sort": {
+     "key": [
+      1,
+      0,
+      0
+     ],
+     "mod": "dual wield parrying",
+     "action": "parry",
+     "context": "gameplay",
+     "source": "skse plugin",
+     "setIn": "unpaired"
+    },
+    "findingIds": [
+     9
+    ],
+    "markIds": [
+     9
+    ],
+    "severity": "UNPAIRED"
+   },
+   {
+    "id": 17,
+    "mod": "Open Animation Replacer",
+    "action": "Toggle UI",
+    "context": "Gameplay",
+    "contextKnown": false,
+    "contextText": "Gameplay (assumed)",
+    "status": "Set in game",
+    "counts": true,
+    "device": "Keyboard",
+    "code": 34,
+    "modifierCodes": [
+     42
+    ],
+    "modifierLabels": [
+     "LShift"
+    ],
+    "keyLabel": "G",
+    "keyText": "LShift + G",
+    "unpairedModifier": null,
+    "keyGroup": "Letters",
+    "modifierNames": [
+     "shift"
+    ],
+    "source": {
+     "kind": "SKSE plugin",
+     "origin": "Open Animation Replacer",
+     "setIn": "Mod file"
+    },
+    "setIns": [
+     "Mod file",
+     "File/Disk"
+    ],
+    "setInText": "Mod file",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": true,
+    "query": {
+     "key": "g",
+     "modifiers": [
+      "shift"
+     ],
+     "mod": "open animation replacer",
+     "action": "toggle ui",
+     "text": "lshift + g open animation replacer toggle ui",
+     "source": "skse plugin",
+     "setIn": "mod file"
+    },
+    "sort": {
+     "key": [
+      0,
+      34,
+      1
+     ],
+     "mod": "open animation replacer",
+     "action": "toggle ui",
+     "context": "gameplay",
+     "source": "skse plugin",
+     "setIn": "mod file"
+    },
+    "findingIds": [
+     5
+    ],
+    "markIds": [
+     5
+    ],
+    "severity": "OVERLAP"
+   },
+   {
+    "id": 18,
+    "mod": "SmoothCam",
+    "action": "Toggle SmoothCam",
+    "context": "Gameplay",
+    "contextKnown": false,
+    "contextText": "Gameplay (assumed)",
+    "status": "Unbound",
+    "counts": false,
+    "device": null,
+    "code": null,
+    "modifierCodes": [],
+    "modifierLabels": [],
+    "keyLabel": "—",
+    "keyText": "—",
+    "unpairedModifier": null,
+    "keyGroup": "Other",
+    "modifierNames": [],
+    "source": {
+     "kind": "SKSE plugin",
+     "origin": "SmoothCam",
+     "setIn": "Mod file"
+    },
+    "setIns": [
+     "Mod file",
+     "File/Disk"
+    ],
+    "setInText": "Unbound",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "—",
+     "modifiers": [],
+     "mod": "smoothcam",
+     "action": "toggle smoothcam",
+     "text": "— smoothcam toggle smoothcam",
+     "source": "skse plugin",
+     "setIn": "mod file"
+    },
+    "sort": {
+     "key": [
+      1,
+      0,
+      0
+     ],
+     "mod": "smoothcam",
+     "action": "toggle smoothcam",
+     "context": "gameplay",
+     "source": "skse plugin",
+     "setIn": "unbound"
+    },
+    "findingIds": [],
+    "markIds": [],
+    "severity": null
+   },
+   {
+    "id": 19,
+    "mod": "SmoothCam",
+    "action": "Next preset",
+    "context": "Gameplay",
+    "contextKnown": false,
+    "contextText": "Gameplay (assumed)",
+    "status": "Set in game",
+    "counts": true,
+    "device": "Mouse",
+    "code": 259,
+    "modifierCodes": [],
+    "modifierLabels": [],
+    "keyLabel": "Mouse 4",
+    "keyText": "Mouse 4",
+    "unpairedModifier": null,
+    "keyGroup": "Mouse",
+    "modifierNames": [],
+    "source": {
+     "kind": "SKSE plugin",
+     "origin": "SmoothCam",
+     "setIn": "Mod file"
+    },
+    "setIns": [
+     "Mod file",
+     "File/Disk"
+    ],
+    "setInText": "Mod file",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "mouse4",
+     "modifiers": [],
+     "mod": "smoothcam",
+     "action": "next preset",
+     "text": "mouse 4 smoothcam next preset",
+     "source": "skse plugin",
+     "setIn": "mod file"
+    },
+    "sort": {
+     "key": [
+      0,
+      259,
+      0
+     ],
+     "mod": "smoothcam",
+     "action": "next preset",
+     "context": "gameplay",
+     "source": "skse plugin",
+     "setIn": "mod file"
+    },
+    "findingIds": [
+     3
+    ],
+    "markIds": [
+     3
+    ],
+    "severity": "CONFLICT"
+   },
+   {
+    "id": 20,
+    "mod": "Straße",
+    "action": "Keyboard A",
+    "context": "Gameplay",
+    "contextKnown": false,
+    "contextText": "Gameplay (assumed)",
+    "status": "Set in game",
+    "counts": true,
+    "device": "Keyboard",
+    "code": 30,
+    "modifierCodes": [],
+    "modifierLabels": [],
+    "keyLabel": "A",
+    "keyText": "A",
+    "unpairedModifier": null,
+    "keyGroup": "Letters",
+    "modifierNames": [],
+    "source": {
+     "kind": "test",
+     "origin": "Straße",
+     "setIn": "Mod file"
+    },
+    "setIns": [
+     "Mod file",
+     "File/Disk"
+    ],
+    "setInText": "Mod file",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "a",
+     "modifiers": [],
+     "mod": "strasse",
+     "action": "keyboard a",
+     "text": "a strasse keyboard a",
+     "source": "test",
+     "setIn": "mod file"
+    },
+    "sort": {
+     "key": [
+      0,
+      30,
+      0
+     ],
+     "mod": "strasse",
+     "action": "keyboard a",
+     "context": "gameplay",
+     "source": "test",
+     "setIn": "mod file"
+    },
+    "findingIds": [
+     7
+    ],
+    "markIds": [],
+    "severity": null
+   },
+   {
+    "id": 21,
+    "mod": "Straße",
+    "action": "Gamepad A",
+    "context": "Gameplay",
+    "contextKnown": false,
+    "contextText": "Gameplay (assumed)",
+    "status": "Set in game",
+    "counts": true,
+    "device": "Gamepad",
+    "code": 276,
+    "modifierCodes": [],
+    "modifierLabels": [],
+    "keyLabel": "A",
+    "keyText": "A",
+    "unpairedModifier": null,
+    "keyGroup": "Gamepad",
+    "modifierNames": [],
+    "source": {
+     "kind": "test",
+     "origin": "Straße",
+     "setIn": "Mod file"
+    },
+    "setIns": [
+     "Mod file",
+     "File/Disk"
+    ],
+    "setInText": "Mod file",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "a",
+     "modifiers": [],
+     "mod": "strasse",
+     "action": "gamepad a",
+     "text": "a strasse gamepad a",
+     "source": "test",
+     "setIn": "mod file"
+    },
+    "sort": {
+     "key": [
+      0,
+      276,
+      0
+     ],
+     "mod": "strasse",
+     "action": "gamepad a",
+     "context": "gameplay",
+     "source": "test",
+     "setIn": "mod file"
+    },
+    "findingIds": [],
+    "markIds": [],
+    "severity": null
+   },
+   {
+    "id": 22,
+    "mod": "Alias",
+    "action": "Right shift A",
+    "context": "Gameplay",
+    "contextKnown": false,
+    "contextText": "Gameplay (assumed)",
+    "status": "Set in game",
+    "counts": true,
+    "device": "Keyboard",
+    "code": 30,
+    "modifierCodes": [
+     54
+    ],
+    "modifierLabels": [
+     "RShift"
+    ],
+    "keyLabel": "A",
+    "keyText": "RShift + A",
+    "unpairedModifier": null,
+    "keyGroup": "Letters",
+    "modifierNames": [
+     "shift"
+    ],
+    "source": {
+     "kind": "test",
+     "origin": "Alias",
+     "setIn": "Mod file"
+    },
+    "setIns": [
+     "Mod file",
+     "File/Disk"
+    ],
+    "setInText": "Mod file",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "a",
+     "modifiers": [
+      "shift"
+     ],
+     "mod": "alias",
+     "action": "right shift a",
+     "text": "rshift + a alias right shift a",
+     "source": "test",
+     "setIn": "mod file"
+    },
+    "sort": {
+     "key": [
+      0,
+      30,
+      1
+     ],
+     "mod": "alias",
+     "action": "right shift a",
+     "context": "gameplay",
+     "source": "test",
+     "setIn": "mod file"
+    },
+    "findingIds": [
+     7
+    ],
+    "markIds": [
+     7
+    ],
+    "severity": "OVERLAP"
+   },
+   {
+    "id": 23,
+    "mod": "Alias",
+    "action": "Left shift ctrl A",
+    "context": "Gameplay",
+    "contextKnown": false,
+    "contextText": "Gameplay (assumed)",
+    "status": "Set in game",
+    "counts": true,
+    "device": "Keyboard",
+    "code": 30,
+    "modifierCodes": [
+     29,
+     42
+    ],
+    "modifierLabels": [
+     "LCtrl",
+     "LShift"
+    ],
+    "keyLabel": "A",
+    "keyText": "LCtrl + LShift + A",
+    "unpairedModifier": null,
+    "keyGroup": "Letters",
+    "modifierNames": [
+     "ctrl",
+     "shift"
+    ],
+    "source": {
+     "kind": "test",
+     "origin": "Alias",
+     "setIn": "Mod file"
+    },
+    "setIns": [
+     "Mod file",
+     "File/Disk"
+    ],
+    "setInText": "Mod file",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "a",
+     "modifiers": [
+      "ctrl",
+      "shift"
+     ],
+     "mod": "alias",
+     "action": "left shift ctrl a",
+     "text": "lctrl + lshift + a alias left shift ctrl a",
+     "source": "test",
+     "setIn": "mod file"
+    },
+    "sort": {
+     "key": [
+      0,
+      30,
+      2
+     ],
+     "mod": "alias",
+     "action": "left shift ctrl a",
+     "context": "gameplay",
+     "source": "test",
+     "setIn": "mod file"
+    },
+    "findingIds": [
+     7
+    ],
+    "markIds": [
+     7
+    ],
+    "severity": "OVERLAP"
+   },
+   {
+    "id": 24,
+    "mod": "Global example",
+    "action": "Action",
+    "context": "Global",
+    "contextKnown": false,
+    "contextText": "Global (assumed)",
+    "status": "Set in game",
+    "counts": true,
+    "device": "Keyboard",
+    "code": 44,
+    "modifierCodes": [],
+    "modifierLabels": [],
+    "keyLabel": "Z",
+    "keyText": "Z",
+    "unpairedModifier": null,
+    "keyGroup": "Letters",
+    "modifierNames": [],
+    "source": {
+     "kind": "test",
+     "origin": "Global example",
+     "setIn": "Mod file"
+    },
+    "setIns": [
+     "Mod file",
+     "File/Disk"
+    ],
+    "setInText": "Mod file",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "z",
+     "modifiers": [],
+     "mod": "global example",
+     "action": "action",
+     "text": "z global example action",
+     "source": "test",
+     "setIn": "mod file"
+    },
+    "sort": {
+     "key": [
+      0,
+      44,
+      0
+     ],
+     "mod": "global example",
+     "action": "action",
+     "context": "global",
+     "source": "test",
+     "setIn": "mod file"
+    },
+    "findingIds": [],
+    "markIds": [],
+    "severity": null
+   },
+   {
+    "id": 25,
+    "mod": "Inactive example",
+    "action": "Action",
+    "context": "Gameplay",
+    "contextKnown": false,
+    "contextText": "Gameplay (assumed)",
+    "status": "Active key unknown",
+    "counts": false,
+    "device": "Keyboard",
+    "code": 45,
+    "modifierCodes": [],
+    "modifierLabels": [],
+    "keyLabel": "X",
+    "keyText": "X",
+    "unpairedModifier": null,
+    "keyGroup": "Letters",
+    "modifierNames": [],
+    "source": {
+     "kind": "test",
+     "origin": "Inactive example",
+     "setIn": "Mod file"
+    },
+    "setIns": [
+     "Mod file",
+     "File/Disk"
+    ],
+    "setInText": "Mod file",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "x",
+     "modifiers": [],
+     "mod": "inactive example",
+     "action": "action",
+     "text": "x inactive example action",
+     "source": "test",
+     "setIn": "mod file"
+    },
+    "sort": {
+     "key": [
+      0,
+      45,
+      0
+     ],
+     "mod": "inactive example",
+     "action": "action",
+     "context": "gameplay",
+     "source": "test",
+     "setIn": "mod file"
+    },
+    "findingIds": [],
+    "markIds": [],
+    "severity": null
+   },
+   {
+    "id": 26,
+    "mod": "Unbound example",
+    "action": "Action",
+    "context": "Gameplay",
+    "contextKnown": false,
+    "contextText": "Gameplay (assumed)",
+    "status": "Unbound",
+    "counts": false,
+    "device": null,
+    "code": null,
+    "modifierCodes": [],
+    "modifierLabels": [],
+    "keyLabel": "—",
+    "keyText": "—",
+    "unpairedModifier": null,
+    "keyGroup": "Other",
+    "modifierNames": [],
+    "source": {
+     "kind": "test",
+     "origin": "Unbound example",
+     "setIn": "Mod file"
+    },
+    "setIns": [
+     "Mod file",
+     "File/Disk"
+    ],
+    "setInText": "Unbound",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "—",
+     "modifiers": [],
+     "mod": "unbound example",
+     "action": "action",
+     "text": "— unbound example action",
+     "source": "test",
+     "setIn": "mod file"
+    },
+    "sort": {
+     "key": [
+      1,
+      0,
+      0
+     ],
+     "mod": "unbound example",
+     "action": "action",
+     "context": "gameplay",
+     "source": "test",
+     "setIn": "unbound"
+    },
+    "findingIds": [],
+    "markIds": [],
+    "severity": null
+   },
+   {
+    "id": 28,
+    "mod": "Saved example",
+    "action": "Action",
+    "context": "Gameplay",
+    "contextKnown": false,
+    "contextText": "Gameplay (assumed)",
+    "status": "Set in game",
+    "counts": true,
+    "device": "Keyboard",
+    "code": 47,
+    "modifierCodes": [],
+    "modifierLabels": [],
+    "keyLabel": "V",
+    "keyText": "V",
+    "unpairedModifier": null,
+    "keyGroup": "Letters",
+    "modifierNames": [],
+    "source": {
+     "kind": "test",
+     "origin": "Saved example",
+     "setIn": "Save game"
+    },
+    "setIns": [
+     "Save game"
+    ],
+    "setInText": "Save game",
+    "layers": [],
+    "override": "",
+    "detectedContext": "",
+    "canStoreModifier": false,
+    "query": {
+     "key": "v",
+     "modifiers": [],
+     "mod": "saved example",
+     "action": "action",
+     "text": "v saved example action",
+     "source": "test",
+     "setIn": "save game"
+    },
+    "sort": {
+     "key": [
+      0,
+      47,
+      0
+     ],
+     "mod": "saved example",
+     "action": "action",
+     "context": "gameplay",
+     "source": "test",
+     "setIn": "save game"
+    },
+    "findingIds": [],
+    "markIds": [],
+    "severity": null
+   }
+  ],
+  "findings": [
+   {
+    "id": 1,
+    "severity": "CONFLICT",
+    "summary": "F ×2 in Gameplay: Better Control Map, Dynamic Animation Casting",
+    "ignored": false,
+    "rowIds": [
+     1,
+     10
+    ]
+   },
+   {
+    "id": 2,
+    "severity": "CONFLICT",
+    "summary": "G ×2 in Gameplay: Immersive HUD, True Directional Movement",
+    "ignored": false,
+    "rowIds": [
+     2,
+     5
+    ]
+   },
+   {
+    "id": 3,
+    "severity": "CONFLICT",
+    "summary": "Mouse 4 ×3 in Gameplay: Better Third Person Selection, SmoothCam, Wheeler",
+    "ignored": false,
+    "rowIds": [
+     4,
+     7,
+     19
+    ]
+   },
+   {
+    "id": 4,
+    "severity": "CONFLICT",
+    "summary": "LAlt + M ×2 in Gameplay: Immersive Equipment Displays, SSE Display Tweaks",
+    "ignored": false,
+    "rowIds": [
+     14,
+     15
+    ]
+   },
+   {
+    "id": 5,
+    "severity": "OVERLAP",
+    "summary": "LShift + G overlaps bare G in Gameplay",
+    "ignored": false,
+    "rowIds": [
+     2,
+     5,
+     17
+    ]
+   },
+   {
+    "id": 6,
+    "severity": "OVERLAP",
+    "summary": "LAlt + M overlaps bare M in Gameplay",
+    "ignored": false,
+    "rowIds": [
+     12,
+     14,
+     15
+    ]
+   },
+   {
+    "id": 7,
+    "severity": "OVERLAP",
+    "summary": "LCtrl + LShift + A / RShift + A overlaps bare A in Gameplay",
+    "ignored": false,
+    "rowIds": [
+     20,
+     22,
+     23
+    ]
+   },
+   {
+    "id": 8,
+    "severity": "MODIFIER_WARNING",
+    "summary": "LAlt is also the modifier in 2 combos",
+    "ignored": false,
+    "rowIds": [
+     11,
+     14,
+     15
+    ]
+   },
+   {
+    "id": 9,
+    "severity": "UNPAIRED",
+    "summary": "RCtrl: modifier setting has no key to pair with",
+    "ignored": false,
+    "rowIds": [
+     16
+    ]
+   }
+  ],
+  "summary": {
+   "counts": {
+    "binds": 27,
+    "conflicts": 4,
+    "conflict_binds": 9,
+    "overlaps": 3,
+    "sources": 18,
+    "modifier_warnings": 1,
+    "unbound": 2,
+    "unpaired": 1,
+    "assumed": 0
+   },
+   "rowIds": {
+    "conflicts": [
+     1,
+     2,
+     4,
+     5,
+     7,
+     10,
+     14,
+     15,
+     19
+    ],
+    "overlaps": [
+     17,
+     22,
+     23
+    ],
+    "modifier": [
+     11
+    ],
+    "unbound": [
+     18,
+     26
+    ],
+    "unpaired": [
+     16
+    ],
+    "assumed": []
+   }
+  },
+  "facets": {
+   "devices": [
+    {
+     "label": "Keyboard",
+     "count": 20
+    },
+    {
+     "label": "Mouse",
+     "count": 3
+    },
+    {
+     "label": "Gamepad",
+     "count": 2
+    }
+   ],
+   "sources": [
+    {
+     "label": "controlmap.txt",
+     "count": 5
+    },
+    {
+     "label": "ENB",
+     "count": 0
+    },
+    {
+     "label": "MCM hotkey",
+     "count": 3
+    },
+    {
+     "label": "MCM keymap",
+     "count": 5
+    },
+    {
+     "label": "MCM saved keymap",
+     "count": 0
+    },
+    {
+     "label": "Papyrus JSON keymap",
+     "count": 0
+    },
+    {
+     "label": "Papyrus keymap",
+     "count": 0
+    },
+    {
+     "label": "Quest script",
+     "count": 0
+    },
+    {
+     "label": "ReShade",
+     "count": 0
+    },
+    {
+     "label": "SKSE co-save",
+     "count": 0
+    },
+    {
+     "label": "SKSE plugin",
+     "count": 6
+    },
+    {
+     "label": "Skyrim save",
+     "count": 0
+    },
+    {
+     "label": "test",
+     "count": 8
+    }
+   ],
+   "setIns": [
+    {
+     "label": "Custom (in-game)",
+     "count": 0
+    },
+    {
+     "label": "File/Disk",
+     "count": 26
+    },
+    {
+     "label": "Game default",
+     "count": 0
+    },
+    {
+     "label": "Game root",
+     "count": 0
+    },
+    {
+     "label": "Mod default",
+     "count": 3
+    },
+    {
+     "label": "Mod file",
+     "count": 17
+    },
+    {
+     "label": "Overwrite",
+     "count": 6
+    },
+    {
+     "label": "Plugin default",
+     "count": 0
+    },
+    {
+     "label": "Save game",
+     "count": 1
+    }
+   ],
+   "keys": [
+    {
+     "label": "?",
+     "count": 1
+    },
+    {
+     "label": "A",
+     "count": 4
+    },
+    {
+     "label": "E",
+     "count": 2
+    },
+    {
+     "label": "F",
+     "count": 2
+    },
+    {
+     "label": "G",
+     "count": 3
+    },
+    {
+     "label": "K",
+     "count": 1
+    },
+    {
+     "label": "LAlt",
+     "count": 1
+    },
+    {
+     "label": "LB",
+     "count": 1
+    },
+    {
+     "label": "M",
+     "count": 3
+    },
+    {
+     "label": "Mouse 4",
+     "count": 3
+    },
+    {
+     "label": "N",
+     "count": 1
+    },
+    {
+     "label": "V",
+     "count": 1
+    },
+    {
+     "label": "X",
+     "count": 1
+    },
+    {
+     "label": "Z",
+     "count": 1
+    },
+    {
+     "label": "—",
+     "count": 2
+    }
+   ],
+   "modifiers": [
+    {
+     "label": "Shift",
+     "count": 3
+    },
+    {
+     "label": "Ctrl",
+     "count": 3
+    },
+    {
+     "label": "Alt",
+     "count": 2
+    },
+    {
+     "label": "None",
+     "count": 20
+    }
+   ],
+   "keyGroups": [
+    {
+     "label": "Letters",
+     "count": 18,
+     "keys": [
+      {
+       "label": "A",
+       "count": 3,
+       "codes": [
+        30
+       ]
+      },
+      {
+       "label": "E",
+       "count": 2,
+       "codes": [
+        18
+       ]
+      },
+      {
+       "label": "F",
+       "count": 2,
+       "codes": [
+        33
+       ]
+      },
+      {
+       "label": "G",
+       "count": 3,
+       "codes": [
+        34
+       ]
+      },
+      {
+       "label": "K",
+       "count": 1,
+       "codes": [
+        37
+       ]
+      },
+      {
+       "label": "M",
+       "count": 3,
+       "codes": [
+        50
+       ]
+      },
+      {
+       "label": "N",
+       "count": 1,
+       "codes": [
+        49
+       ]
+      },
+      {
+       "label": "V",
+       "count": 1,
+       "codes": [
+        47
+       ]
+      },
+      {
+       "label": "X",
+       "count": 1,
+       "codes": [
+        45
+       ]
+      },
+      {
+       "label": "Z",
+       "count": 1,
+       "codes": [
+        44
+       ]
+      }
+     ]
+    },
+    {
+     "label": "Numbers",
+     "count": 0,
+     "keys": []
+    },
+    {
+     "label": "Symbols",
+     "count": 0,
+     "keys": []
+    },
+    {
+     "label": "Function",
+     "count": 0,
+     "keys": []
+    },
+    {
+     "label": "Navigation",
+     "count": 0,
+     "keys": []
+    },
+    {
+     "label": "Editing",
+     "count": 0,
+     "keys": []
+    },
+    {
+     "label": "Numpad",
+     "count": 0,
+     "keys": []
+    },
+    {
+     "label": "Modifier keys",
+     "count": 2,
+     "keys": [
+      {
+       "label": "?",
+       "count": 1,
+       "codes": []
+      },
+      {
+       "label": "LAlt",
+       "count": 1,
+       "codes": [
+        56
+       ]
+      }
+     ]
+    },
+    {
+     "label": "Media & system",
+     "count": 0,
+     "keys": []
+    },
+    {
+     "label": "Mouse",
+     "count": 3,
+     "keys": [
+      {
+       "label": "Mouse 4",
+       "count": 3,
+       "codes": [
+        259
+       ]
+      }
+     ]
+    },
+    {
+     "label": "Gamepad",
+     "count": 2,
+     "keys": [
+      {
+       "label": "A",
+       "count": 1,
+       "codes": [
+        276
+       ]
+      },
+      {
+       "label": "LB",
+       "count": 1,
+       "codes": [
+        274
+       ]
+      }
+     ]
+    },
+    {
+     "label": "Other",
+     "count": 2,
+     "keys": [
+      {
+       "label": "—",
+       "count": 2,
+       "codes": []
+      }
+     ]
+    }
+   ]
+  },
+  "scopes": [
+   {
+    "kind": "all",
+    "context": "All",
+    "mod": null,
+    "count": 27,
+    "conflictCount": 9,
+    "rowIds": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17,
+     18,
+     19,
+     20,
+     21,
+     22,
+     23,
+     24,
+     25,
+     26,
+     28
+    ],
+    "selectedRowIds": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17,
+     18,
+     19,
+     20,
+     21,
+     22,
+     23,
+     24,
+     25,
+     26,
+     28
+    ]
+   },
+   {
+    "kind": "context",
+    "context": "Global",
+    "mod": null,
+    "count": 1,
+    "conflictCount": 0,
+    "rowIds": [
+     24
+    ],
+    "selectedRowIds": [
+     24
+    ]
+   },
+   {
+    "kind": "mod",
+    "context": "Global",
+    "mod": "Global example",
+    "count": 1,
+    "conflictCount": 0,
+    "rowIds": [
+     24
+    ],
+    "selectedRowIds": [
+     24
+    ]
+   },
+   {
+    "kind": "context",
+    "context": "Gameplay",
+    "mod": null,
+    "count": 25,
+    "conflictCount": 9,
+    "rowIds": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     14,
+     15,
+     16,
+     17,
+     18,
+     19,
+     20,
+     21,
+     22,
+     23,
+     25,
+     26,
+     28
+    ],
+    "selectedRowIds": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     14,
+     15,
+     16,
+     17,
+     18,
+     19,
+     20,
+     21,
+     22,
+     23,
+     24,
+     25,
+     26,
+     28
+    ]
+   },
+   {
+    "kind": "mod",
+    "context": "Gameplay",
+    "mod": "Alias",
+    "count": 2,
+    "conflictCount": 0,
+    "rowIds": [
+     22,
+     23
+    ],
+    "selectedRowIds": [
+     22,
+     23,
+     24
+    ]
+   },
+   {
+    "kind": "mod",
+    "context": "Gameplay",
+    "mod": "Better Control Map",
+    "count": 4,
+    "conflictCount": 1,
+    "rowIds": [
+     9,
+     10,
+     11,
+     12
+    ],
+    "selectedRowIds": [
+     9,
+     10,
+     11,
+     12,
+     24
+    ]
+   },
+   {
+    "kind": "mod",
+    "context": "Gameplay",
+    "mod": "Better Third Person Selection",
+    "count": 1,
+    "conflictCount": 1,
+    "rowIds": [
+     4
+    ],
+    "selectedRowIds": [
+     4,
+     24
+    ]
+   },
+   {
+    "kind": "mod",
+    "context": "Gameplay",
+    "mod": "Dual Wield Parrying",
+    "count": 1,
+    "conflictCount": 0,
+    "rowIds": [
+     16
+    ],
+    "selectedRowIds": [
+     16,
+     24
+    ]
+   },
+   {
+    "kind": "mod",
+    "context": "Gameplay",
+    "mod": "Dynamic Animation Casting",
+    "count": 1,
+    "conflictCount": 1,
+    "rowIds": [
+     1
+    ],
+    "selectedRowIds": [
+     1,
+     24
+    ]
+   },
+   {
+    "kind": "mod",
+    "context": "Gameplay",
+    "mod": "Immersive Equipment Displays",
+    "count": 1,
+    "conflictCount": 1,
+    "rowIds": [
+     15
+    ],
+    "selectedRowIds": [
+     15,
+     24
+    ]
+   },
+   {
+    "kind": "mod",
+    "context": "Gameplay",
+    "mod": "Immersive HUD",
+    "count": 1,
+    "conflictCount": 1,
+    "rowIds": [
+     2
+    ],
+    "selectedRowIds": [
+     2,
+     24
+    ]
+   },
+   {
+    "kind": "mod",
+    "context": "Gameplay",
+    "mod": "Inactive example",
+    "count": 1,
+    "conflictCount": 0,
+    "rowIds": [
+     25
+    ],
+    "selectedRowIds": [
+     24,
+     25
+    ]
+   },
+   {
+    "kind": "mod",
+    "context": "Gameplay",
+    "mod": "Open Animation Replacer",
+    "count": 1,
+    "conflictCount": 0,
+    "rowIds": [
+     17
+    ],
+    "selectedRowIds": [
+     17,
+     24
+    ]
+   },
+   {
+    "kind": "mod",
+    "context": "Gameplay",
+    "mod": "Photo Mode",
+    "count": 1,
+    "conflictCount": 0,
+    "rowIds": [
+     3
+    ],
+    "selectedRowIds": [
+     3,
+     24
+    ]
+   },
+   {
+    "kind": "mod",
+    "context": "Gameplay",
+    "mod": "Saved example",
+    "count": 1,
+    "conflictCount": 0,
+    "rowIds": [
+     28
+    ],
+    "selectedRowIds": [
+     24,
+     28
+    ]
+   },
+   {
+    "kind": "mod",
+    "context": "Gameplay",
+    "mod": "SmoothCam",
+    "count": 2,
+    "conflictCount": 1,
+    "rowIds": [
+     18,
+     19
+    ],
+    "selectedRowIds": [
+     18,
+     19,
+     24
+    ]
+   },
+   {
+    "kind": "mod",
+    "context": "Gameplay",
+    "mod": "SSE Display Tweaks",
+    "count": 1,
+    "conflictCount": 1,
+    "rowIds": [
+     14
+    ],
+    "selectedRowIds": [
+     14,
+     24
+    ]
+   },
+   {
+    "kind": "mod",
+    "context": "Gameplay",
+    "mod": "Straße",
+    "count": 2,
+    "conflictCount": 0,
+    "rowIds": [
+     20,
+     21
+    ],
+    "selectedRowIds": [
+     20,
+     21,
+     24
+    ]
+   },
+   {
+    "kind": "mod",
+    "context": "Gameplay",
+    "mod": "True Directional Movement",
+    "count": 2,
+    "conflictCount": 1,
+    "rowIds": [
+     5,
+     6
+    ],
+    "selectedRowIds": [
+     5,
+     6,
+     24
+    ]
+   },
+   {
+    "kind": "mod",
+    "context": "Gameplay",
+    "mod": "Unbound example",
+    "count": 1,
+    "conflictCount": 0,
+    "rowIds": [
+     26
+    ],
+    "selectedRowIds": [
+     24,
+     26
+    ]
+   },
+   {
+    "kind": "mod",
+    "context": "Gameplay",
+    "mod": "Wheeler",
+    "count": 2,
+    "conflictCount": 1,
+    "rowIds": [
+     7,
+     8
+    ],
+    "selectedRowIds": [
+     7,
+     8,
+     24
+    ]
+   },
+   {
+    "kind": "context",
+    "context": "Menu Mode",
+    "mod": null,
+    "count": 1,
+    "conflictCount": 0,
+    "rowIds": [
+     13
+    ],
+    "selectedRowIds": [
+     13,
+     24
+    ]
+   },
+   {
+    "kind": "mod",
+    "context": "Menu Mode",
+    "mod": "Better Control Map",
+    "count": 1,
+    "conflictCount": 0,
+    "rowIds": [
+     13
+    ],
+    "selectedRowIds": [
+     13,
+     24
+    ]
+   }
+  ],
+  "groupings": {
+   "key": [
+    {
+     "identity": [
+      "Key",
+      33
+     ],
+     "title": "F",
+     "sub": "2 binds",
+     "device": "Keyboard",
+     "severity": "CONFLICT",
+     "rowIds": [
+      1,
+      10
+     ]
+    },
+    {
+     "identity": [
+      "Key",
+      34
+     ],
+     "title": "G",
+     "sub": "3 binds",
+     "device": "Keyboard",
+     "severity": "CONFLICT",
+     "rowIds": [
+      2,
+      5,
+      17
+     ]
+    },
+    {
+     "identity": [
+      "Key",
+      50
+     ],
+     "title": "M",
+     "sub": "3 binds",
+     "device": "Keyboard",
+     "severity": "CONFLICT",
+     "rowIds": [
+      12,
+      14,
+      15
+     ]
+    },
+    {
+     "identity": [
+      "Key",
+      259
+     ],
+     "title": "Mouse 4",
+     "sub": "3 binds",
+     "device": "Mouse",
+     "severity": "CONFLICT",
+     "rowIds": [
+      4,
+      7,
+      19
+     ]
+    },
+    {
+     "identity": [
+      "Key",
+      18
+     ],
+     "title": "E",
+     "sub": "2 binds",
+     "device": "Keyboard",
+     "severity": null,
+     "rowIds": [
+      9,
+      13
+     ]
+    },
+    {
+     "identity": [
+      "Key",
+      30
+     ],
+     "title": "A",
+     "sub": "3 binds",
+     "device": "Keyboard",
+     "severity": "OVERLAP",
+     "rowIds": [
+      20,
+      22,
+      23
+     ]
+    },
+    {
+     "identity": [
+      "Key",
+      37
+     ],
+     "title": "K",
+     "sub": "1 bind",
+     "device": "Keyboard",
+     "severity": null,
+     "rowIds": [
+      6
+     ]
+    },
+    {
+     "identity": [
+      "Key",
+      44
+     ],
+     "title": "Z",
+     "sub": "1 bind",
+     "device": "Keyboard",
+     "severity": null,
+     "rowIds": [
+      24
+     ]
+    },
+    {
+     "identity": [
+      "Key",
+      45
+     ],
+     "title": "X",
+     "sub": "1 bind",
+     "device": "Keyboard",
+     "severity": null,
+     "rowIds": [
+      25
+     ]
+    },
+    {
+     "identity": [
+      "Key",
+      47
+     ],
+     "title": "V",
+     "sub": "1 bind",
+     "device": "Keyboard",
+     "severity": null,
+     "rowIds": [
+      28
+     ]
+    },
+    {
+     "identity": [
+      "Key",
+      49
+     ],
+     "title": "N",
+     "sub": "1 bind",
+     "device": "Keyboard",
+     "severity": null,
+     "rowIds": [
+      3
+     ]
+    },
+    {
+     "identity": [
+      "Key",
+      56
+     ],
+     "title": "LAlt",
+     "sub": "1 bind",
+     "device": "Keyboard",
+     "severity": "MODIFIER_WARNING",
+     "rowIds": [
+      11
+     ]
+    },
+    {
+     "identity": [
+      "Key",
+      274
+     ],
+     "title": "LB",
+     "sub": "1 bind",
+     "device": "Gamepad",
+     "severity": null,
+     "rowIds": [
+      8
+     ]
+    },
+    {
+     "identity": [
+      "Key",
+      276
+     ],
+     "title": "A",
+     "sub": "1 bind",
+     "device": "Gamepad",
+     "severity": null,
+     "rowIds": [
+      21
+     ]
+    },
+    {
+     "identity": [
+      "Key",
+      "Unpaired modifiers"
+     ],
+     "title": "Unpaired modifiers",
+     "sub": "1 bind",
+     "device": "",
+     "severity": "UNPAIRED",
+     "rowIds": [
+      16
+     ]
+    },
+    {
+     "identity": [
+      "Key",
+      "Unbound"
+     ],
+     "title": "Unbound",
+     "sub": "2 binds",
+     "device": "",
+     "severity": null,
+     "rowIds": [
+      18,
+      26
+     ]
+    }
+   ],
+   "mod": [
+    {
+     "identity": [
+      "Mod",
+      "Better Control Map"
+     ],
+     "title": "Better Control Map",
+     "sub": "5 binds",
+     "device": "",
+     "severity": "CONFLICT",
+     "rowIds": [
+      9,
+      13,
+      10,
+      12,
+      11
+     ]
+    },
+    {
+     "identity": [
+      "Mod",
+      "Better Third Person Selection"
+     ],
+     "title": "Better Third Person Selection",
+     "sub": "1 bind",
+     "device": "",
+     "severity": "CONFLICT",
+     "rowIds": [
+      4
+     ]
+    },
+    {
+     "identity": [
+      "Mod",
+      "Dynamic Animation Casting"
+     ],
+     "title": "Dynamic Animation Casting",
+     "sub": "1 bind",
+     "device": "",
+     "severity": "CONFLICT",
+     "rowIds": [
+      1
+     ]
+    },
+    {
+     "identity": [
+      "Mod",
+      "Immersive Equipment Displays"
+     ],
+     "title": "Immersive Equipment Displays",
+     "sub": "1 bind",
+     "device": "",
+     "severity": "CONFLICT",
+     "rowIds": [
+      15
+     ]
+    },
+    {
+     "identity": [
+      "Mod",
+      "Immersive HUD"
+     ],
+     "title": "Immersive HUD",
+     "sub": "1 bind",
+     "device": "",
+     "severity": "CONFLICT",
+     "rowIds": [
+      2
+     ]
+    },
+    {
+     "identity": [
+      "Mod",
+      "SmoothCam"
+     ],
+     "title": "SmoothCam",
+     "sub": "2 binds",
+     "device": "",
+     "severity": "CONFLICT",
+     "rowIds": [
+      19,
+      18
+     ]
+    },
+    {
+     "identity": [
+      "Mod",
+      "SSE Display Tweaks"
+     ],
+     "title": "SSE Display Tweaks",
+     "sub": "1 bind",
+     "device": "",
+     "severity": "CONFLICT",
+     "rowIds": [
+      14
+     ]
+    },
+    {
+     "identity": [
+      "Mod",
+      "True Directional Movement"
+     ],
+     "title": "True Directional Movement",
+     "sub": "2 binds",
+     "device": "",
+     "severity": "CONFLICT",
+     "rowIds": [
+      5,
+      6
+     ]
+    },
+    {
+     "identity": [
+      "Mod",
+      "Wheeler"
+     ],
+     "title": "Wheeler",
+     "sub": "2 binds",
+     "device": "",
+     "severity": "CONFLICT",
+     "rowIds": [
+      7,
+      8
+     ]
+    },
+    {
+     "identity": [
+      "Mod",
+      "Alias"
+     ],
+     "title": "Alias",
+     "sub": "2 binds",
+     "device": "",
+     "severity": "OVERLAP",
+     "rowIds": [
+      22,
+      23
+     ]
+    },
+    {
+     "identity": [
+      "Mod",
+      "Dual Wield Parrying"
+     ],
+     "title": "Dual Wield Parrying",
+     "sub": "1 bind",
+     "device": "",
+     "severity": "UNPAIRED",
+     "rowIds": [
+      16
+     ]
+    },
+    {
+     "identity": [
+      "Mod",
+      "Global example"
+     ],
+     "title": "Global example",
+     "sub": "1 bind",
+     "device": "",
+     "severity": null,
+     "rowIds": [
+      24
+     ]
+    },
+    {
+     "identity": [
+      "Mod",
+      "Inactive example"
+     ],
+     "title": "Inactive example",
+     "sub": "1 bind",
+     "device": "",
+     "severity": null,
+     "rowIds": [
+      25
+     ]
+    },
+    {
+     "identity": [
+      "Mod",
+      "Open Animation Replacer"
+     ],
+     "title": "Open Animation Replacer",
+     "sub": "1 bind",
+     "device": "",
+     "severity": "OVERLAP",
+     "rowIds": [
+      17
+     ]
+    },
+    {
+     "identity": [
+      "Mod",
+      "Photo Mode"
+     ],
+     "title": "Photo Mode",
+     "sub": "1 bind",
+     "device": "",
+     "severity": null,
+     "rowIds": [
+      3
+     ]
+    },
+    {
+     "identity": [
+      "Mod",
+      "Saved example"
+     ],
+     "title": "Saved example",
+     "sub": "1 bind",
+     "device": "",
+     "severity": null,
+     "rowIds": [
+      28
+     ]
+    },
+    {
+     "identity": [
+      "Mod",
+      "Straße"
+     ],
+     "title": "Straße",
+     "sub": "2 binds",
+     "device": "",
+     "severity": null,
+     "rowIds": [
+      20,
+      21
+     ]
+    },
+    {
+     "identity": [
+      "Mod",
+      "Unbound example"
+     ],
+     "title": "Unbound example",
+     "sub": "1 bind",
+     "device": "",
+     "severity": null,
+     "rowIds": [
+      26
+     ]
+    }
+   ]
+  },
+  "publicationId": "0123456789abcdef0123456789abcdef"
+ },
+ "legacy": {
+  "schema": 2,
+  "profile": "Synthetic profile",
+  "binds": [
+   {
+    "mod": "Alias",
+    "action": "Left shift ctrl A",
+    "context": "Gameplay",
+    "device": "Keyboard",
+    "keys": [
+     "LCtrl",
+     "LShift",
+     "A"
+    ],
+    "source": "test",
+    "setIn": "Mod file"
+   },
+   {
+    "mod": "Alias",
+    "action": "Right shift A",
+    "context": "Gameplay",
+    "device": "Keyboard",
+    "keys": [
+     "RShift",
+     "A"
+    ],
+    "source": "test",
+    "setIn": "Mod file"
+   },
+   {
+    "mod": "Better Control Map",
+    "action": "Accept",
+    "context": "Menu Mode",
+    "device": "Keyboard",
+    "keys": [
+     "E"
+    ],
+    "source": "controlmap.txt",
+    "setIn": "Mod file"
+   },
+   {
+    "mod": "Better Control Map",
+    "action": "Activate",
+    "context": "Gameplay",
+    "device": "Keyboard",
+    "keys": [
+     "E"
+    ],
+    "source": "controlmap.txt",
+    "setIn": "Mod file"
+   },
+   {
+    "mod": "Better Control Map",
+    "action": "Quick Map",
+    "context": "Gameplay",
+    "device": "Keyboard",
+    "keys": [
+     "M"
+    ],
+    "source": "controlmap.txt",
+    "setIn": "Mod file"
+   },
+   {
+    "mod": "Better Control Map",
+    "action": "Sprint",
+    "context": "Gameplay",
+    "device": "Keyboard",
+    "keys": [
+     "LAlt"
+    ],
+    "source": "controlmap.txt",
+    "setIn": "Mod file"
+   },
+   {
+    "mod": "Better Control Map",
+    "action": "Toggle POV",
+    "context": "Gameplay",
+    "device": "Keyboard",
+    "keys": [
+     "F"
+    ],
+    "source": "controlmap.txt",
+    "setIn": "Mod file"
+   },
+   {
+    "mod": "Better Third Person Selection",
+    "action": "Cycle target",
+    "context": "Gameplay",
+    "device": "Mouse",
+    "keys": [
+     "Mouse 4"
+    ],
+    "source": "MCM keymap",
+    "setIn": "Overwrite"
+   },
+   {
+    "mod": "Dynamic Animation Casting",
+    "action": "Toggle casting mode",
+    "context": "Gameplay",
+    "device": "Keyboard",
+    "keys": [
+     "F"
+    ],
+    "source": "MCM hotkey",
+    "setIn": "Overwrite"
+   },
+   {
+    "mod": "Global example",
+    "action": "Action",
+    "context": "Global",
+    "device": "Keyboard",
+    "keys": [
+     "Z"
+    ],
+    "source": "test",
+    "setIn": "Mod file"
+   },
+   {
+    "mod": "Immersive Equipment Displays",
+    "action": "Open UI",
+    "context": "Gameplay",
+    "device": "Keyboard",
+    "keys": [
+     "LAlt",
+     "M"
+    ],
+    "source": "SKSE plugin",
+    "setIn": "Overwrite"
+   },
+   {
+    "mod": "Immersive HUD",
+    "action": "Toggle HUD",
+    "context": "Gameplay",
+    "device": "Keyboard",
+    "keys": [
+     "G"
+    ],
+    "source": "MCM hotkey",
+    "setIn": "Overwrite"
+   },
+   {
+    "mod": "Open Animation Replacer",
+    "action": "Toggle UI",
+    "context": "Gameplay",
+    "device": "Keyboard",
+    "keys": [
+     "LShift",
+     "G"
+    ],
+    "source": "SKSE plugin",
+    "setIn": "Mod file"
+   },
+   {
+    "mod": "Photo Mode",
+    "action": "Toggle photo mode",
+    "context": "Gameplay",
+    "device": "Keyboard",
+    "keys": [
+     "N"
+    ],
+    "source": "MCM hotkey",
+    "setIn": "Overwrite"
+   },
+   {
+    "mod": "Saved example",
+    "action": "Action",
+    "context": "Gameplay",
+    "device": "Keyboard",
+    "keys": [
+     "V"
+    ],
+    "source": "test",
+    "setIn": "Save game"
+   },
+   {
+    "mod": "SmoothCam",
+    "action": "Next preset",
+    "context": "Gameplay",
+    "device": "Mouse",
+    "keys": [
+     "Mouse 4"
+    ],
+    "source": "SKSE plugin",
+    "setIn": "Mod file"
+   },
+   {
+    "mod": "SSE Display Tweaks",
+    "action": "Toggle on-screen display",
+    "context": "Gameplay",
+    "device": "Keyboard",
+    "keys": [
+     "LAlt",
+     "M"
+    ],
+    "source": "SKSE plugin",
+    "setIn": "Mod file"
+   },
+   {
+    "mod": "Straße",
+    "action": "Gamepad A",
+    "context": "Gameplay",
+    "device": "Gamepad",
+    "keys": [
+     "A"
+    ],
+    "source": "test",
+    "setIn": "Mod file"
+   },
+   {
+    "mod": "Straße",
+    "action": "Keyboard A",
+    "context": "Gameplay",
+    "device": "Keyboard",
+    "keys": [
+     "A"
+    ],
+    "source": "test",
+    "setIn": "Mod file"
+   },
+   {
+    "mod": "True Directional Movement",
+    "action": "Target lock",
+    "context": "Gameplay",
+    "device": "Keyboard",
+    "keys": [
+     "G"
+    ],
+    "source": "MCM keymap",
+    "setIn": "Overwrite"
+   },
+   {
+    "mod": "True Directional Movement",
+    "action": "Toggle head tracking",
+    "context": "Gameplay",
+    "device": "Keyboard",
+    "keys": [
+     "LCtrl",
+     "K"
+    ],
+    "source": "MCM keymap",
+    "setIn": "Mod default"
+   },
+   {
+    "mod": "Wheeler",
+    "action": "Open wheel",
+    "context": "Gameplay",
+    "device": "Mouse",
+    "keys": [
+     "Mouse 4"
+    ],
+    "source": "MCM keymap",
+    "setIn": "Mod default"
+   },
+   {
+    "mod": "Wheeler",
+    "action": "Open wheel (pad)",
+    "context": "Gameplay",
+    "device": "Gamepad",
+    "keys": [
+     "LB"
+    ],
+    "source": "MCM keymap",
+    "setIn": "Mod default"
+   }
+  ],
+  "generatedUtc": "2026-12-31T00:00:00+00:00",
+  "snapshot": {
+   "mode": "save",
+   "save": "Example.ess",
+   "notice": "",
+   "coverage": {
+    "total": 27,
+    "active": 23,
+    "unbound": 2,
+    "other": 2,
+    "saved": 1,
+    "hidden": 1,
+    "unread": 0,
+    "partial": 0,
+    "skipped": 0,
+    "warnings": 0
+   }
+  },
+  "publicationId": "0123456789abcdef0123456789abcdef"
+ },
+ "cases": [
+  {
+   "name": "unicode-casefold",
+   "filter": {
+    "text": "mod:STRASSE"
+   },
+   "rowIds": [
+    20,
+    21
+   ],
+   "deviceCounts": {
+    "Keyboard": 1,
+    "Mouse": 0,
+    "Gamepad": 1
+   },
+   "sourceCounts": {
+    "controlmap.txt": 0,
+    "ENB": 0,
+    "MCM hotkey": 0,
+    "MCM keymap": 0,
+    "MCM saved keymap": 0,
+    "Papyrus JSON keymap": 0,
+    "Papyrus keymap": 0,
+    "Quest script": 0,
+    "ReShade": 0,
+    "SKSE co-save": 0,
+    "SKSE plugin": 0,
+    "Skyrim save": 0,
+    "test": 2
+   },
+   "setInCounts": {
+    "Custom (in-game)": 0,
+    "File/Disk": 2,
+    "Game default": 0,
+    "Game root": 0,
+    "Mod default": 0,
+    "Mod file": 2,
+    "Overwrite": 0,
+    "Plugin default": 0,
+    "Save game": 0
+   },
+   "modifierCounts": {
+    "Shift": 0,
+    "Ctrl": 0,
+    "Alt": 0,
+    "None": 2
+   },
+   "keyCounts": {
+    "A": 2
+   },
+   "keyGroupCounts": [
+    {
+     "label": "Letters",
+     "count": 1,
+     "keys": {
+      "A": 1
+     }
+    },
+    {
+     "label": "Gamepad",
+     "count": 1,
+     "keys": {
+      "A": 1
+     }
+    }
+   ]
+  },
+  {
+   "name": "same-label",
+   "filter": {
+    "keys": [
+     "A"
+    ]
+   },
+   "rowIds": [
+    20,
+    21,
+    22,
+    23
+   ],
+   "deviceCounts": {
+    "Keyboard": 3,
+    "Mouse": 0,
+    "Gamepad": 1
+   },
+   "sourceCounts": {
+    "controlmap.txt": 0,
+    "ENB": 0,
+    "MCM hotkey": 0,
+    "MCM keymap": 0,
+    "MCM saved keymap": 0,
+    "Papyrus JSON keymap": 0,
+    "Papyrus keymap": 0,
+    "Quest script": 0,
+    "ReShade": 0,
+    "SKSE co-save": 0,
+    "SKSE plugin": 0,
+    "Skyrim save": 0,
+    "test": 4
+   },
+   "setInCounts": {
+    "Custom (in-game)": 0,
+    "File/Disk": 4,
+    "Game default": 0,
+    "Game root": 0,
+    "Mod default": 0,
+    "Mod file": 4,
+    "Overwrite": 0,
+    "Plugin default": 0,
+    "Save game": 0
+   },
+   "modifierCounts": {
+    "Shift": 2,
+    "Ctrl": 1,
+    "Alt": 0,
+    "None": 2
+   },
+   "keyCounts": {
+    "?": 1,
+    "A": 4,
+    "E": 2,
+    "F": 2,
+    "G": 3,
+    "K": 1,
+    "LAlt": 1,
+    "LB": 1,
+    "M": 3,
+    "Mouse 4": 3,
+    "N": 1,
+    "V": 1,
+    "X": 1,
+    "Z": 1,
+    "—": 2
+   },
+   "keyGroupCounts": [
+    {
+     "label": "Letters",
+     "count": 18,
+     "keys": {
+      "A": 3,
+      "E": 2,
+      "F": 2,
+      "G": 3,
+      "K": 1,
+      "M": 3,
+      "N": 1,
+      "V": 1,
+      "X": 1,
+      "Z": 1
+     }
+    },
+    {
+     "label": "Modifier keys",
+     "count": 2,
+     "keys": {
+      "?": 1,
+      "LAlt": 1
+     }
+    },
+    {
+     "label": "Mouse",
+     "count": 3,
+     "keys": {
+      "Mouse 4": 3
+     }
+    },
+    {
+     "label": "Gamepad",
+     "count": 2,
+     "keys": {
+      "A": 1,
+      "LB": 1
+     }
+    },
+    {
+     "label": "Other",
+     "count": 2,
+     "keys": {
+      "—": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "same-label-mouse-only",
+   "filter": {
+    "keys": [
+     "A"
+    ],
+    "devices": [
+     "Mouse"
+    ]
+   },
+   "rowIds": [],
+   "deviceCounts": {
+    "Keyboard": 3,
+    "Mouse": 0,
+    "Gamepad": 1
+   },
+   "sourceCounts": {
+    "controlmap.txt": 0,
+    "ENB": 0,
+    "MCM hotkey": 0,
+    "MCM keymap": 0,
+    "MCM saved keymap": 0,
+    "Papyrus JSON keymap": 0,
+    "Papyrus keymap": 0,
+    "Quest script": 0,
+    "ReShade": 0,
+    "SKSE co-save": 0,
+    "SKSE plugin": 0,
+    "Skyrim save": 0,
+    "test": 0
+   },
+   "setInCounts": {
+    "Custom (in-game)": 0,
+    "File/Disk": 0,
+    "Game default": 0,
+    "Game root": 0,
+    "Mod default": 0,
+    "Mod file": 0,
+    "Overwrite": 0,
+    "Plugin default": 0,
+    "Save game": 0
+   },
+   "modifierCounts": {
+    "Shift": 0,
+    "Ctrl": 0,
+    "Alt": 0,
+    "None": 0
+   },
+   "keyCounts": {
+    "A": 0,
+    "Mouse 4": 3
+   },
+   "keyGroupCounts": [
+    {
+     "label": "Mouse",
+     "count": 3,
+     "keys": {
+      "Mouse 4": 3
+     }
+    },
+    {
+     "label": "Other",
+     "count": 0,
+     "keys": {
+      "A": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "stale-key-option",
+   "filter": {
+    "keys": [
+     "Missing synthetic key"
+    ],
+    "devices": [
+     "Mouse"
+    ]
+   },
+   "rowIds": [],
+   "deviceCounts": {
+    "Keyboard": 0,
+    "Mouse": 0,
+    "Gamepad": 0
+   },
+   "sourceCounts": {
+    "controlmap.txt": 0,
+    "ENB": 0,
+    "MCM hotkey": 0,
+    "MCM keymap": 0,
+    "MCM saved keymap": 0,
+    "Papyrus JSON keymap": 0,
+    "Papyrus keymap": 0,
+    "Quest script": 0,
+    "ReShade": 0,
+    "SKSE co-save": 0,
+    "SKSE plugin": 0,
+    "Skyrim save": 0,
+    "test": 0
+   },
+   "setInCounts": {
+    "Custom (in-game)": 0,
+    "File/Disk": 0,
+    "Game default": 0,
+    "Game root": 0,
+    "Mod default": 0,
+    "Mod file": 0,
+    "Overwrite": 0,
+    "Plugin default": 0,
+    "Save game": 0
+   },
+   "modifierCounts": {
+    "Shift": 0,
+    "Ctrl": 0,
+    "Alt": 0,
+    "None": 0
+   },
+   "keyCounts": {
+    "Missing synthetic key": 0,
+    "Mouse 4": 3
+   },
+   "keyGroupCounts": [
+    {
+     "label": "Mouse",
+     "count": 3,
+     "keys": {
+      "Mouse 4": 3
+     }
+    },
+    {
+     "label": "Other",
+     "count": 0,
+     "keys": {
+      "Missing synthetic key": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "empty-key-group",
+   "filter": {
+    "key_groups": [
+     "Letters"
+    ],
+    "devices": [
+     "Mouse"
+    ]
+   },
+   "rowIds": [],
+   "deviceCounts": {
+    "Keyboard": 18,
+    "Mouse": 0,
+    "Gamepad": 0
+   },
+   "sourceCounts": {
+    "controlmap.txt": 0,
+    "ENB": 0,
+    "MCM hotkey": 0,
+    "MCM keymap": 0,
+    "MCM saved keymap": 0,
+    "Papyrus JSON keymap": 0,
+    "Papyrus keymap": 0,
+    "Quest script": 0,
+    "ReShade": 0,
+    "SKSE co-save": 0,
+    "SKSE plugin": 0,
+    "Skyrim save": 0,
+    "test": 0
+   },
+   "setInCounts": {
+    "Custom (in-game)": 0,
+    "File/Disk": 0,
+    "Game default": 0,
+    "Game root": 0,
+    "Mod default": 0,
+    "Mod file": 0,
+    "Overwrite": 0,
+    "Plugin default": 0,
+    "Save game": 0
+   },
+   "modifierCounts": {
+    "Shift": 0,
+    "Ctrl": 0,
+    "Alt": 0,
+    "None": 0
+   },
+   "keyCounts": {
+    "Mouse 4": 3
+   },
+   "keyGroupCounts": [
+    {
+     "label": "Letters",
+     "count": 0,
+     "keys": {}
+    },
+    {
+     "label": "Mouse",
+     "count": 3,
+     "keys": {
+      "Mouse 4": 3
+     }
+    }
+   ]
+  },
+  {
+   "name": "both-modifiers",
+   "filter": {
+    "text": "key:a modifier:shift modifier:ctrl"
+   },
+   "rowIds": [
+    23
+   ],
+   "deviceCounts": {
+    "Keyboard": 1,
+    "Mouse": 0,
+    "Gamepad": 0
+   },
+   "sourceCounts": {
+    "controlmap.txt": 0,
+    "ENB": 0,
+    "MCM hotkey": 0,
+    "MCM keymap": 0,
+    "MCM saved keymap": 0,
+    "Papyrus JSON keymap": 0,
+    "Papyrus keymap": 0,
+    "Quest script": 0,
+    "ReShade": 0,
+    "SKSE co-save": 0,
+    "SKSE plugin": 0,
+    "Skyrim save": 0,
+    "test": 1
+   },
+   "setInCounts": {
+    "Custom (in-game)": 0,
+    "File/Disk": 1,
+    "Game default": 0,
+    "Game root": 0,
+    "Mod default": 0,
+    "Mod file": 1,
+    "Overwrite": 0,
+    "Plugin default": 0,
+    "Save game": 0
+   },
+   "modifierCounts": {
+    "Shift": 1,
+    "Ctrl": 1,
+    "Alt": 0,
+    "None": 0
+   },
+   "keyCounts": {
+    "A": 1
+   },
+   "keyGroupCounts": [
+    {
+     "label": "Letters",
+     "count": 1,
+     "keys": {
+      "A": 1
+     }
+    }
+   ]
+  },
+  {
+   "name": "right-left-alias",
+   "filter": {
+    "text": "key:a modifier:shift"
+   },
+   "rowIds": [
+    22,
+    23
+   ],
+   "deviceCounts": {
+    "Keyboard": 2,
+    "Mouse": 0,
+    "Gamepad": 0
+   },
+   "sourceCounts": {
+    "controlmap.txt": 0,
+    "ENB": 0,
+    "MCM hotkey": 0,
+    "MCM keymap": 0,
+    "MCM saved keymap": 0,
+    "Papyrus JSON keymap": 0,
+    "Papyrus keymap": 0,
+    "Quest script": 0,
+    "ReShade": 0,
+    "SKSE co-save": 0,
+    "SKSE plugin": 0,
+    "Skyrim save": 0,
+    "test": 2
+   },
+   "setInCounts": {
+    "Custom (in-game)": 0,
+    "File/Disk": 2,
+    "Game default": 0,
+    "Game root": 0,
+    "Mod default": 0,
+    "Mod file": 2,
+    "Overwrite": 0,
+    "Plugin default": 0,
+    "Save game": 0
+   },
+   "modifierCounts": {
+    "Shift": 2,
+    "Ctrl": 1,
+    "Alt": 0,
+    "None": 0
+   },
+   "keyCounts": {
+    "A": 2
+   },
+   "keyGroupCounts": [
+    {
+     "label": "Letters",
+     "count": 2,
+     "keys": {
+      "A": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "no-modifiers",
+   "filter": {
+    "modifiers": [
+     "None"
+    ]
+   },
+   "rowIds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    18,
+    19,
+    20,
+    21,
+    24,
+    25,
+    26,
+    28
+   ],
+   "deviceCounts": {
+    "Keyboard": 13,
+    "Mouse": 3,
+    "Gamepad": 2
+   },
+   "sourceCounts": {
+    "controlmap.txt": 5,
+    "ENB": 0,
+    "MCM hotkey": 3,
+    "MCM keymap": 4,
+    "MCM saved keymap": 0,
+    "Papyrus JSON keymap": 0,
+    "Papyrus keymap": 0,
+    "Quest script": 0,
+    "ReShade": 0,
+    "SKSE co-save": 0,
+    "SKSE plugin": 2,
+    "Skyrim save": 0,
+    "test": 6
+   },
+   "setInCounts": {
+    "Custom (in-game)": 0,
+    "File/Disk": 19,
+    "Game default": 0,
+    "Game root": 0,
+    "Mod default": 2,
+    "Mod file": 12,
+    "Overwrite": 5,
+    "Plugin default": 0,
+    "Save game": 1
+   },
+   "modifierCounts": {
+    "Shift": 3,
+    "Ctrl": 3,
+    "Alt": 2,
+    "None": 20
+   },
+   "keyCounts": {
+    "A": 2,
+    "E": 2,
+    "F": 2,
+    "G": 2,
+    "LAlt": 1,
+    "LB": 1,
+    "M": 1,
+    "Mouse 4": 3,
+    "N": 1,
+    "V": 1,
+    "X": 1,
+    "Z": 1,
+    "—": 2
+   },
+   "keyGroupCounts": [
+    {
+     "label": "Letters",
+     "count": 12,
+     "keys": {
+      "A": 1,
+      "E": 2,
+      "F": 2,
+      "G": 2,
+      "M": 1,
+      "N": 1,
+      "V": 1,
+      "X": 1,
+      "Z": 1
+     }
+    },
+    {
+     "label": "Modifier keys",
+     "count": 1,
+     "keys": {
+      "LAlt": 1
+     }
+    },
+    {
+     "label": "Mouse",
+     "count": 3,
+     "keys": {
+      "Mouse 4": 3
+     }
+    },
+    {
+     "label": "Gamepad",
+     "count": 2,
+     "keys": {
+      "A": 1,
+      "LB": 1
+     }
+    },
+    {
+     "label": "Other",
+     "count": 2,
+     "keys": {
+      "—": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "file-disk",
+   "filter": {
+    "set_ins": [
+     "File/Disk"
+    ]
+   },
+   "rowIds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26
+   ],
+   "deviceCounts": {
+    "Keyboard": 19,
+    "Mouse": 3,
+    "Gamepad": 2
+   },
+   "sourceCounts": {
+    "controlmap.txt": 5,
+    "ENB": 0,
+    "MCM hotkey": 3,
+    "MCM keymap": 5,
+    "MCM saved keymap": 0,
+    "Papyrus JSON keymap": 0,
+    "Papyrus keymap": 0,
+    "Quest script": 0,
+    "ReShade": 0,
+    "SKSE co-save": 0,
+    "SKSE plugin": 6,
+    "Skyrim save": 0,
+    "test": 7
+   },
+   "setInCounts": {
+    "Custom (in-game)": 0,
+    "File/Disk": 26,
+    "Game default": 0,
+    "Game root": 0,
+    "Mod default": 3,
+    "Mod file": 17,
+    "Overwrite": 6,
+    "Plugin default": 0,
+    "Save game": 1
+   },
+   "modifierCounts": {
+    "Shift": 3,
+    "Ctrl": 3,
+    "Alt": 2,
+    "None": 19
+   },
+   "keyCounts": {
+    "?": 1,
+    "A": 4,
+    "E": 2,
+    "F": 2,
+    "G": 3,
+    "K": 1,
+    "LAlt": 1,
+    "LB": 1,
+    "M": 3,
+    "Mouse 4": 3,
+    "N": 1,
+    "X": 1,
+    "Z": 1,
+    "—": 2
+   },
+   "keyGroupCounts": [
+    {
+     "label": "Letters",
+     "count": 17,
+     "keys": {
+      "A": 3,
+      "E": 2,
+      "F": 2,
+      "G": 3,
+      "K": 1,
+      "M": 3,
+      "N": 1,
+      "X": 1,
+      "Z": 1
+     }
+    },
+    {
+     "label": "Modifier keys",
+     "count": 2,
+     "keys": {
+      "?": 1,
+      "LAlt": 1
+     }
+    },
+    {
+     "label": "Mouse",
+     "count": 3,
+     "keys": {
+      "Mouse 4": 3
+     }
+    },
+    {
+     "label": "Gamepad",
+     "count": 2,
+     "keys": {
+      "A": 1,
+      "LB": 1
+     }
+    },
+    {
+     "label": "Other",
+     "count": 2,
+     "keys": {
+      "—": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "saved-winning-source",
+   "filter": {
+    "set_ins": [
+     "Save game"
+    ]
+   },
+   "rowIds": [
+    28
+   ],
+   "deviceCounts": {
+    "Keyboard": 1,
+    "Mouse": 0,
+    "Gamepad": 0
+   },
+   "sourceCounts": {
+    "controlmap.txt": 0,
+    "ENB": 0,
+    "MCM hotkey": 0,
+    "MCM keymap": 0,
+    "MCM saved keymap": 0,
+    "Papyrus JSON keymap": 0,
+    "Papyrus keymap": 0,
+    "Quest script": 0,
+    "ReShade": 0,
+    "SKSE co-save": 0,
+    "SKSE plugin": 0,
+    "Skyrim save": 0,
+    "test": 1
+   },
+   "setInCounts": {
+    "Custom (in-game)": 0,
+    "File/Disk": 26,
+    "Game default": 0,
+    "Game root": 0,
+    "Mod default": 3,
+    "Mod file": 17,
+    "Overwrite": 6,
+    "Plugin default": 0,
+    "Save game": 1
+   },
+   "modifierCounts": {
+    "Shift": 0,
+    "Ctrl": 0,
+    "Alt": 0,
+    "None": 1
+   },
+   "keyCounts": {
+    "V": 1
+   },
+   "keyGroupCounts": [
+    {
+     "label": "Letters",
+     "count": 1,
+     "keys": {
+      "V": 1
+     }
+    }
+   ]
+  },
+  {
+   "name": "warnings",
+   "filter": {
+    "conflicts_only": true
+   },
+   "rowIds": [
+    1,
+    2,
+    4,
+    5,
+    7,
+    10,
+    11,
+    14,
+    15,
+    16,
+    17,
+    19,
+    22,
+    23
+   ],
+   "deviceCounts": {
+    "Keyboard": 11,
+    "Mouse": 3,
+    "Gamepad": 0
+   },
+   "sourceCounts": {
+    "controlmap.txt": 2,
+    "ENB": 0,
+    "MCM hotkey": 2,
+    "MCM keymap": 3,
+    "MCM saved keymap": 0,
+    "Papyrus JSON keymap": 0,
+    "Papyrus keymap": 0,
+    "Quest script": 0,
+    "ReShade": 0,
+    "SKSE co-save": 0,
+    "SKSE plugin": 5,
+    "Skyrim save": 0,
+    "test": 2
+   },
+   "setInCounts": {
+    "Custom (in-game)": 0,
+    "File/Disk": 14,
+    "Game default": 0,
+    "Game root": 0,
+    "Mod default": 1,
+    "Mod file": 8,
+    "Overwrite": 5,
+    "Plugin default": 0,
+    "Save game": 0
+   },
+   "modifierCounts": {
+    "Shift": 3,
+    "Ctrl": 2,
+    "Alt": 2,
+    "None": 8
+   },
+   "keyCounts": {
+    "?": 1,
+    "A": 2,
+    "F": 2,
+    "G": 3,
+    "LAlt": 1,
+    "M": 2,
+    "Mouse 4": 3
+   },
+   "keyGroupCounts": [
+    {
+     "label": "Letters",
+     "count": 9,
+     "keys": {
+      "A": 2,
+      "F": 2,
+      "G": 3,
+      "M": 2
+     }
+    },
+    {
+     "label": "Modifier keys",
+     "count": 2,
+     "keys": {
+      "?": 1,
+      "LAlt": 1
+     }
+    },
+    {
+     "label": "Mouse",
+     "count": 3,
+     "keys": {
+      "Mouse 4": 3
+     }
+    }
+   ]
+  },
+  {
+   "name": "query-or-not",
+   "filter": {
+    "text": "key:a OR (key:g NOT modifier:shift)"
+   },
+   "rowIds": [
+    2,
+    5,
+    20,
+    21,
+    22,
+    23
+   ],
+   "deviceCounts": {
+    "Keyboard": 5,
+    "Mouse": 0,
+    "Gamepad": 1
+   },
+   "sourceCounts": {
+    "controlmap.txt": 0,
+    "ENB": 0,
+    "MCM hotkey": 1,
+    "MCM keymap": 1,
+    "MCM saved keymap": 0,
+    "Papyrus JSON keymap": 0,
+    "Papyrus keymap": 0,
+    "Quest script": 0,
+    "ReShade": 0,
+    "SKSE co-save": 0,
+    "SKSE plugin": 0,
+    "Skyrim save": 0,
+    "test": 4
+   },
+   "setInCounts": {
+    "Custom (in-game)": 0,
+    "File/Disk": 6,
+    "Game default": 0,
+    "Game root": 0,
+    "Mod default": 0,
+    "Mod file": 4,
+    "Overwrite": 2,
+    "Plugin default": 0,
+    "Save game": 0
+   },
+   "modifierCounts": {
+    "Shift": 2,
+    "Ctrl": 1,
+    "Alt": 0,
+    "None": 4
+   },
+   "keyCounts": {
+    "A": 4,
+    "G": 2
+   },
+   "keyGroupCounts": [
+    {
+     "label": "Letters",
+     "count": 5,
+     "keys": {
+      "A": 3,
+      "G": 2
+     }
+    },
+    {
+     "label": "Gamepad",
+     "count": 1,
+     "keys": {
+      "A": 1
+     }
+    }
+   ]
+  },
+  {
+   "name": "combined-facets",
+   "filter": {
+    "devices": [
+     "Keyboard",
+     "Gamepad"
+    ],
+    "keys": [
+     "A"
+    ]
+   },
+   "rowIds": [
+    20,
+    21,
+    22,
+    23
+   ],
+   "deviceCounts": {
+    "Keyboard": 3,
+    "Mouse": 0,
+    "Gamepad": 1
+   },
+   "sourceCounts": {
+    "controlmap.txt": 0,
+    "ENB": 0,
+    "MCM hotkey": 0,
+    "MCM keymap": 0,
+    "MCM saved keymap": 0,
+    "Papyrus JSON keymap": 0,
+    "Papyrus keymap": 0,
+    "Quest script": 0,
+    "ReShade": 0,
+    "SKSE co-save": 0,
+    "SKSE plugin": 0,
+    "Skyrim save": 0,
+    "test": 4
+   },
+   "setInCounts": {
+    "Custom (in-game)": 0,
+    "File/Disk": 4,
+    "Game default": 0,
+    "Game root": 0,
+    "Mod default": 0,
+    "Mod file": 4,
+    "Overwrite": 0,
+    "Plugin default": 0,
+    "Save game": 0
+   },
+   "modifierCounts": {
+    "Shift": 2,
+    "Ctrl": 1,
+    "Alt": 0,
+    "None": 2
+   },
+   "keyCounts": {
+    "?": 1,
+    "A": 4,
+    "E": 2,
+    "F": 2,
+    "G": 3,
+    "K": 1,
+    "LAlt": 1,
+    "LB": 1,
+    "M": 3,
+    "N": 1,
+    "V": 1,
+    "X": 1,
+    "Z": 1
+   },
+   "keyGroupCounts": [
+    {
+     "label": "Letters",
+     "count": 18,
+     "keys": {
+      "A": 3,
+      "E": 2,
+      "F": 2,
+      "G": 3,
+      "K": 1,
+      "M": 3,
+      "N": 1,
+      "V": 1,
+      "X": 1,
+      "Z": 1
+     }
+    },
+    {
+     "label": "Modifier keys",
+     "count": 2,
+     "keys": {
+      "?": 1,
+      "LAlt": 1
+     }
+    },
+    {
+     "label": "Gamepad",
+     "count": 2,
+     "keys": {
+      "A": 1,
+      "LB": 1
+     }
+    }
+   ]
+  }
+ ],
+ "summary": {
+  "binds": 27,
+  "conflicts": 4,
+  "conflict_binds": 9,
+  "overlaps": 3,
+  "sources": 18,
+  "modifier_warnings": 1,
+  "unbound": 2,
+  "unpaired": 1,
+  "assumed": 0
+ },
+ "summaryRowIds": {
+  "conflicts": [
+   1,
+   2,
+   4,
+   5,
+   7,
+   10,
+   14,
+   15,
+   19
+  ],
+  "overlaps": [
+   17,
+   22,
+   23
+  ],
+  "modifier": [
+   11
+  ],
+  "unbound": [
+   18,
+   26
+  ],
+  "unpaired": [
+   16
+  ],
+  "assumed": []
+ },
+ "groups": {
+  "Key": [
+   {
+    "identity": [
+     "Key",
+     33
+    ],
+    "title": "F",
+    "device": "Keyboard",
+    "rowIds": [
+     1,
+     10
+    ]
+   },
+   {
+    "identity": [
+     "Key",
+     34
+    ],
+    "title": "G",
+    "device": "Keyboard",
+    "rowIds": [
+     2,
+     5,
+     17
+    ]
+   },
+   {
+    "identity": [
+     "Key",
+     50
+    ],
+    "title": "M",
+    "device": "Keyboard",
+    "rowIds": [
+     12,
+     14,
+     15
+    ]
+   },
+   {
+    "identity": [
+     "Key",
+     259
+    ],
+    "title": "Mouse 4",
+    "device": "Mouse",
+    "rowIds": [
+     4,
+     7,
+     19
+    ]
+   },
+   {
+    "identity": [
+     "Key",
+     18
+    ],
+    "title": "E",
+    "device": "Keyboard",
+    "rowIds": [
+     9,
+     13
+    ]
+   },
+   {
+    "identity": [
+     "Key",
+     30
+    ],
+    "title": "A",
+    "device": "Keyboard",
+    "rowIds": [
+     20,
+     22,
+     23
+    ]
+   },
+   {
+    "identity": [
+     "Key",
+     37
+    ],
+    "title": "K",
+    "device": "Keyboard",
+    "rowIds": [
+     6
+    ]
+   },
+   {
+    "identity": [
+     "Key",
+     44
+    ],
+    "title": "Z",
+    "device": "Keyboard",
+    "rowIds": [
+     24
+    ]
+   },
+   {
+    "identity": [
+     "Key",
+     45
+    ],
+    "title": "X",
+    "device": "Keyboard",
+    "rowIds": [
+     25
+    ]
+   },
+   {
+    "identity": [
+     "Key",
+     47
+    ],
+    "title": "V",
+    "device": "Keyboard",
+    "rowIds": [
+     28
+    ]
+   },
+   {
+    "identity": [
+     "Key",
+     49
+    ],
+    "title": "N",
+    "device": "Keyboard",
+    "rowIds": [
+     3
+    ]
+   },
+   {
+    "identity": [
+     "Key",
+     56
+    ],
+    "title": "LAlt",
+    "device": "Keyboard",
+    "rowIds": [
+     11
+    ]
+   },
+   {
+    "identity": [
+     "Key",
+     274
+    ],
+    "title": "LB",
+    "device": "Gamepad",
+    "rowIds": [
+     8
+    ]
+   },
+   {
+    "identity": [
+     "Key",
+     276
+    ],
+    "title": "A",
+    "device": "Gamepad",
+    "rowIds": [
+     21
+    ]
+   },
+   {
+    "identity": [
+     "Key",
+     "Unpaired modifiers"
+    ],
+    "title": "Unpaired modifiers",
+    "device": "",
+    "rowIds": [
+     16
+    ]
+   },
+   {
+    "identity": [
+     "Key",
+     "Unbound"
+    ],
+    "title": "Unbound",
+    "device": "",
+    "rowIds": [
+     18,
+     26
+    ]
+   }
+  ],
+  "Mod": [
+   {
+    "identity": [
+     "Mod",
+     "Better Control Map"
+    ],
+    "title": "Better Control Map",
+    "device": "",
+    "rowIds": [
+     9,
+     13,
+     10,
+     12,
+     11
+    ]
+   },
+   {
+    "identity": [
+     "Mod",
+     "Better Third Person Selection"
+    ],
+    "title": "Better Third Person Selection",
+    "device": "",
+    "rowIds": [
+     4
+    ]
+   },
+   {
+    "identity": [
+     "Mod",
+     "Dynamic Animation Casting"
+    ],
+    "title": "Dynamic Animation Casting",
+    "device": "",
+    "rowIds": [
+     1
+    ]
+   },
+   {
+    "identity": [
+     "Mod",
+     "Immersive Equipment Displays"
+    ],
+    "title": "Immersive Equipment Displays",
+    "device": "",
+    "rowIds": [
+     15
+    ]
+   },
+   {
+    "identity": [
+     "Mod",
+     "Immersive HUD"
+    ],
+    "title": "Immersive HUD",
+    "device": "",
+    "rowIds": [
+     2
+    ]
+   },
+   {
+    "identity": [
+     "Mod",
+     "SmoothCam"
+    ],
+    "title": "SmoothCam",
+    "device": "",
+    "rowIds": [
+     19,
+     18
+    ]
+   },
+   {
+    "identity": [
+     "Mod",
+     "SSE Display Tweaks"
+    ],
+    "title": "SSE Display Tweaks",
+    "device": "",
+    "rowIds": [
+     14
+    ]
+   },
+   {
+    "identity": [
+     "Mod",
+     "True Directional Movement"
+    ],
+    "title": "True Directional Movement",
+    "device": "",
+    "rowIds": [
+     5,
+     6
+    ]
+   },
+   {
+    "identity": [
+     "Mod",
+     "Wheeler"
+    ],
+    "title": "Wheeler",
+    "device": "",
+    "rowIds": [
+     7,
+     8
+    ]
+   },
+   {
+    "identity": [
+     "Mod",
+     "Alias"
+    ],
+    "title": "Alias",
+    "device": "",
+    "rowIds": [
+     22,
+     23
+    ]
+   },
+   {
+    "identity": [
+     "Mod",
+     "Dual Wield Parrying"
+    ],
+    "title": "Dual Wield Parrying",
+    "device": "",
+    "rowIds": [
+     16
+    ]
+   },
+   {
+    "identity": [
+     "Mod",
+     "Global example"
+    ],
+    "title": "Global example",
+    "device": "",
+    "rowIds": [
+     24
+    ]
+   },
+   {
+    "identity": [
+     "Mod",
+     "Inactive example"
+    ],
+    "title": "Inactive example",
+    "device": "",
+    "rowIds": [
+     25
+    ]
+   },
+   {
+    "identity": [
+     "Mod",
+     "Open Animation Replacer"
+    ],
+    "title": "Open Animation Replacer",
+    "device": "",
+    "rowIds": [
+     17
+    ]
+   },
+   {
+    "identity": [
+     "Mod",
+     "Photo Mode"
+    ],
+    "title": "Photo Mode",
+    "device": "",
+    "rowIds": [
+     3
+    ]
+   },
+   {
+    "identity": [
+     "Mod",
+     "Saved example"
+    ],
+    "title": "Saved example",
+    "device": "",
+    "rowIds": [
+     28
+    ]
+   },
+   {
+    "identity": [
+     "Mod",
+     "Straße"
+    ],
+    "title": "Straße",
+    "device": "",
+    "rowIds": [
+     20,
+     21
+    ]
+   },
+   {
+    "identity": [
+     "Mod",
+     "Unbound example"
+    ],
+    "title": "Unbound example",
+    "device": "",
+    "rowIds": [
+     26
+    ]
+   }
+  ]
+ },
+ "rowLabels": [
+  {
+   "id": 1,
+   "key": "F",
+   "context": "Gameplay (assumed)",
+   "source": "MCM hotkey",
+   "setIn": "Overwrite",
+   "status": "Set in game"
+  },
+  {
+   "id": 2,
+   "key": "G",
+   "context": "Gameplay (assumed)",
+   "source": "MCM hotkey",
+   "setIn": "Overwrite",
+   "status": "Set in game"
+  },
+  {
+   "id": 3,
+   "key": "N",
+   "context": "Gameplay (assumed)",
+   "source": "MCM hotkey",
+   "setIn": "Overwrite",
+   "status": "Set in game"
+  },
+  {
+   "id": 4,
+   "key": "Mouse 4",
+   "context": "Gameplay (assumed)",
+   "source": "MCM keymap",
+   "setIn": "Overwrite",
+   "status": "Set in game"
+  },
+  {
+   "id": 5,
+   "key": "G",
+   "context": "Gameplay (assumed)",
+   "source": "MCM keymap",
+   "setIn": "Overwrite",
+   "status": "Set in game"
+  },
+  {
+   "id": 6,
+   "key": "LCtrl + K",
+   "context": "Gameplay (assumed)",
+   "source": "MCM keymap",
+   "setIn": "Mod default",
+   "status": "Default, not yet saved in game"
+  },
+  {
+   "id": 7,
+   "key": "Mouse 4",
+   "context": "Gameplay (assumed)",
+   "source": "MCM keymap",
+   "setIn": "Mod default",
+   "status": "Default, not yet saved in game"
+  },
+  {
+   "id": 8,
+   "key": "LB",
+   "context": "Gameplay (assumed)",
+   "source": "MCM keymap",
+   "setIn": "Mod default",
+   "status": "Default, not yet saved in game"
+  },
+  {
+   "id": 9,
+   "key": "E",
+   "context": "Gameplay",
+   "source": "controlmap.txt",
+   "setIn": "Mod file",
+   "status": "Set in game"
+  },
+  {
+   "id": 10,
+   "key": "F",
+   "context": "Gameplay",
+   "source": "controlmap.txt",
+   "setIn": "Mod file",
+   "status": "Set in game"
+  },
+  {
+   "id": 11,
+   "key": "LAlt",
+   "context": "Gameplay",
+   "source": "controlmap.txt",
+   "setIn": "Mod file",
+   "status": "Set in game"
+  },
+  {
+   "id": 12,
+   "key": "M",
+   "context": "Gameplay",
+   "source": "controlmap.txt",
+   "setIn": "Mod file",
+   "status": "Set in game"
+  },
+  {
+   "id": 13,
+   "key": "E",
+   "context": "Menu Mode",
+   "source": "controlmap.txt",
+   "setIn": "Mod file",
+   "status": "Set in game"
+  },
+  {
+   "id": 14,
+   "key": "LAlt + M",
+   "context": "Gameplay (assumed)",
+   "source": "SKSE plugin",
+   "setIn": "Mod file",
+   "status": "Set in game"
+  },
+  {
+   "id": 15,
+   "key": "LAlt + M",
+   "context": "Gameplay (assumed)",
+   "source": "SKSE plugin",
+   "setIn": "Overwrite",
+   "status": "Set in game"
+  },
+  {
+   "id": 16,
+   "key": "RCtrl + ?",
+   "context": "Gameplay (assumed)",
+   "source": "SKSE plugin",
+   "setIn": "Unpaired",
+   "status": "Set in game"
+  },
+  {
+   "id": 17,
+   "key": "LShift + G",
+   "context": "Gameplay (assumed)",
+   "source": "SKSE plugin",
+   "setIn": "Mod file",
+   "status": "Set in game"
+  },
+  {
+   "id": 18,
+   "key": "—",
+   "context": "Gameplay (assumed)",
+   "source": "SKSE plugin",
+   "setIn": "Unbound",
+   "status": "Unbound"
+  },
+  {
+   "id": 19,
+   "key": "Mouse 4",
+   "context": "Gameplay (assumed)",
+   "source": "SKSE plugin",
+   "setIn": "Mod file",
+   "status": "Set in game"
+  },
+  {
+   "id": 20,
+   "key": "A",
+   "context": "Gameplay (assumed)",
+   "source": "test",
+   "setIn": "Mod file",
+   "status": "Set in game"
+  },
+  {
+   "id": 21,
+   "key": "A",
+   "context": "Gameplay (assumed)",
+   "source": "test",
+   "setIn": "Mod file",
+   "status": "Set in game"
+  },
+  {
+   "id": 22,
+   "key": "RShift + A",
+   "context": "Gameplay (assumed)",
+   "source": "test",
+   "setIn": "Mod file",
+   "status": "Set in game"
+  },
+  {
+   "id": 23,
+   "key": "LCtrl + LShift + A",
+   "context": "Gameplay (assumed)",
+   "source": "test",
+   "setIn": "Mod file",
+   "status": "Set in game"
+  },
+  {
+   "id": 24,
+   "key": "Z",
+   "context": "Global (assumed)",
+   "source": "test",
+   "setIn": "Mod file",
+   "status": "Set in game"
+  },
+  {
+   "id": 25,
+   "key": "X",
+   "context": "Gameplay (assumed)",
+   "source": "test",
+   "setIn": "Mod file",
+   "status": "Active key unknown"
+  },
+  {
+   "id": 26,
+   "key": "—",
+   "context": "Gameplay (assumed)",
+   "source": "test",
+   "setIn": "Unbound",
+   "status": "Unbound"
+  },
+  {
+   "id": 28,
+   "key": "V",
+   "context": "Gameplay (assumed)",
+   "source": "test",
+   "setIn": "Save game",
+   "status": "Set in game"
+  }
+ ]
+}

@@ -415,6 +415,14 @@ support archives for the qualified MO2 2.5.0 and 2.5.2 runtimes with
 `python -m tools.webview_dependencies --help`. The probe can reuse a verified
 local renderer cache assembled from the installed MO2 files.
 
+### Shared viewer data contract (#140)
+
+The [shared projection design](docs/design/shared-ui-projection.md) describes
+schema 3, compatibility with legacy viewer exports and the synthetic v1.8
+parity corpus. Run `python -m unittest tests.test_projection_publication`
+to check the corpus and paired publication. The existing Node viewer suite
+also tests the version compatibility contract.
+
 ### Offline keybind discovery (#103)
 
 Run `python -m tools.probe_cosave_records --help` to inventory all co-save
