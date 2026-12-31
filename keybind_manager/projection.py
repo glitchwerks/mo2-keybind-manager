@@ -9,7 +9,7 @@ from typing import Any
 
 from . import query, view, viewer
 from .keycodes import label
-from .model import Finding, Keybind, ScanResult, Severity, SourceRef
+from .model import Finding, Keybind, ScanResult, SetIn, Severity, SourceRef
 from .scanner import summary_with_rows
 
 SCHEMA = 3
@@ -223,6 +223,8 @@ def payload(
     if type(generation) is not int or not 0 <= generation <= MAX_GENERATION:
         raise ValueError("Projection generation must be a nonnegative safe integer")
     shown = view.visible(result, set(hidden), set(hidden_mods), assume_defaults=assume_defaults)
+    if not save and any(bind.source.set_in is SetIn.SAVE for bind in shown.binds):
+        raise ValueError("Saved rows require a selected save caption")
     # Preserve the existing game's snapshot identity and coverage semantics,
     # independently of whether the optional assumed analysis is enabled.
     legacy = viewer.payload(shown, profile, save=save, notice=notice)

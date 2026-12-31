@@ -318,6 +318,25 @@ test('schema 3 rejects malformed rows, duplicate IDs and dangling or contradicto
   }
 });
 
+test('schema 3 requires exact conflict summary membership regardless of order', () => {
+  const contract = require('../keybind_manager/assets/viewer/projection-contract.js');
+  const {projection} = require('./fixtures/shared_projection.json');
+
+  const reordered = structuredClone(projection);
+  reordered.summary.rowIds.conflicts.reverse();
+  assert.deepEqual(contract.validateProjection(reordered), reordered);
+
+  const empty = structuredClone(projection);
+  empty.summary.rowIds.conflicts = [];
+  empty.summary.counts.conflict_binds = 0;
+  assert.throws(() => contract.validateProjection(empty), /Invalid shared projection: summary/);
+
+  const substituted = structuredClone(projection);
+  const nonConflict = projection.rows.find(row => !projection.summary.rowIds.conflicts.includes(row.id));
+  substituted.summary.rowIds.conflicts[0] = nonConflict.id;
+  assert.throws(() => contract.validateProjection(substituted), /Invalid shared projection: summary/);
+});
+
 test('both readers accept their actual Python publications and preserve the v1.8 parity corpus', async () => {
   const contract = require('../keybind_manager/assets/viewer/projection-contract.js');
   const fixture = require('./fixtures/shared_projection.json');

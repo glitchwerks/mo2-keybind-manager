@@ -89,12 +89,18 @@ const projectionContract = (() => {
   }
 
   function validateSummary(summary, rows, findings) {
+    const conflictFindings = findings.filter(finding => finding.severity === "CONFLICT");
+    const conflictRows = new Set();
+    for (const finding of conflictFindings) {
+      for (const id of finding.rowIds) conflictRows.add(id);
+    }
     check(hasFields(summary, ["counts", "rowIds"]) && hasFields(summary.counts, summaryCounts)
       && summaryCounts.every(key => natural(summary.counts[key]))
       && hasFields(summary.rowIds, summaryCategories)
       && summaryCategories.every(key => membersOf(summary.rowIds[key], rows))
       && summary.counts.binds === rows.size && summary.counts.conflict_binds === summary.rowIds.conflicts.length
-      && summary.counts.conflicts === findings.filter(finding => finding.severity === "CONFLICT").length
+      && summary.rowIds.conflicts.length === conflictRows.size && membersOf(summary.rowIds.conflicts, conflictRows)
+      && summary.counts.conflicts === conflictFindings.length
       && summary.counts.assumed === findings.filter(finding => finding.severity === "ASSUMED").length
       && summary.counts.overlaps === summary.rowIds.overlaps.length
       && summary.counts.modifier_warnings === summary.rowIds.modifier.length

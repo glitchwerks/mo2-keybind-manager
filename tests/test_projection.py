@@ -72,6 +72,28 @@ class TestProjection(unittest.TestCase):
             with self.subTest(generation=generation), self.assertRaises(ValueError):
                 projection.payload(scan_result(), "Synthetic", generation)
 
+    def test_visible_saved_rows_require_a_selected_save(self):
+        row = bind(1, 30, mod="Saved")
+        saved = replace(row, source=replace(row.source, set_in=SetIn.SAVE))
+        result = scan_result(saved)
+        with self.assertRaisesRegex(ValueError, "selected save"):
+            project(result)
+
+        data = project(result, save="Synthetic.ess")
+        self.assertEqual(data["snapshot"]["mode"], "save")
+        self.assertEqual(data["snapshot"]["coverage"]["saved"], 1)
+
+    def test_hidden_saved_rows_do_not_require_a_selected_save(self):
+        row = bind(1, 30, mod="Saved")
+        saved = replace(row, source=replace(row.source, set_in=SetIn.SAVE))
+        result = scan_result(saved, bind(2, 31, mod="Current", context=GLOBAL))
+        for hidden in ({"hidden_mods": {"Saved"}}, {"hidden": {saved.context}}):
+            with self.subTest(hidden=hidden):
+                data = project(result, **hidden)
+                self.assertEqual(data["snapshot"]["mode"], "profile")
+                self.assertEqual(data["snapshot"]["coverage"]["saved"], 0)
+                self.assertEqual([row["id"] for row in data["rows"]], [2])
+
     def test_golden_summary_category_membership_and_marks(self):
         result = scanner.scan(DirVfs(os.path.join(FIXTURES, "golden")))
         data = project(result)
@@ -157,7 +179,7 @@ class TestProjection(unittest.TestCase):
         unpaired = bind(5, unpaired=54, mod="Epsilon")
         saved = replace(mouse, source=replace(mouse.source, set_in=SetIn.SAVE))
         result = scan_result(bare, combo, pad, saved, unpaired)
-        data = project(result)
+        data = project(result, save="Synthetic.ess")
         rows = {r["id"]: r for r in data["rows"]}
         self.assertEqual(rows[1]["query"]["mod"], "strasse")
         self.assertEqual(rows[1]["query"]["action"], "i\u0307stanbul")
