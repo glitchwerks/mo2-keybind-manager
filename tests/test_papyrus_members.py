@@ -3,7 +3,7 @@
 import tracemalloc
 import unittest
 from pathlib import Path
-from struct import pack
+from struct import pack, pack_into
 from unittest.mock import patch
 
 from keybind_manager.parsers import save_keys
@@ -17,7 +17,9 @@ FORM = 0x01000D6A
 OTHER_FORM = 0xFE002800
 
 
-def papyrus_save(definitions, instances, data, *, forms=(FORM, OTHER_FORM), arrays=()) -> Save:
+def papyrus_save(
+    definitions, instances, data, *, forms=(FORM, OTHER_FORM), arrays=(), references=()
+) -> Save:
     """Build just the Papyrus block, FormID array and plugin context."""
     strings = [b""]
 
@@ -52,22 +54,44 @@ def papyrus_save(definitions, instances, data, *, forms=(FORM, OTHER_FORM), arra
     array_headers = pack("<I", len(arrays))
     array_data = b""
     for eid, kind, values in arrays:
-        array_headers += pack("<QBI", eid, kind, len(values))
+        array_headers += pack("<QB", eid, kind)
+        if kind in (1, 7):
+            array_headers += pack("<I", index("ObjectReference"))
+        array_headers += pack("<I", len(values))
         array_data += pack("<Q", eid)
         array_data += b"".join(pack("<Bi", variable_kind, value) for variable_kind, value in values)
+    reference_headers = pack("<I", len(references))
+    reference_data = b""
+    for eid, script in references:
+        reference_headers += pack("<QI", eid, index(script))
+        reference_data += pack("<QBIII", eid, 0, 0, 0, 0)
     header = pack("<HI", 2, len(strings)) + b"".join(map(string, strings))
     # refs, arrays, runtime and active scripts precede the instance data.
     papyrus = (
         header
         + definitions_blob
         + instances_blob
-        + pack("<I", 0)
+        + reference_headers
         + array_headers
         + pack("<2I", 0, 0)
         + data_blob
+        + reference_data
         + array_data
     )
     return Save({}, memoryview(b"".join(pack("<I", f) for f in forms)), memoryview(papyrus))
+
+
+def corrupt_papyrus_index(source: Save, offset: int) -> Save:
+    raw = bytearray(source.papyrus)
+    pack_into("<I", raw, offset, 0xFFFFFFFF)
+    return Save(source.plugins, source.forms, memoryview(raw), source.globals)
+
+
+def invalid_instance_name(source: Save) -> Save:
+    reader = Reader(source.papyrus)
+    save_keys._definitions(reader)
+    reader.uint()
+    return corrupt_papyrus_index(source, reader.pos + 8)
 
 
 def query(form=FORM, script="Leaf", declaring="Leaf", member="::Key_var"):
@@ -396,6 +420,53 @@ class TestPapyrusMembers(unittest.TestCase):
         corrupt = Save(source.plugins, source.forms, source.papyrus[:-1])
         with self.assertRaises(ValueError):
             save_keys.validate_papyrus(corrupt)
+
+    def test_validate_papyrus_rejects_invalid_instance_index_before_query_filtering(self):
+        original = example_save()
+        corrupt = invalid_instance_name(original)
+        # Query-scoped reads still recover the other valid instance.
+        requested = query(form=OTHER_FORM)
+        self.assertEqual(save_keys.read_int_members(corrupt, [requested])[requested].value, 13)
+        with self.assertRaisesRegex(ValueError, "instance script index"):
+            save_keys.validate_papyrus(corrupt)
+
+    def test_validate_papyrus_checks_adjacent_header_and_value_indices(self):
+        original = papyrus_save(
+            [("Leaf", "", [("Text", "String")])],
+            [(1, "Leaf", 1)],
+            [(1, [(2, "example")])],
+            references=[(2, "Leaf")],
+            arrays=[(3, 1, [])],
+        )
+        save_keys.validate_papyrus(original)
+        reader = Reader(original.papyrus)
+        save_keys._definitions(reader)
+        reader.take(reader.uint() * 20)
+        self.assertEqual(reader.uint(), 1)
+        ref_name = reader.pos + 8
+        reader.take(12)
+        self.assertEqual(reader.uint(), 1)
+        array_kind = reader.pos + 8
+        array_name = array_kind + 1
+        reader.take(17)
+        reader.take(8)  # runtime and active script count
+        instance_state = reader.pos + 9
+        variable_name = reader.pos + 26
+        reader.take(30)  # instance data with one string variable
+        reference_type = reader.pos + 9
+        for offset, message in (
+            (ref_name, "reference script index"),
+            (array_name, "array type index"),
+            (instance_state, "instance state index"),
+            (variable_name, "variable string index"),
+            (reference_type, "reference type index"),
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                save_keys.validate_papyrus(corrupt_papyrus_index(original, offset))
+        raw = bytearray(original.papyrus)
+        raw[array_kind] = 99
+        with self.assertRaisesRegex(ValueError, "array header type"):
+            save_keys.validate_papyrus(Save(original.plugins, original.forms, memoryview(raw)))
 
     def test_impossible_definition_count_is_rejected_before_indexing(self):
         source = example_save()

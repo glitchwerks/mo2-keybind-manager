@@ -214,6 +214,16 @@ class TestViewer(unittest.TestCase):
         self.assertFalse(self.file.exists())
         self.assertNotIn(viewer.SAVE_CHOICES, self.org.values)
 
+    def test_invalid_papyrus_instance_header_falls_back_to_profile_snapshot(self):
+        from .test_generic_saved import complete_ess
+        from .test_papyrus_members import example_save, invalid_instance_name
+
+        path = self.org.root / "Hero.ess"
+        path.write_bytes(complete_ess(invalid_instance_name(example_save())))
+        data = viewer.export_data(DirVfs(GOLDEN_DIR), "Test", "", "", save_path=str(path))
+        self.assertEqual(data["snapshot"]["mode"], "profile")
+        self.assertEqual(data["snapshot"]["notice"], viewer.SAVE_UNAVAILABLE)
+
     def test_valid_papyrus_with_an_unresolved_member_is_still_a_save_snapshot(self):
         files = {BASE: plugin(), "saves/Hero.ess": save_bytes(kind=4)}
         with TempTree(files) as root:
