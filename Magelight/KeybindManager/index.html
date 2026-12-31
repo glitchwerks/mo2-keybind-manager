@@ -15,11 +15,19 @@
       <path d="M0 36h12m40 0h12M15 25 8 14l12 6m29 5 7-11-12 6M15 47 8 58l12-6m29-5 7 11-12-6"/>
     </svg>
     <h1>Keybind Manager</h1>
-    <div id="profile"></div>
+    <div id="snapshotInfo" aria-live="polite">
+      <div id="profile"></div>
+      <div id="snapshotMode"></div>
+      <div id="snapshotTime"></div>
+    </div>
     <button id="refresh" aria-label="Refresh exported keys" title="Read the exported keys again">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg>
     </button>
   </header>
+  <div id="snapshotDetails" hidden>
+    <div id="snapshotCoverage"></div>
+    <div id="snapshotNotice" role="status" hidden></div>
+  </div>
   <div class="toolbar">
     <div class="search">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>

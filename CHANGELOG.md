@@ -5,6 +5,14 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- Publish an explicitly selected save or profile-only snapshot to the optional
+  in-game viewer. Show the snapshot profile, save caption, UTC time and
+  coverage, including supported Papyrus/MCM and co-save bindings. Refresh on
+  launch from the selected profile and fall back safely for a changed or
+  unavailable save. Requires the matching Magelight viewer 0.3.0 (#107).
+
 ### Changed
 
 - Add more internal space around the labels in the Add filter tabs (#120).

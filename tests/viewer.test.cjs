@@ -4,6 +4,14 @@ const viewer = require('../Magelight/KeybindManager/viewer.js');
 const row = {mod: 'Photo Mode', action: 'Take screenshot', keys: ['LCtrl', 'F12'],
              context: 'Global', device: 'Keyboard'};
 const payload = {schema: 1, profile: 'Test', generatedUtc: '2026-12-20T00:00:00Z', binds: [row]};
+const saved = {
+  schema: 2, profile: 'Example Profile', generatedUtc: '2026-12-30T12:34:56+00:00',
+  binds: [{...row, source: 'Papyrus keymap', setIn: 'Save game'}],
+  snapshot: {mode: 'save', save: 'Example save', notice: '', coverage: {
+    total: 5, active: 1, unbound: 2, other: 2, saved: 3, hidden: 1,
+    unread: 4, partial: 2, skipped: 3, warnings: 1
+  }}
+};
 
 test('reads the actual Magelight file contract and accepts an empty scan', async () => {
   const host = {files: {read: async path => {
@@ -21,6 +29,74 @@ test('rejects unsupported, incomplete, stale and malformed exports', async () =>
   }
   await assert.rejects(viewer.read({}), /1\.12/);
   await assert.rejects(viewer.read({files: {read: async () => '{'}}));
+});
+
+test('schema 2 reads save and profile-only snapshots with explicit coverage', async () => {
+  assert.deepEqual(await viewer.read({files: {read: async () => JSON.stringify(saved)}}), saved);
+  const profile = {...saved, binds: [{...saved.binds[0], setIn: 'Mod file'}],
+    snapshot: {...saved.snapshot, mode: 'profile', save: '', notice: 'Selected save unavailable.',
+      coverage: {...saved.snapshot.coverage, saved: 0}}};
+  assert.deepEqual(viewer.validate(profile), profile);
+  const details = viewer.snapshotDetails(saved);
+  assert.match(details.profile, /Example Profile/);
+  assert.match(details.mode, /Selected save snapshot: Example save/);
+  assert.match(details.mode, /Loaded save unknown/);
+  assert.match(details.time, /2026-12-30 12:34:56 UTC/);
+  assert.match(details.coverage, /1\/5 active/);
+  assert.match(details.coverage, /2 unbound/);
+  assert.match(details.coverage, /2 other inactive omitted/);
+  for (const value of ['3 save-backed', '1 hidden', '4 mods unread', '2 partial mods', '3 library binds skipped', '1 warning']) {
+    assert.ok(details.coverage.includes(value), value);
+  }
+  assert.equal(viewer.snapshotDetails(profile).mode, 'Profile-only snapshot');
+  assert.equal(viewer.snapshotDetails(profile).notice, 'Selected save unavailable.');
+  assert.match(viewer.snapshotDetails(payload).mode, /Profile-only snapshot/);
+  assert.match(viewer.snapshotDetails(payload).coverage, /Coverage details unavailable/);
+});
+
+test('schema 2 rejects missing or contradictory identity, rows and coverage', () => {
+  const coverage = saved.snapshot.coverage;
+  for (const invalid of [
+    {...saved, profile: ''}, {...saved, generatedUtc: 'not a timestamp'},
+    {...saved, schema: 3}, {...saved, snapshot: null},
+    {...saved, snapshot: {...saved.snapshot, mode: 'loaded'}},
+    {...saved, snapshot: {...saved.snapshot, save: ''}},
+    {...saved, snapshot: {...saved.snapshot, mode: 'profile'}},
+    {...saved, snapshot: {...saved.snapshot, mode: 'profile', save: ''}},
+    {...saved, snapshot: {...saved.snapshot, notice: 123}},
+    {...saved, binds: [row]}, {...saved, binds: [{...saved.binds[0], source: 5}]},
+    {...saved, snapshot: {...saved.snapshot, coverage: null}},
+    {...saved, snapshot: {...saved.snapshot, coverage: {...coverage, warnings: -1}}},
+    {...saved, snapshot: {...saved.snapshot, coverage: {...coverage, partial: 0.5}}},
+    {...saved, snapshot: {...saved.snapshot, coverage: {...coverage, skipped: '1'}}},
+    {...saved, snapshot: {...saved.snapshot, coverage: {...coverage, active: 2}}},
+    {...saved, snapshot: {...saved.snapshot, coverage: {...coverage, total: 8}}},
+    {...saved, snapshot: {...saved.snapshot, coverage: {...coverage, saved: 0}}},
+    {...saved, snapshot: {...saved.snapshot, coverage: {...coverage, saved: 6}}}
+  ]) assert.throws(() => viewer.validate(invalid), /Incompatible key list/);
+});
+
+test('rejects impossible UTC calendar dates in both export schemas', () => {
+  for (const base of [payload, saved]) {
+    for (const generatedUtc of ['2026-02-30T00:00:00Z', '2026-02-29T00:00:00+00:00',
+      '2026-04-31T00:00:00Z', '2026-12-30T24:00:00Z', '2026-12-30T12:00:00-05:00',
+      '2026-12-30T12:00:00']) {
+      assert.throws(() => viewer.validate({...base, generatedUtc}), /Incompatible key list/, generatedUtc);
+    }
+    for (const generatedUtc of ['2024-02-29T12:34:56Z', '2024-02-29T12:34:56.123456+00:00']) {
+      const data = {...base, generatedUtc};
+      assert.deepEqual(viewer.validate(data), data);
+      assert.equal(viewer.snapshotDetails(data).time, 'Generated: 2024-02-29 12:34:56 UTC');
+    }
+  }
+});
+
+test('unavailable markers explain a failed scan or changed selection', async () => {
+  for (const [reason, message] of [['scan_failed', /scan failed/], ['selection_changed', /selection changed/]]) {
+    const host = {files: {read: async () => JSON.stringify({schema: 2, unavailable: true, reason})}};
+    await assert.rejects(viewer.read(host), message);
+  }
+  assert.throws(() => viewer.validate({schema: 2, unavailable: true, reason: 'unknown'}), /Incompatible/);
 });
 
 test('combines mod, action, context, and chord search with device selection', () => {
@@ -79,19 +155,19 @@ test('restore selections separately per profile and forget unavailable filters',
   const store = {setItem: (k,v) => map.set(k,v), getItem: k => map.get(k)};
   const saved = {query: 'shot', device: 'Keyboard', mod: 'Photo Mode', context: 'Global'};
   const empty = {query: '', device: 'All', mod: '', context: ''};
-  viewer.remember(store, 'NAC', saved);
-  assert.deepEqual(viewer.restore(store, 'NAC', [row]), saved);
-  assert.deepEqual(viewer.restore(store, 'Stock', [row]), empty);
-  assert.deepEqual(viewer.restore(store, 'NAC', [{...row, mod: 'Other', context: 'Menu', device: 'Mouse'}]),
+  viewer.remember(store, 'Profile A', saved);
+  assert.deepEqual(viewer.restore(store, 'Profile A', [row]), saved);
+  assert.deepEqual(viewer.restore(store, 'Profile B', [row]), empty);
+  assert.deepEqual(viewer.restore(store, 'Profile A', [{...row, mod: 'Other', context: 'Menu', device: 'Mouse'}]),
     {...empty, query: 'shot'});
-  viewer.remember(store, 'NAC', {...saved, query: 'unmatched'});
-  assert.deepEqual(viewer.restore(store, 'NAC', [row]), empty);
+  viewer.remember(store, 'Profile A', {...saved, query: 'unmatched'});
+  assert.deepEqual(viewer.restore(store, 'Profile A', [row]), empty);
 });
 
 test('storage restrictions or damaged state never prevent browsing', () => {
   for (const store of [null, {getItem: () => '{'}, {getItem: () => '{"query":123}'}]) {
-    assert.equal(viewer.restore(store, 'NAC', [row]).query, '');
-    assert.doesNotThrow(() => viewer.remember(store, 'NAC', {}));
+    assert.equal(viewer.restore(store, 'Profile A', [row]).query, '');
+    assert.doesNotThrow(() => viewer.remember(store, 'Profile A', {}));
   }
 });
 

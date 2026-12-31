@@ -1831,6 +1831,123 @@ class TestDialog(unittest.TestCase):
             self.choose_save(d, "")
             self.assertFalse(wait_for_row().counts)
 
+    def test_publish_viewer_snapshot_is_explicit_and_tracks_the_successful_scan(self):
+        from pathlib import Path
+
+        from keybind_manager.model import SetIn
+
+        from .helpers import TempTree
+        from .test_plugin_defaults import BASE, plugin
+        from .test_save_keys import save_bytes
+
+        files = {BASE: plugin(), "saves/Hero.ess": save_bytes(33)}
+        published = unittest.mock.Mock()
+        changed = unittest.mock.Mock()
+        with TempTree(files) as root:
+            path = str(Path(root, "saves/Hero.ess"))
+            paths = [path]
+            d = self.open(
+                root=root,
+                load_order=("OBody.esp",),
+                saves=lambda: paths,
+                publish_viewer=published,
+                viewer_selection_changed=changed,
+            )
+            self.shown(d)
+            wait_for(d.publish_viewer_button.isEnabled, "profile-only publication")
+            self.assertIn(d.publish_viewer_button, d.tools_button.menu().actions())
+            self.assertIn("profile-only", d.publish_viewer_button.text())
+            published.assert_not_called()
+            self.choose_save(d, path)
+            self.assertFalse(d.publish_viewer_button.isEnabled())
+            wait_for(d.publish_viewer_button.isEnabled, "save publication")
+            self.assertIn("selected save", d.publish_viewer_button.text())
+            changed.assert_called_once_with(path)
+            published.assert_not_called()
+            with unittest.mock.patch.object(QMessageBox, "information"):
+                d.publish_viewer_button.trigger()
+            result, selected, _, _, revision = published.call_args.args
+            self.assertEqual(selected, path)
+            self.assertEqual(revision, d._scan_save_revision)
+            self.assertTrue(any(row.source.set_in is SetIn.SAVE for row in result.binds))
+
+            self.choose_save(d, "")
+            wait_for(d.publish_viewer_button.isEnabled, "profile-only publication")
+            self.assertEqual(changed.call_args.args, ("",))
+            with unittest.mock.patch.object(QMessageBox, "information"):
+                d.publish_viewer_button.trigger()
+            result, selected, _, _, revision = published.call_args.args
+            self.assertFalse(selected)
+            self.assertIsNone(revision)
+            self.assertFalse(any(row.source.set_in is SetIn.SAVE for row in result.binds))
+
+    def test_publish_viewer_requires_rescan_when_selected_file_changes(self):
+        from pathlib import Path
+
+        from .helpers import TempTree
+        from .test_plugin_defaults import BASE, plugin
+        from .test_save_keys import save_bytes
+
+        files = {BASE: plugin(), "saves/Hero.ess": save_bytes(33)}
+        published = unittest.mock.Mock()
+        changed = unittest.mock.Mock()
+        with TempTree(files) as root:
+            path = str(Path(root, "saves/Hero.ess"))
+            paths = [path]
+            d = self.open(
+                root=root,
+                load_order=("OBody.esp",),
+                saves=lambda: paths,
+                publish_viewer=published,
+                viewer_selection_changed=changed,
+            )
+            self.choose_save(d, path)
+            wait_for(d.publish_viewer_button.isEnabled, "save publication")
+            with open(path, "ab") as file:
+                file.write(b"changed")
+            with unittest.mock.patch.object(QMessageBox, "warning") as warning:
+                d.publish_viewer_button.trigger()
+            warning.assert_called_once()
+            self.assertIn("Rescan", warning.call_args.args[-1])
+            published.assert_not_called()
+            self.assertEqual(changed.call_count, 2)
+            self.assertEqual(changed.call_args.args, (path,))
+            paths.clear()
+            d.rescan()
+            wait_for(d.publish_viewer_button.isEnabled, "profile-only publication")
+            changed.assert_called_with("")
+            self.assertFalse(d.selected_save)
+
+    def test_publish_viewer_invalidates_when_file_changes_inside_callback(self):
+        from pathlib import Path
+
+        from .helpers import TempTree
+        from .test_plugin_defaults import BASE, plugin
+        from .test_save_keys import save_bytes
+
+        with TempTree({BASE: plugin(), "saves/Hero.ess": save_bytes(33)}) as root:
+            path = str(Path(root, "saves/Hero.ess"))
+            changed = unittest.mock.Mock()
+
+            def publish(*args):
+                Path(path).write_bytes(save_bytes(34))
+                raise ValueError("Selected save changed. Rescan first.")
+
+            d = self.open(
+                root=root,
+                load_order=("OBody.esp",),
+                saves=lambda: [path],
+                publish_viewer=publish,
+                viewer_selection_changed=changed,
+            )
+            self.choose_save(d, path)
+            wait_for(d.publish_viewer_button.isEnabled, "save publication")
+            with unittest.mock.patch.object(QMessageBox, "warning"):
+                d.publish_viewer_button.trigger()
+            self.assertEqual(changed.call_count, 2)
+            self.assertEqual(changed.call_args.args, (path,))
+            self.assertIsNone(d._scan_save_revision)
+
     def test_save_browser_highlight_filter_refresh_cancel_do_not_scan(self):
         from .helpers import TempTree
         from .test_plugin_defaults import BASE, plugin

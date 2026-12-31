@@ -1,16 +1,72 @@
 "use strict";
 
+const coverageFields = ["total", "active", "unbound", "other", "saved", "hidden",
+  "unread", "partial", "skipped", "warnings"];
+const string = value => typeof value === "string";
+const hasText = value => string(value) && value.trim().length > 0;
+function utcTime(value) {
+  if (!string(value) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)$/.test(value)) return false;
+  const timestamp = Date.parse(value);
+  // Date.parse can normalize nonexistent dates. Require the original UTC calendar time.
+  return Number.isFinite(timestamp)
+    && new Date(timestamp).toISOString().slice(0, 19) === value.slice(0, 19);
+}
+
+function validBinding(row) {
+  return row && [row.mod, row.action, row.context, row.device].every(string)
+    && Array.isArray(row.keys) && row.keys.length > 0 && row.keys.every(hasText);
+}
+
+function validSnapshot(data) {
+  const snapshot = data.snapshot;
+  if (!snapshot || !string(snapshot.notice) || !string(snapshot.save)
+      || !["profile", "save"].includes(snapshot.mode)
+      || (snapshot.mode === "save" ? !hasText(snapshot.save) : snapshot.save !== "")
+      || !data.binds.every(row => hasText(row.source) && hasText(row.setIn))) return false;
+
+  const coverage = snapshot.coverage;
+  if (!coverage || !coverageFields.every(key => Number.isSafeInteger(coverage[key])
+      && coverage[key] >= 0)) return false;
+  const activeSaved = data.binds.filter(row => row.setIn === "Save game").length;
+  return coverage.active === data.binds.length
+    && coverage.total - coverage.active - coverage.unbound === coverage.other
+    && activeSaved <= coverage.saved && coverage.saved <= coverage.total
+    && (snapshot.mode === "save" || coverage.saved === 0);
+}
+
 // Validate the exported snapshot before replacing the current view.
 function validate(data) {
-  const string = x => typeof x === "string";
-  if (data && data.unavailable) throw Error("The MO2 scan failed. Check the MO2 log and relaunch.");
-  if (!data || data.schema !== 1 || !string(data.profile) || !string(data.generatedUtc)
-      || !Array.isArray(data.binds) || !data.binds.every(b => b &&
-        [b.mod, b.action, b.context, b.device].every(string) &&
-        Array.isArray(b.keys) && b.keys.length && b.keys.every(string))) {
+  if (data && data.unavailable === true) {
+    if (data.schema === 2 && data.reason === "selection_changed") {
+      throw Error("The MO2 save selection changed. Publish a snapshot or relaunch through MO2.");
+    }
+    if (data.schema === 1 || (data.schema === 2 && data.reason === "scan_failed")) {
+      throw Error("The MO2 scan failed. Check the MO2 log and relaunch.");
+    }
+  }
+  if (!data || ![1, 2].includes(data.schema) || !hasText(data.profile) || !utcTime(data.generatedUtc)
+      || data.unavailable === true || !Array.isArray(data.binds) || !data.binds.every(validBinding)
+      || (data.schema === 2 && !validSnapshot(data))) {
     throw Error("Incompatible key list. Update the MO2 exporter and relaunch.");
   }
   return data;
+}
+
+// Text for a validated snapshot. Profile-only legacy exports did not carry coverage totals.
+function snapshotDetails(data) {
+  const profile = "Profile: " + data.profile;
+  const time = "Generated: " + new Date(data.generatedUtc).toISOString().slice(0, 19).replace("T", " ") + " UTC";
+  if (data.schema === 1) {
+    return {profile, time, mode: "Profile-only snapshot", coverage: "Coverage details unavailable (legacy export).", notice: ""};
+  }
+  const snapshot = data.snapshot, c = snapshot.coverage;
+  const mode = snapshot.mode === "save"
+    ? "Selected save snapshot: " + snapshot.save + " · Loaded save unknown"
+    : "Profile-only snapshot";
+  const coverage = `${c.active}/${c.total} active · ${c.unbound} unbound omitted · ${c.other} other inactive omitted · `
+    + `${c.saved} save-backed · ${c.hidden} hidden · ${c.unread} mods unread · ${c.partial} partial mods · `
+    + `${c.skipped} library binds skipped · ${c.warnings} warning${c.warnings === 1 ? "" : "s"}`;
+  return {profile, time, mode, coverage, notice: snapshot.notice};
 }
 
 async function read(host) {
@@ -167,6 +223,7 @@ function start() {
     for (const row of result.binds) {
       const item = add(fragment, "div", "");
       item.className = "bind";
+      if (row.source && row.setIn) item.title = "Source: " + row.source + " · Set in: " + row.setIn;
       const action = add(item, "div", row.action);
       add(action, "small", row.mod);
       add(item, "span", row.context);
@@ -188,30 +245,17 @@ function start() {
       + "  /  " + (state.mod || (owners + (owners === 1 ? " mod" : " mods")));
   }
 
-  async function load() {
-    refresh.disabled = true;
-    toggleMenu(false);
-    try {
-      const data = await read(window.magelight);
-      rows = data.binds;
-      profile = data.profile;
-      state = restore(storage, profile, rows);
-      message = "";
-      $("#profile").textContent = profile;
-      $("#profile").title = "Exported " + data.generatedUtc;
-    } catch (err) {
-      rows = [];
-      profile = null;
-      state = {...defaults};
-      $("#profile").textContent = "Viewer unavailable";
-      $("#profile").title = "";
-      message = err.code === "not-found" ? "No export found. Launch SKSE through MO2 with Keybind Manager enabled."
-        : ["denied", "off", "not-declared"].includes(err.code) ? "Allow KeybindManager file reads in Magelight."
-        : err instanceof SyntaxError ? "Invalid JSON. Relaunch through MO2 to regenerate the export."
-        : err.message || "Could not load the key list. Check Magelight.log.";
-    } finally {
-      refresh.disabled = false;
-    }
+  function showSnapshot(details) {
+    $("#profile").textContent = details.profile;
+    $("#snapshotMode").textContent = details.mode || "";
+    $("#snapshotTime").textContent = details.time || "";
+    $("#snapshotCoverage").textContent = details.coverage || "";
+    $("#snapshotNotice").textContent = details.notice || "";
+    $("#snapshotDetails").hidden = !details.coverage && !details.notice;
+    $("#snapshotNotice").hidden = !details.notice;
+  }
+
+  function rebuildChoices() {
     input.value = state.query;
     contexts = ["", ...Array.from(new Set(rows.map(row => row.context))).filter(Boolean).sort()];
     choices.textContent = "";
@@ -227,6 +271,38 @@ function start() {
       };
     }
     render();
+  }
+
+  async function load() {
+    refresh.disabled = true;
+    toggleMenu(false);
+    // Refresh discards the last snapshot until the newly read data has been validated.
+    rows = [];
+    profile = null;
+    state = {...defaults};
+    message = "Reading snapshot…";
+    showSnapshot({profile: message});
+    rebuildChoices();
+    try {
+      const data = await read(window.magelight);
+      rows = data.binds;
+      profile = data.profile;
+      state = restore(storage, profile, rows);
+      message = "";
+      showSnapshot(snapshotDetails(data));
+    } catch (err) {
+      rows = [];
+      profile = null;
+      state = {...defaults};
+      showSnapshot({profile: "Viewer unavailable"});
+      message = err?.code === "not-found" ? "No export found. Launch SKSE through MO2 with Keybind Manager enabled."
+        : ["denied", "off", "not-declared"].includes(err?.code) ? "Allow KeybindManager file reads in Magelight."
+        : err instanceof SyntaxError ? "Invalid JSON. Relaunch through MO2 to regenerate the export."
+        : err?.message || "Could not load the key list. Check Magelight.log.";
+    } finally {
+      refresh.disabled = false;
+    }
+    rebuildChoices();
   }
 
   input.oninput = () => { state.query = input.value; state.mod = ""; render(); };
@@ -291,5 +367,5 @@ function start() {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = {read, validate, matches, filtered, remember, restore, nextZone};
+  module.exports = {read, validate, snapshotDetails, matches, filtered, remember, restore, nextZone};
 } else start();

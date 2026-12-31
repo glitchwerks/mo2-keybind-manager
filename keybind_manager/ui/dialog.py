@@ -73,6 +73,7 @@ from ..scanner import (
 )
 from ..snapshot import capture
 from ..vfs import Vfs
+from ..viewer import save_revision
 from . import theme
 from .bind_model import (
     COL_ACTION,
@@ -148,10 +149,14 @@ class KeybindDialog(QDialog):
         version: str | None = None,
         viewer_settings=None,
         saves: Callable[[], list[str]] | None = None,
+        publish_viewer=None,
+        viewer_selection_changed=None,
     ):
         super().__init__(parent)
         self._editor_command = editor_command
         self._viewer_settings = viewer_settings
+        self._publish_viewer = publish_viewer
+        self._viewer_selection_changed = viewer_selection_changed
         self._open_at = open_at
         theme.load_fonts()
         self.setObjectName("KeybindDialog")
@@ -163,6 +168,7 @@ class KeybindDialog(QDialog):
         self._profile = profile
         self._saves = saves
         self.selected_save = ""
+        self._scan_save_revision = None
         self._save_browser: SaveBrowserDialog | None = None
         self._save_warning = ""
         self._store = store or Store()
@@ -305,6 +311,10 @@ class KeybindDialog(QDialog):
         self.viewer_button.setVisible(self._viewer_settings is not None)
         self.viewer_button.setEnabled(False)
         self.viewer_button.triggered.connect(self._open_viewer_key)
+        self.publish_viewer_button = menu.addAction("Publish profile-only snapshot to viewer")
+        self.publish_viewer_button.setVisible(self._publish_viewer is not None)
+        self.publish_viewer_button.setEnabled(False)
+        self.publish_viewer_button.triggered.connect(self._publish_viewer_snapshot)
         self.contexts_button = menu.addAction("Context rules…")
         self.contexts_button.setToolTip("Set where a mod's keys work (Ctrl+M)")
         self.contexts_button.triggered.connect(self.open_contexts)
@@ -906,7 +916,7 @@ class KeybindDialog(QDialog):
                 self._save_warning = (
                     f"{os.path.basename(self.selected_save)} is no longer in this profile."
                 )
-            self.selected_save = ""
+            self._select_save("")
         if self.selected_save:
             caption = view.save_caption(os.path.basename(self.selected_save))
             metrics = self.save_button.fontMetrics()
@@ -918,7 +928,22 @@ class KeybindDialog(QDialog):
         else:
             self.save_button.setText("Browse saves… · No save selected")
             self.save_button.setToolTip("Select a save to check MCM and Favorites hotkeys.")
+        self.publish_viewer_button.setText(
+            "Publish selected save to viewer"
+            if self.selected_save
+            else "Publish profile-only snapshot to viewer"
+        )
         return self.selected_save
+
+    def _select_save(self, path: str) -> None:
+        """Change the transient selection and invalidate a different published save."""
+        self.selected_save = path
+        self._scan_save_revision = None
+        if self._viewer_selection_changed is not None:
+            try:
+                self._viewer_selection_changed(path)
+            except Exception as exc:  # noqa: BLE001 - organizer or output failure
+                QMessageBox.warning(self, "Cannot invalidate viewer snapshot", str(exc))
 
     def _open_save_browser(self) -> None:
         if self._closing or self._scan_active or self._save_browser or self._saves is None:
@@ -933,8 +958,39 @@ class KeybindDialog(QDialog):
         browser = self._save_browser
         self._save_browser = None
         if browser is not None and not self._closing and code == QDialog.DialogCode.Accepted:
-            self.selected_save = browser.selected_path
+            self._select_save(browser.selected_path)
             self.rescan()
+
+    def _publish_viewer_snapshot(self) -> None:
+        """Publish the last successful scan only after an explicit user action."""
+        if self._publish_viewer is None or self._full is None or self._scan_active or self._status:
+            return
+        if self.selected_save and (
+            self._scan_save_revision is None
+            or save_revision(self.selected_save) != self._scan_save_revision
+        ):
+            self._select_save(self.selected_save)
+            QMessageBox.warning(self, "Save changed", "Rescan the selected save before publishing.")
+            return
+        try:
+            self._publish_viewer(
+                self._full,
+                self.selected_save,
+                self._hidden,
+                self._hidden_mods,
+                self._scan_save_revision,
+            )
+        except Exception as exc:  # noqa: BLE001 - organizer or output failure
+            if self.selected_save and save_revision(self.selected_save) != self._scan_save_revision:
+                self._select_save(self.selected_save)
+            QMessageBox.warning(self, "Cannot publish viewer snapshot", str(exc))
+            return
+        mode = "Selected save" if self.selected_save else "Profile-only"
+        QMessageBox.information(
+            self,
+            "Viewer snapshot published",
+            f"{mode} snapshot published. Refresh the viewer to read it or relaunch to rescan.",
+        )
 
     def _open_viewer_key(self):
         from ..viewer_key import load
@@ -955,6 +1011,7 @@ class KeybindDialog(QDialog):
         self.rescan_btn.setEnabled(False)
         self.save_button.setEnabled(False)
         self.viewer_button.setEnabled(False)
+        self.publish_viewer_button.setEnabled(False)
         if self._pages.currentWidget() is self._initial_page:
             self.retry_btn.setEnabled(False)
             self.retry_btn.hide()
@@ -965,6 +1022,14 @@ class KeybindDialog(QDialog):
             return
         try:
             path = self._refresh_saves()
+            revision = save_revision(path) if path and self._publish_viewer else None
+            if (
+                path
+                and self._scan_save_revision is not None
+                and self._scan_save_revision != revision
+            ):
+                self._select_save(path)
+            self._scan_save_revision = revision
             snap = capture(self._vfs_source(), include_save_sources=bool(path))
         except Exception as exc:  # noqa: BLE001 - an organizer failure must not close MO2
             self._failed(f"{type(exc).__name__}: {exc}")
@@ -986,6 +1051,9 @@ class KeybindDialog(QDialog):
         self.rescan_btn.setEnabled(True)
         self.save_button.setEnabled(self._saves is not None)
         self.retry_btn.setEnabled(True)
+        self.publish_viewer_button.setEnabled(
+            self._publish_viewer is not None and self._full is not None and not self._status
+        )
 
     def _scanned(self, result: ScanResult) -> None:
         if self._save_warning:

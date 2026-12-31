@@ -94,7 +94,7 @@ class _ClassLayout:
 
 
 def _definitions(
-    reader: Reader, originals: list[bytes] | None = None
+    reader: Reader, originals: list[bytes] | None = None, *, validate_all: bool = False
 ) -> tuple[list[bytes], dict[int, tuple[int, memoryview]]]:
     """Index script definitions while retaining views of the member tables."""
     if reader.short() not in (2, 3, 4, 5, 6):
@@ -118,7 +118,13 @@ def _definitions(
             raise ValueError("invalid script definition name or parent index")
         if name in definitions:
             raise ValueError("duplicate script definition")
-        definitions[name] = parent, reader.take(reader.uint() * 8)
+        members = reader.take(reader.uint() * 8)
+        if validate_all and any(
+            member >= len(strings) or kind >= len(strings)
+            for member, kind in struct.iter_unpack("<II", members)
+        ):
+            raise ValueError("invalid script member name or type index")
+        definitions[name] = parent, members
     return strings, definitions
 
 
@@ -230,9 +236,11 @@ def _member_slots(
     queries: tuple[MemberQuery, ...],
     results: dict[MemberQuery, MemberResult],
     originals: list[bytes] | None,
+    *,
+    validate_all: bool = False,
 ) -> tuple[dict[MemberQuery, _MemberSlot], list[bytes]]:
     """Index only requested declarations and resolve each exact inherited slot."""
-    strings, definitions = _definitions(reader, originals)
+    strings, definitions = _definitions(reader, originals, validate_all=validate_all)
     requested = {
         name.encode().lower()
         for query in queries
@@ -312,11 +320,16 @@ def _member_slots(
 
 
 def _skip_instance_sections(
-    reader: Reader, capture_arrays: bool = False
+    reader: Reader, capture_arrays: bool = False, *, validate_string_count: int | None = None
 ) -> tuple[int, dict[int, tuple[int, int]]]:
     """Advance to instance data; retain bounded array headers only when queried."""
     reference_count = reader.uint()
-    reader.take(reference_count * 12)
+    references = reader.take(reference_count * 12)
+    # Like instance headers, reference headers contain an EID and script name.
+    if validate_string_count is not None and any(
+        name >= validate_string_count for _, name in struct.iter_unpack("<QI", references)
+    ):
+        raise ValueError("invalid Papyrus reference script index")
     array_count = reader.uint()
     arrays = {}
     if capture_arrays and array_count > _MAX_ARRAY_HEADERS:
@@ -324,8 +337,12 @@ def _skip_instance_sections(
     for _ in range(array_count):
         eid = int.from_bytes(reader.take(8), "little")
         kind = reader.byte()
+        if validate_string_count is not None and kind > 7:
+            raise ValueError("invalid Papyrus array header type")
         if kind in (1, 7):
-            reader.take(4)
+            name = reader.uint()
+            if validate_string_count is not None and name >= validate_string_count:
+                raise ValueError("invalid Papyrus array type index")
         length = reader.uint()
         if capture_arrays:
             if not eid or eid in arrays or length > LIMIT // 5:
@@ -341,6 +358,8 @@ def _instances(
     save: Save,
     slots: dict[MemberQuery, _MemberSlot],
     results: dict[MemberQuery, MemberResult],
+    *,
+    validate_string_count: int | None = None,
 ) -> tuple[dict[int, list[MemberQuery]], int, memoryview, int, dict[int, tuple[int, int]]]:
     """Match exact form/script pairs and reject duplicate target instance IDs."""
     count = reader.uint()
@@ -349,6 +368,8 @@ def _instances(
     scripts = {slot.script for slot in slots.values()}
     matches = {}
     for eid, name, ref in struct.iter_unpack("<QI4x3sx", records):
+        if validate_string_count is not None and name >= validate_string_count:
+            raise ValueError("invalid Papyrus instance script index")
         if name not in scripts:
             continue
         identity = name, save.resolve(int.from_bytes(ref, "big"))
@@ -377,14 +398,24 @@ def _instances(
         else:
             instances[eid].append(query)
     references, arrays = _skip_instance_sections(
-        reader, any(query.array_index is not None for query in slots)
+        reader,
+        validate_string_count is not None or any(query.array_index is not None for query in slots),
+        validate_string_count=validate_string_count,
     )
     return instances, count, records, references, arrays
 
 
-def _value(reader: Reader, selected: bool) -> tuple[int, int | tuple[int, int] | None]:
+def _value(
+    reader: Reader, selected: bool, *, validate_string_count: int | None = None
+) -> tuple[int, int | tuple[int, int] | None]:
     """Advance by serialized type and decode only explicitly requested members."""
     kind = reader.byte()
+    if (
+        validate_string_count is not None
+        and kind in (1, 2, 7, 11, 17)
+        and struct.unpack_from("<I", reader.data, reader.pos)[0] >= validate_string_count
+    ):
+        raise ValueError("invalid Papyrus variable string index")
     if selected and kind == 3:
         return kind, int.from_bytes(reader.take(4), "little", signed=True)
     if selected and kind == 2:
@@ -447,6 +478,8 @@ def _read_instance_data(
     results: dict[MemberQuery, MemberResult],
     strings: list[bytes],
     originals: list[bytes] | None,
+    *,
+    validate_string_count: int | None = None,
 ) -> dict[MemberQuery, int]:
     """Scan serialized instance data once, reading only verified member slots."""
     seen = set()
@@ -454,7 +487,12 @@ def _read_instance_data(
     for _ in range(count):
         eid = int.from_bytes(reader.take(8), "little")
         flags = reader.byte()
-        reader.take(12 if flags & 4 else 8)  # state and extra fields
+        state = reader.take(12 if flags & 4 else 8)  # state and extra fields
+        if (
+            validate_string_count is not None
+            and struct.unpack_from("<I", state)[0] >= validate_string_count
+        ):
+            raise ValueError("invalid Papyrus instance state index")
         size = reader.uint()
         queries = instances.get(eid, ())
         targets = defaultdict(list)
@@ -469,7 +507,7 @@ def _read_instance_data(
             seen.add(eid)
         for index in range(size):
             selected = targets.get(index, ())
-            kind, raw = _value(reader, bool(selected))
+            kind, raw = _value(reader, bool(selected), validate_string_count=validate_string_count)
             for query in selected:
                 results[query] = _typed_value(query, kind, raw, strings, originals, links)
     for eid, queries in instances.items():
@@ -519,6 +557,8 @@ def _resolve_array_values(
     arrays: dict[int, tuple[int, int]],
     links: dict[MemberQuery, int],
     results: dict[MemberQuery, MemberResult],
+    *,
+    validate_string_count: int | None = None,
 ) -> None:
     """Resolve literal indices in serialized Int arrays by their exact IDs.
 
@@ -534,14 +574,19 @@ def _resolve_array_values(
             results[query] = MemberResult(reason=MemberIssue.UNRESOLVED_ARRAY)
         else:
             selected[eid][query.array_index].append(query)
-    if not selected:
+    if not selected and validate_string_count is None:
         return
     for _ in range(reference_count):
         reader.take(8)
         flags = reader.byte()
-        reader.take(12 if flags & 4 else 8)
+        reference = reader.take(12 if flags & 4 else 8)
+        if (
+            validate_string_count is not None
+            and struct.unpack_from("<I", reference)[0] >= validate_string_count
+        ):
+            raise ValueError("invalid Papyrus reference type index")
         for _ in range(reader.uint()):
-            _value(reader, False)
+            _value(reader, False, validate_string_count=validate_string_count)
     seen = set()
     for _ in arrays:
         eid = int.from_bytes(reader.take(8), "little")
@@ -551,13 +596,51 @@ def _resolve_array_values(
         targets = selected.get(eid, {})
         for index in range(arrays[eid][1]):
             queries = targets.get(index, ())
-            kind, raw = _value(reader, bool(queries))
+            kind, raw = _value(reader, bool(queries), validate_string_count=validate_string_count)
             for query in queries:
                 results[query] = (
                     MemberResult(value=raw)
                     if kind == 3 and type(raw) is int
                     else MemberResult(reason=MemberIssue.TYPE_MISMATCH)
                 )
+
+
+def _decode_members(
+    save: Save,
+    queries: tuple[MemberQuery, ...],
+    results: dict[MemberQuery, MemberResult],
+    *,
+    validate_all: bool = False,
+) -> None:
+    """Read the supported Papyrus sections, raising on malformed serialized data."""
+    if len(save.papyrus) > LIMIT:
+        raise ValueError("Papyrus data exceeds the 128 MiB limit")
+    reader = Reader(save.papyrus)
+    originals = [] if any(query.value_type.casefold() == "string" for query in queries) else None
+    slots, strings = _member_slots(reader, queries, results, originals, validate_all=validate_all)
+    validation_count = len(strings) if validate_all else None
+    instances, count, records, reference_count, arrays = _instances(
+        reader, save, slots, results, validate_string_count=validation_count
+    )
+    links = _read_instance_data(
+        reader,
+        instances,
+        count,
+        slots,
+        results,
+        strings,
+        originals,
+        validate_string_count=validation_count,
+    )
+    _resolve_reference_targets(save, records, strings, links, results)
+    _resolve_array_values(
+        reader, reference_count, arrays, links, results, validate_string_count=validation_count
+    )
+
+
+def validate_papyrus(save: Save) -> None:
+    """Validate the supported structural data without requiring a matching binding."""
+    _decode_members(save, (), {}, validate_all=True)
 
 
 def read_typed_members(
@@ -574,18 +657,8 @@ def read_typed_members(
     if not unique:
         return {}
     results = {}
-    reader = Reader(save.papyrus)
-    originals = [] if any(query.value_type.casefold() == "string" for query in unique) else None
     try:
-        if len(save.papyrus) > LIMIT:
-            raise ValueError("Papyrus data exceeds the 128 MiB limit")
-        slots, strings = _member_slots(reader, unique, results, originals)
-        instances, count, records, reference_count, arrays = _instances(
-            reader, save, slots, results
-        )
-        links = _read_instance_data(reader, instances, count, slots, results, strings, originals)
-        _resolve_reference_targets(save, records, strings, links, results)
-        _resolve_array_values(reader, reference_count, arrays, links, results)
+        _decode_members(save, unique, results)
     except (ValueError, IndexError, struct.error) as exc:
         return {
             query: MemberResult(reason=MemberIssue.MALFORMED_SAVE, detail=str(exc))
