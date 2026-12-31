@@ -9,6 +9,12 @@ import time
 from contextlib import ExitStack
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import ModuleType
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import mobase
+    from PyQt6.QtWidgets import QWidget
 
 REQUEST_ENV = "KBM_WEBVIEW_PROBE_REQUEST"
 TITLE = "Keybind Manager WebView prototype"
@@ -43,13 +49,13 @@ RENDERER_ENVIRONMENT = {
 }
 
 
-def require(condition, message):
+def require(condition: object, message: str) -> None:
     """Stop the probe at an unverified condition."""
     if not condition:
         raise RuntimeError(message)
 
 
-def configure_renderer(request):
+def configure_renderer(request: dict[str, Any]) -> None:
     """Set only the owned renderer's paths when the MO2 plugin initializes."""
     values = request.get("renderer_environment")
     if values is None:
@@ -66,7 +72,7 @@ def configure_renderer(request):
     os.environ.update(values)
 
 
-def snapshot_labels(data):
+def snapshot_labels(data: dict[str, Any]) -> dict[str, str]:
     """Derive the full expected viewer captions from the exported snapshot."""
     snapshot = data["snapshot"]
     coverage = snapshot["coverage"]
@@ -91,12 +97,12 @@ def snapshot_labels(data):
 class SnapshotSource:
     """Serve one logical file from memory and record fresh refresh requests."""
 
-    def __init__(self, data):
+    def __init__(self, data: dict[str, Any]) -> None:
         self.data = data
         self.reads = 0
         self.denied = 0
 
-    def read(self, path):
+    def read(self, path: str) -> str:
         """Return only the exact viewer export, with a new test timestamp on refresh."""
         if path != VIEWER_PATH:
             self.denied += 1
@@ -108,7 +114,7 @@ class SnapshotSource:
         return json.dumps(data, ensure_ascii=False)
 
 
-def installed_target(org):
+def installed_target(org: "mobase.IOrganizer") -> dict[str, str | None]:
     """Confirm the loaded production plugin comes from the intended installation."""
     from PyQt6.QtCore import QCoreApplication
 
@@ -129,7 +135,9 @@ def installed_target(org):
     }
 
 
-def load_webengine(folder, report, expected_runtime):
+def load_webengine(
+    folder: Path, report: dict[str, Any], expected_runtime: dict[str, str]
+) -> tuple[ModuleType, ModuleType]:
     """Load only the two staged extensions using MO2's own Qt and PyQt runtime."""
     import PyQt6
     from PyQt6 import QtCore, QtGui, QtWebChannel
@@ -194,13 +202,20 @@ def load_webengine(folder, report, expected_runtime):
         PyQt6.__path__ = previous_path
 
 
-def checkpoint(folder, report, stage):
+def checkpoint(folder: Path, report: dict[str, Any], stage: str) -> None:
     """Keep the last completed native-host step even if Qt exits abruptly."""
     report["stage"] = stage
     (folder / "checkpoint.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
 
-def run_webview(parent, folder, snapshot, report, expected_runtime, screenshot=None):
+def run_webview(
+    parent: "QWidget",
+    folder: Path,
+    snapshot: dict[str, Any],
+    report: dict[str, Any],
+    expected_runtime: dict[str, str],
+    screenshot: str | Path | None = None,
+) -> None:
     """Exercise the real in-process Chromium page and its narrow WebChannel."""
     from PyQt6 import QtCore, QtGui, QtWebChannel, QtWidgets, sip
 
@@ -557,7 +572,12 @@ def run_webview(parent, folder, snapshot, report, expected_runtime, screenshot=N
     report["bridge_denials"] = source.denied
 
 
-def start_probe(org, parent, request_path, init_error=""):
+def start_probe(
+    org: "mobase.IOrganizer",
+    parent: "QWidget",
+    request_path: str | Path,
+    init_error: str = "",
+) -> None:
     """Load the explicit request, run the probe, report and return control to MO2."""
     from PyQt6.QtCore import QTimer
 
@@ -613,7 +633,7 @@ def start_probe(org, parent, request_path, init_error=""):
             QTimer.singleShot(0, parent.close)
 
 
-def createPlugin():
+def createPlugin() -> "mobase.IPluginTool":
     """Register the opt-in temporary MO2 tool, without touching production settings."""
     import mobase
     from PyQt6.QtCore import QTimer

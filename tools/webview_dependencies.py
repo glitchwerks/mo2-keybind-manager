@@ -30,7 +30,7 @@ class RuntimeVariant:
     has_v8_snapshot: bool
 
     @property
-    def runtime(self):
+    def runtime(self) -> dict[str, str]:
         return {"python": self.python, "qt": self.qt, "pyqt": self.pyqt}
 
 
@@ -92,14 +92,22 @@ VARIANTS = {
 }
 
 
-def verified_bytes(data, digest, description):
+def verified_bytes(data: bytes, digest: str, description: str) -> bytes:
     """Reject mismatched vendor archives or extracted binary members."""
     if hashlib.sha256(data).hexdigest() != digest:
         raise ValueError(f"Unexpected SHA-256: {description}")
     return data
 
 
-def build_bundle(variant, wheel, python_zip, output, *, sdist, archive_output=None):
+def build_bundle(
+    variant: RuntimeVariant,
+    wheel: Path,
+    python_zip: Path,
+    output: Path,
+    *,
+    sdist: Path,
+    archive_output: Path | None = None,
+) -> None:
     """Prepare a new local support bundle and optional deterministic ZIP."""
     destinations = [output]
     if archive_output is not None:
@@ -182,7 +190,7 @@ def build_bundle(variant, wheel, python_zip, output, *, sdist, archive_output=No
                 archive.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mo2-version", choices=VARIANTS, required=True)
     parser.add_argument("--wheel", type=Path, required=True)

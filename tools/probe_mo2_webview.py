@@ -9,8 +9,10 @@ import shutil
 import subprocess
 import tempfile
 import uuid
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 from tools import kbm_webview_probe as helper
 from tools.live_mo2 import (
@@ -76,12 +78,12 @@ CSP = (
 )
 
 
-def sha256(path):
+def sha256(path: Path) -> str:
     """Hash a staged file for identity verification."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def stage_bindings(source, dest, hashes=None):
+def stage_bindings(source: Path, dest: Path, hashes: Mapping[str, str] | None = None) -> None:
     """Copy only the audited ABI3 extensions from the pinned Windows wheel."""
     hashes = BINDING_HASHES if hashes is None else hashes
     for name, expected in hashes.items():
@@ -96,7 +98,7 @@ def stage_bindings(source, dest, hashes=None):
             raise ConfigurationError(f"Staged extension mismatch: {name}")
 
 
-def stage_forwarder(source, dest, digest=None):
+def stage_forwarder(source: Path, dest: Path, digest: str | None = None) -> None:
     """Copy only the pinned CPython stable-ABI forwarding DLL."""
     digest = FORWARDER_SHA256 if digest is None else digest
     if not source.is_file() or source.is_symlink() or sha256(source) != digest:
@@ -107,7 +109,7 @@ def stage_forwarder(source, dest, digest=None):
         raise ConfigurationError("Staged stable-ABI forwarder mismatch")
 
 
-def stage_renderer(install, dest):
+def stage_renderer(install: Path, dest: Path) -> dict[str, str]:
     """Test an isolated renderer with its original native DLLs beside the executable."""
     sources = [install / "QtWebEngineProcess.exe"]
     sources.extend(install / "dlls" / name for name in RENDERER_DLLS)
@@ -124,7 +126,7 @@ def stage_renderer(install, dest):
     return hashes
 
 
-def renderer_resource_sources(install, resource_names):
+def renderer_resource_sources(install: Path, resource_names: Iterable[str]) -> dict[str, Path]:
     """Map native resource files to their paths relative to the renderer."""
     locale = Path("translations/qtwebengine_locales")
     files = [Path("resources") / name for name in resource_names]
@@ -135,7 +137,9 @@ def renderer_resource_sources(install, resource_names):
     return {relative.as_posix(): install / relative for relative in files}
 
 
-def stage_renderer_resources(install, dest, resource_names=RENDERER_RESOURCES):
+def stage_renderer_resources(
+    install: Path, dest: Path, resource_names: Iterable[str] = RENDERER_RESOURCES
+) -> dict[str, str]:
     """Co-locate the matching host's resources and locale packs with the renderer."""
     hashes = {}
     for relative, source in renderer_resource_sources(install, resource_names).items():
@@ -150,7 +154,7 @@ def stage_renderer_resources(install, dest, resource_names=RENDERER_RESOURCES):
     return hashes
 
 
-def prepare_page(assets, dest):
+def prepare_page(assets: Path, dest: Path) -> tuple[str, ...]:
     """Stage unmodified canonical scripts, stylesheet and fonts; adapt HTML only."""
     for name in ("viewer.js", "viewer.css"):
         shutil.copyfile(assets / "viewer" / name, dest / name)
@@ -173,7 +177,7 @@ def prepare_page(assets, dest):
     return helper.PAGE_FILES
 
 
-def synthetic_payload():
+def synthetic_payload() -> dict[str, Any]:
     """Scan the committed fixture with the production scanner and exporter."""
     from keybind_manager.scanner import scan
     from keybind_manager.vfs import DirVfs
@@ -182,7 +186,7 @@ def synthetic_payload():
     return payload(scan(DirVfs(str(ROOT / "tests/fixtures/golden"))), "Synthetic profile")
 
 
-def validate_result(report, run_id):
+def validate_result(report: object, run_id: str) -> None:
     """Require a successful run from this invocation with every expected check."""
     if not isinstance(report, dict) or report.get("run_id") != run_id:
         raise EvidenceError("Unexpected probe identity")
@@ -199,7 +203,7 @@ def validate_result(report, run_id):
         raise EvidenceError("WebView proof incomplete; inspect local report")
 
 
-def idle():
+def idle() -> None:
     """Decline a probe while MO2 or Skyrim already owns a session."""
     _idle()
     result = subprocess.run(
@@ -212,14 +216,14 @@ def idle():
         raise ConfigurationError("Skyrim is already running; try again when idle")
 
 
-def preferences(ini):
+def preferences(ini: Path) -> list[bytes]:
     """Read only the Keybind Manager's persisted settings entries."""
     return sorted(
         line for line in ini.read_bytes().splitlines() if line.startswith(b"Keybind%20Manager\\")
     )
 
 
-def mo2_command(exe, instance, profile):
+def mo2_command(exe: Path, instance: str, profile: str) -> list[str]:
     """Omit the named-instance option for a portable installation."""
     command = [str(exe)]
     if instance:
@@ -229,7 +233,7 @@ def mo2_command(exe, instance, profile):
 
 
 @contextmanager
-def probe_folder(scratch, report):
+def probe_folder(scratch: Path, report: dict[str, Any]) -> Iterator[Path]:
     """Remove only the owned probe folder, retaining resources if MO2 is active."""
     scratch = scratch.resolve()
     folder = Path(tempfile.mkdtemp(prefix="webview-probe-", dir=scratch))
@@ -246,7 +250,7 @@ def probe_folder(scratch, report):
             raise
 
 
-def execute(args, report):
+def execute(args: argparse.Namespace, report: dict[str, Any]) -> None:
     """Validate the target, stage the helper and launch one owned MO2 process."""
     install = args.mo2_dir.resolve(strict=True)
     instance = args.instance_dir.resolve(strict=True)
@@ -378,8 +382,27 @@ def execute(args, report):
         env["QTWEBENGINE_CHROMIUM_FLAGS"] = "--enable-logging=stderr"
         env["QT_LOGGING_RULES"] = "qt.webenginecontext.debug=true"
         idle()
-        with helper_path.open("xb") as output:
-            output.write(content)
+        owned_helper = None
+        try:
+            with helper_path.open("xb") as output:
+                owned_helper = os.fstat(output.fileno())
+                output.write(content)
+        except (Exception, KeyboardInterrupt):
+            # An exclusive-open failure does not grant ownership of the target.
+            if owned_helper is not None:
+                try:
+                    if os.path.samestat(owned_helper, helper_path.lstat()):
+                        helper_path.unlink()
+                        report["helper_removed"] = True
+                    else:
+                        report["helper_cleanup_error"] = (
+                            "Unexpected helper file; cleanup needs inspection"
+                        )
+                except FileNotFoundError:
+                    pass
+                except OSError as cleanup_error:
+                    report["helper_cleanup_error"] = str(cleanup_error)
+            raise
         try:
             log_path = folder / "process.log"
             with log_path.open("xb") as log:
@@ -416,19 +439,25 @@ def execute(args, report):
             validate_result(report.get("probe"), report["run_id"])
         finally:
             idle()
-            if helper_path.is_file() and helper_path.read_bytes() == content:
-                helper_path.unlink()
-                report["helper_removed"] = True
-            else:
-                raise WorkflowError("Unexpected helper bytes; cleanup needs inspection")
-            _restore_profile(ini, original)
-            report["profile_restored"] = _profile_line(ini) == original
-            report["settings_unchanged"] = preferences(ini) == original_preferences
-            if not report["settings_unchanged"]:
-                raise WorkflowError("Keybind Manager settings changed during probe")
+            try:
+                if (
+                    helper_path.is_file()
+                    and os.path.samestat(owned_helper, helper_path.lstat())
+                    and helper_path.read_bytes() == content
+                ):
+                    helper_path.unlink()
+                    report["helper_removed"] = True
+                else:
+                    raise WorkflowError("Unexpected helper bytes; cleanup needs inspection")
+            finally:
+                _restore_profile(ini, original)
+                report["profile_restored"] = _profile_line(ini) == original
+                report["settings_unchanged"] = preferences(ini) == original_preferences
+                if not report["settings_unchanged"]:
+                    raise WorkflowError("Keybind Manager settings changed during probe")
 
 
-def main():
+def main() -> int:
     """Provide the local unattended command without adding deployment dependencies."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mo2-dir", required=True, type=Path)

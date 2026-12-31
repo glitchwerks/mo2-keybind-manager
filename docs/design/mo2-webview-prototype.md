@@ -4,6 +4,13 @@ Issue [#139](https://github.com/glitchwerks/mo2-keybind-manager/issues/139)
 qualifies a temporary Qt WebEngine host for the existing viewer. It is a
 development tool outside the released plugin package.
 
+The shared v1.8.0 renderer passed in official MO2 2.5.0 and 2.5.2,
+and the same published selected-save snapshot passed across modded MO2,
+Magelight and a standalone offline browser (#139, PR #145). The latter
+rendered all 81 active rows out of 157 and verified search, filter facets,
+reset, refresh and local JSON import/recovery with zero external requests
+and zero uncaught JavaScript exceptions.
+
 ## Requirements
 
 - An idle 64-bit Windows MO2 2.5-series installation with its own Qt
@@ -280,6 +287,12 @@ from official 2.5.2. Its full row digest, displayed source and set-in details, p
 selected-save captions, notice and all coverage counts matched the exact
 snapshot read by the real in-game viewer.
 
+After the review fixes, both official hosts and the modded host repeated the
+warm-cache packaged probe successfully (all 11 checks each). The helper was
+removed and profile and settings restoration verified in all three runs.
+Focused regression tests cover incomplete helper write/close, exclusive
+creation races, and profile restoration despite a missing or changed helper.
+
 In the real Magelight session, the selected-save caption, generation timestamp,
 81/157 active coverage and a representative one-row search result were visually
 verified against the publication. Escape returned control to gameplay and the
@@ -288,9 +301,15 @@ or reset controls in this session. The identical released Magelight assets
 had already passed the in-game refresh test for v1.8.0. The final Qt run
 independently verified search, reset, refresh, keyboard navigation, all filter
 facets, rejected requests and close/reopen with the same selected-save data.
-The prior released standalone browser test and 16 shared renderer tests also
-passed. The release installation, profile, publication, viewer settings and
-all ten save and co-save fingerprints were verified after restoration. These
+The exact same publication was also exported into a standalone HTML document
+and rendered in offline Chromium 159. All 81 active rows, 63 saved bindings,
+displayed assignments, captions and coverage matched the embedded payload;
+fonts, search, all filter facets, clear, reset, refresh, invalid JSON rejection
+and valid JSON recovery passed with zero external requests and zero uncaught
+JavaScript exceptions. The prior released standalone browser test and 16
+shared renderer tests also passed. The release installation, profile,
+publication, viewer settings and all ten save and co-save fingerprints were
+verified after restoration. These
 are anonymized measurements recorded in #139 and PR #145; raw reports, profile
 identifiers, binding digests and screenshots remain local.
 

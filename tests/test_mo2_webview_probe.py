@@ -5,6 +5,8 @@ import os
 import sys
 import tempfile
 import unittest
+from argparse import Namespace
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -217,6 +219,124 @@ class ProbeTest(unittest.TestCase):
             self.assertEqual(set(hashes), {path.as_posix() for path in files})
             for relative in files:
                 self.assertEqual((install / relative).read_bytes(), (stage / relative).read_bytes())
+
+
+class RunnerCleanupTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name).resolve()
+        install = root / "MO2"
+        package = install / "plugins/keybind_manager"
+        package.mkdir(parents=True)
+        (package / "plugin_tools.py").write_bytes(
+            (runner.ROOT / "keybind_manager/plugin_tools.py").read_bytes()
+        )
+        (install / "ModOrganizer.exe").touch()
+        (install / "profiles/Synthetic").mkdir(parents=True)
+        self.ini = install / "ModOrganizer.ini"
+        self.original_ini = b"[General]\nselected_profile=Previous\nKeybind%20Manager\\test=1\n"
+        self.ini.write_bytes(self.original_ini)
+        self.helper_path = package.parent / "kbm_webview_probe.py"
+        self.args = Namespace(
+            mo2_dir=install,
+            instance_dir=install,
+            instance="",
+            profile="Synthetic",
+            bindings_dir=root,
+            python_forwarder=root / "python3.dll",
+            report=root / "report.json",
+            expected_build=None,
+            timeout=30,
+            mo2_version="2.5.2",
+            live_scan=False,
+            snapshot=None,
+            stage_renderer=False,
+            stage_renderer_resources=False,
+            renderer_cache=None,
+            configure_in_plugin=False,
+        )
+        self.report = {"run_id": "test"}
+        self.enterContext(patch.object(runner, "idle"))
+        self.enterContext(patch.object(runner, "stage_bindings"))
+        self.enterContext(patch.object(runner, "stage_forwarder"))
+
+    def test_partial_helper_write_or_close_failure_removes_owned_file(self):
+        open_path = Path.open
+
+        for failure in ("write", "close"):
+            with self.subTest(failure=failure):
+                self.helper_path.unlink(missing_ok=True)
+
+                @contextmanager
+                def failing_output(path):
+                    with open_path(path, "xb") as output:
+                        if failure == "write":
+
+                            def partial_write(content):
+                                output.write(content[:5])
+                                raise OSError("Simulated helper write failure")
+
+                            yield Mock(wraps=output, write=partial_write)
+                        else:
+                            yield output
+                    if failure == "close":
+                        raise OSError("Simulated helper close failure")
+
+                def open_with_failure(path, mode="r", *args, **kwargs):
+                    if path == self.helper_path and mode == "xb":
+                        return failing_output(path)
+                    return open_path(path, mode, *args, **kwargs)
+
+                with (
+                    patch.object(Path, "open", new=open_with_failure),
+                    self.assertRaisesRegex(OSError, f"Simulated helper {failure} failure"),
+                ):
+                    runner.execute(self.args, self.report)
+                self.assertFalse(self.helper_path.exists())
+
+    def test_exclusive_helper_creation_failure_preserves_racing_file(self):
+        open_path = Path.open
+
+        def open_with_existing_helper(path, mode="r", *args, **kwargs):
+            if path == self.helper_path and mode == "xb":
+                with open_path(path, "xb") as other:
+                    other.write(b"Other helper")
+            return open_path(path, mode, *args, **kwargs)
+
+        with (
+            patch.object(Path, "open", new=open_with_existing_helper),
+            self.assertRaises(FileExistsError),
+        ):
+            runner.execute(self.args, self.report)
+        self.assertEqual(self.helper_path.read_bytes(), b"Other helper")
+
+    def test_missing_or_changed_helper_does_not_prevent_profile_restoration(self):
+        for changed in (False, True):
+            with self.subTest(changed=changed):
+                self.ini.write_bytes(self.original_ini)
+                self.helper_path.unlink(missing_ok=True)
+
+                def wait(timeout):
+                    self.ini.write_bytes(self.original_ini.replace(b"Previous", b"Synthetic"))
+                    if changed:
+                        self.helper_path.write_bytes(b"Unexpected helper")
+                    else:
+                        self.helper_path.unlink()
+
+                process = Mock(pid=123, returncode=0, wait=wait)
+                with (
+                    patch.object(runner.subprocess, "Popen", return_value=process),
+                    self.assertRaises(runner.WorkflowError),
+                ):
+                    runner.execute(self.args, self.report)
+                self.assertEqual(self.ini.read_bytes(), self.original_ini)
+                self.assertTrue(self.report["profile_restored"])
+                self.assertTrue(self.report["settings_unchanged"])
+                if changed:
+                    self.assertEqual(self.helper_path.read_bytes(), b"Unexpected helper")
+                else:
+                    self.assertFalse(self.helper_path.exists())
 
 
 if __name__ == "__main__":
