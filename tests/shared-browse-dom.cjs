@@ -321,8 +321,60 @@
           key(document.activeElement, "ArrowDown");
           await waitFor(() => document.activeElement.dataset.row === rows[1].dataset.row,
             "Controller-style Down did not return focus to the selected binding");
+          const modalFailures = [];
+          for (const [selector, activation] of [["#closeModal", "Enter"], ["#modalDone", " "]]) {
+            try {
+              get("#coverage").focus();
+              key(document.activeElement, "Enter");
+              requireCondition(visible($("#overlay")), "Coverage modal did not open by controller-style Enter");
+              get(selector).focus();
+              requireCondition(document.activeElement === get(selector), `Modal control did not receive focus: ${selector}`);
+              key(document.activeElement, activation);
+              await waitFor(() => !visible($("#overlay")), `${selector} did not close by ${activation === " " ? "Space" : activation}`);
+              requireCondition(document.activeElement.id === "coverage", "Modal close did not restore coverage button focus");
+              requireCondition(closed === 0, "Modal close exited the viewer");
+            } catch (error) {
+              modalFailures.push(String(error.message || error));
+            } finally {
+              if (visible($("#overlay"))) key(document.activeElement, "Escape");
+            }
+          }
+          requireCondition(!modalFailures.length, modalFailures.join("; "));
         }
         await group("Key");
+        if (mode === "game") {
+          const headings = () => $$("#rows [data-group-key]").filter(visible);
+          const identities = headings().map(heading => heading.dataset.groupKey);
+          requireCondition(identities.length > 1, "Grouped projection is missing headings");
+          for (const identity of identities) {
+            const heading = headings().find(item => item.dataset.groupKey === identity);
+            if (heading.getAttribute("aria-expanded") === "true") await click(heading);
+          }
+          await expectIds([], "Fully collapsed groups");
+          const navigationFailures = [];
+          for (const [selector, direction] of [["#addFilter", "ArrowDown"], ["#coverage", "ArrowUp"], ["#query", "ArrowDown"]]) {
+            try {
+              get(selector).focus();
+              key(document.activeElement, direction);
+              await waitFor(() => document.activeElement.dataset.groupKey === identities[0],
+                `${selector} ${direction} did not reach the first collapsed group`);
+              key(document.activeElement, "Enter");
+              await waitFor(() => ids().length > 0 && headings()[0].getAttribute("aria-expanded") === "true",
+                `Controller-style Enter could not reopen the first group from ${selector}`);
+            } catch (error) {
+              navigationFailures.push(String(error.message || error));
+            } finally {
+              if (headings()[0].getAttribute("aria-expanded") === "true") await click(headings()[0]);
+            }
+          }
+          await search("action:__no_synthetic_match__", []);
+          requireCondition(headings().length === 0, "Unmatched query still rendered group headings");
+          get("#coverage").focus();
+          key(document.activeElement, "ArrowUp");
+          await waitFor(() => document.activeElement.id === "addFilter", "Empty results did not return focus to filters");
+          await reset();
+          requireCondition(!navigationFailures.length, navigationFailures.join("; "));
+        }
       });
       await check("Portable controls and responsive geometry", async () => {
         await reset();

@@ -764,7 +764,7 @@ window.unifiedViewer = (() => {
     function focusBinding() {
       const target = visibleRows().find(row => Number(row.dataset.row) === state.selected) || visibleRows()[0];
       if (target) selectRow(Number(target.dataset.row), false, true);
-      else $("addFilter").focus();
+      else ($("rows").querySelector("[data-group-key]") || $("addFilter")).focus();
     }
 
     function focusNextControl(controls, target, direction) {
@@ -783,6 +783,15 @@ window.unifiedViewer = (() => {
         else if (typeof close === "function") close();
         return;
       }
+      // Magelight maps controller buttons to keyboard events. Enter/Space must
+      // activate the focused control even for a synthesized key event, including
+      // modal Close buttons. A visible modal confines activation to itself.
+      if (mode === "game" && target.tagName === "BUTTON" && ["Enter", " "].includes(event.key)
+          && ($("overlay").hidden || $("modal").contains(target))) {
+        event.preventDefault();
+        target.click();
+        return;
+      }
       if (!$("overlay").hidden) {
         if (event.key === "Tab") {
           const controls = visibleControls($("modal"));
@@ -799,13 +808,6 @@ window.unifiedViewer = (() => {
         const next = event.key === "Home" ? 0 : event.key === "End" ? controls.length - 1 :
           Math.max(0, Math.min(controls.length - 1, i + (["ArrowDown", "ArrowRight"].includes(event.key) ? 1 : -1)));
         if (controls[next]) { event.preventDefault(); controls[next].focus(); }
-        return;
-      }
-      // Magelight maps controller buttons to keyboard events. Enter/Space must
-      // activate the focused custom control even for a synthesized key event.
-      if (mode === "game" && target.tagName === "BUTTON" && ["Enter", " "].includes(event.key)) {
-        event.preventDefault();
-        target.click();
         return;
       }
       const row = target.closest && target.closest("[data-row]");
@@ -832,8 +834,10 @@ window.unifiedViewer = (() => {
           if (event.key === "ArrowRight") $("closeInspector").focus();
         } else if (event.key === "ArrowLeft") { event.preventDefault(); $("addFilter").focus(); }
       } else if (target === $("query") && event.key === "ArrowDown") {
-        const first = visibleRows().find(item => Number(item.dataset.row) === state.selected) || visibleRows()[0];
-        if (first) { event.preventDefault(); selectRow(Number(first.dataset.row), false, true); }
+        if (mode === "game" || visibleRows().length) {
+          event.preventDefault();
+          focusBinding();
+        }
       } else if (mode === "game" && event.key === "ArrowLeft" && $("inspector").contains(target)) {
         event.preventDefault(); closeInspector();
       } else if (mode === "game" && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
