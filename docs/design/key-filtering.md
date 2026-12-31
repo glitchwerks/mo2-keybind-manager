@@ -59,6 +59,17 @@ Editing the query resumes live search. Remove the chip to clear only the text qu
 (`tests/test_query.py:L125-L232`, `keybind_manager/ui/dialog.py:L1222-L1251`). The [in-game viewer](in-game-keybind-viewer.md)
 has its own search implementation.
 
+## Device
+
+The Device page presents Keyboard, Mouse and Gamepad as checkbox rows with
+marginal counts, including zero matches. A binding matches any checked device.
+An empty selection imposes no restriction, including rows without a key.
+Selecting all three devices explicitly excludes rows without a key. Unpaired
+modifiers are Keyboard rows. The counts honor scope and every other active
+facet, ignoring the current Device checks. **Clear**, the Device chip removal
+button and **Clear filters** clear these checks. The selections persist across
+rescans and dialog restarts (#121).
+
 ## Keys
 
 - **Keys and groups** form one set of alternatives. Selecting a bare label

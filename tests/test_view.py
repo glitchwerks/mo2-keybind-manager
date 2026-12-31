@@ -73,11 +73,33 @@ class TestFilter(unittest.TestCase):
         )
 
     def test_device(self):
-        got = self.ids(view.Filter(device="Mouse"))
+        got = self.ids(view.Filter(devices=frozenset({"Mouse"})))
         self.assertEqual(len(got), 3)
         self.assertNotIn(
-            find("SmoothCam", "Toggle SmoothCam").id, self.ids(view.Filter(device="Keyboard"))
+            find("SmoothCam", "Toggle SmoothCam").id,
+            self.ids(view.Filter(devices=frozenset({"Keyboard"}))),
         )  # unbound: All only
+
+    def test_multiple_devices_are_alternatives_and_empty_includes_unbound(self):
+        want = {"Keyboard", "Mouse"}
+        self.assertEqual(
+            self.ids(view.Filter(devices=frozenset(want))),
+            {b.id for b in RESULT.binds if view.device(b) in want},
+        )
+        self.assertEqual(
+            self.ids(view.Filter(devices=frozenset({"Keyboard", "Mouse", "Gamepad"}))),
+            {b.id for b in RESULT.binds if view.device(b) is not None},
+        )
+        self.assertEqual(self.ids(view.Filter(devices=frozenset())), {b.id for b in RESULT.binds})
+
+    def test_device_counts_ignore_selected_devices_and_keep_empty_choices(self):
+        flt = view.Filter("mod:Wheeler", devices=frozenset({"Mouse"}))
+        expected = {name: 0 for name in ("Keyboard", "Mouse", "Gamepad")}
+        for row in RESULT.binds:
+            if view.Filter("mod:Wheeler").accepts(row, RESULT) and view.device(row):
+                expected[view.device(row)] += 1
+        self.assertEqual(dict(view.device_counts(RESULT.binds, flt, RESULT)), expected)
+        self.assertEqual(dict(view.device_counts([], flt, RESULT)), dict.fromkeys(expected, 0))
 
     def test_conflicts_only_keeps_warnings_and_unpaired(self):
         got = self.ids(view.Filter(conflicts_only=True))

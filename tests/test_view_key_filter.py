@@ -103,7 +103,7 @@ class TestTextQueryInFilter(unittest.TestCase):
         self.assertEqual(ids(view.Filter("not now")), set())
 
     def test_leading_positional_signature_is_unchanged(self):
-        flt = view.Filter("jump", "Keyboard", False)
+        flt = view.Filter("jump", frozenset({"Keyboard"}), False)
         self.assertEqual(ids(flt), {1})
         self.assertEqual(flt.text, "jump")
 
@@ -125,7 +125,7 @@ class TestParseErrorInFilter(unittest.TestCase):
                 self.assertEqual(ids(view.Filter(text)), {b.id for b in BINDS})
 
     def test_other_filters_still_apply_alongside_an_error(self):
-        flt = view.Filter("key:d OR", device="Mouse")
+        flt = view.Filter("key:d OR", devices=frozenset({"Mouse"}))
         self.assertEqual(ids(flt), {B_MOUSE4.id})
         flt = view.Filter("(", modifiers=frozenset({"none"}))
         self.assertEqual(ids(flt), {1, 4, 6, 7, 8, 9})
@@ -179,17 +179,25 @@ class TestFilterKeys(unittest.TestCase):
 
     def test_keys_are_anded_with_device_and_conflicts_only(self):
         keys = frozenset({D_LABEL, F_LABEL, "Mouse 4"})
-        self.assertEqual(ids(view.Filter(device="Mouse", keys=keys)), {6})
+        self.assertEqual(ids(view.Filter(devices=frozenset({"Mouse"}), keys=keys)), {6})
         both = ids(view.Filter(conflicts_only=True, keys=keys))
         self.assertEqual(both, ids(view.Filter(conflicts_only=True)) & ids(view.Filter(keys=keys)))
 
     def test_all_pieces_together(self):
         flt = view.Filter(
-            "key:d OR key:f", "Keyboard", False, frozenset({"shift"}), frozenset({D_LABEL})
+            "key:d OR key:f",
+            frozenset({"Keyboard"}),
+            False,
+            frozenset({"shift"}),
+            frozenset({D_LABEL}),
         )
         self.assertEqual(ids(flt), {2, 3})
         flt = view.Filter(
-            "key:d OR key:f", "Keyboard", False, frozenset({"shift"}), frozenset({F_LABEL})
+            "key:d OR key:f",
+            frozenset({"Keyboard"}),
+            False,
+            frozenset({"shift"}),
+            frozenset({F_LABEL}),
         )
         self.assertEqual(ids(flt), {5})
 
@@ -224,7 +232,7 @@ class TestKeyCounts(unittest.TestCase):
     def test_counts_follow_text_and_device(self):
         got = dict(view.key_counts(BINDS, view.Filter("key:d"), EMPTY))
         self.assertEqual(got, {D_LABEL: 3})
-        got = dict(view.key_counts(BINDS, view.Filter(device="Mouse"), EMPTY))
+        got = dict(view.key_counts(BINDS, view.Filter(devices=frozenset({"Mouse"})), EMPTY))
         self.assertEqual(got, {"Mouse 4": 1})
 
     def test_the_keys_filter_itself_does_not_change_the_counts(self):
@@ -239,7 +247,7 @@ class TestKeyCounts(unittest.TestCase):
         self.assertEqual(got[D_LABEL], 3)
 
     def test_checked_key_hidden_by_other_filters_is_listed_with_zero(self):
-        flt = view.Filter(device="Mouse", keys=frozenset({D_LABEL}))
+        flt = view.Filter(devices=frozenset({"Mouse"}), keys=frozenset({D_LABEL}))
         got = dict(view.key_counts(BINDS, flt, EMPTY))
         self.assertEqual(got, {"Mouse 4": 1, D_LABEL: 0})
 
@@ -263,7 +271,7 @@ class TestModifierCounts(unittest.TestCase):
         )
         got = view.modifier_counts(BINDS, view.Filter("key:d"), EMPTY)
         self.assertEqual(got, [("Shift", 2), ("Ctrl", 1), ("Alt", 0), ("None", 1)])
-        got = view.modifier_counts(BINDS, view.Filter(device="Mouse"), EMPTY)
+        got = view.modifier_counts(BINDS, view.Filter(devices=frozenset({"Mouse"})), EMPTY)
         self.assertEqual(got, [("Shift", 0), ("Ctrl", 0), ("Alt", 0), ("None", 1)])
 
     def test_the_modifiers_filter_itself_does_not_change_the_counts(self):
@@ -532,7 +540,7 @@ class TestFilterKeyGroups(unittest.TestCase):
             names,
             [
                 "text",
-                "device",
+                "devices",
                 "conflicts_only",
                 "modifiers",
                 "keys",
@@ -576,7 +584,7 @@ class TestFilterKeyGroups(unittest.TestCase):
         g = groups("Letters")
         self.assertEqual(ids(view.Filter(key_groups=g, modifiers=frozenset({"shift"}))), {2, 3, 5})
         self.assertEqual(ids(view.Filter("key:d", key_groups=g)), {1, 2, 3})
-        self.assertEqual(ids(view.Filter(device="Mouse", key_groups=g)), set())
+        self.assertEqual(ids(view.Filter(devices=frozenset({"Mouse"}), key_groups=g)), set())
         both = ids(view.Filter(conflicts_only=True, key_groups=g))
         self.assertEqual(both, ids(view.Filter(conflicts_only=True)) & self.LETTERS)
 
@@ -584,7 +592,7 @@ class TestFilterKeyGroups(unittest.TestCase):
         self.assertEqual(ids(view.Filter("(", key_groups=groups("Mouse"))), {6})
 
     def test_all_six_fields_positionally(self):
-        flt = view.Filter("", "All", False, frozenset(), frozenset(), groups("Navigation"))
+        flt = view.Filter("", frozenset(), False, frozenset(), frozenset(), groups("Navigation"))
         self.assertEqual(ids(flt), {7})
 
 
@@ -609,7 +617,8 @@ class TestGroupCounts(unittest.TestCase):
             view.group_counts(BINDS, flt, EMPTY), [("Letters", 3), ("Modifier keys", 1)]
         )
         self.assertEqual(
-            view.group_counts(BINDS, view.Filter(device="Mouse"), EMPTY), [("Mouse", 1)]
+            view.group_counts(BINDS, view.Filter(devices=frozenset({"Mouse"})), EMPTY),
+            [("Mouse", 1)],
         )
         self.assertEqual(view.group_counts(BINDS, view.Filter("key:d"), EMPTY), [("Letters", 3)])
 
@@ -633,7 +642,7 @@ class TestGroupCounts(unittest.TestCase):
         self.assertEqual(dict(got)["Numbers"], 0)
 
     def test_a_checked_group_emptied_by_other_filters_is_listed_with_zero(self):
-        flt = view.Filter(device="Mouse", key_groups=groups("Letters"))
+        flt = view.Filter(devices=frozenset({"Mouse"}), key_groups=groups("Letters"))
         self.assertEqual(view.group_counts(BINDS, flt, EMPTY), [("Letters", 0), ("Mouse", 1)])
 
     def test_a_group_count_is_the_sum_of_its_keys_counts(self):
@@ -732,11 +741,11 @@ class TestGroupedKeyCounts(unittest.TestCase):
         )
 
     def test_device_filter_keeps_the_label_under_the_matching_group_only(self):
-        got = self.grouped(view.Filter(device="Gamepad"))
+        got = self.grouped(view.Filter(devices=frozenset({"Gamepad"})))
         self.assertEqual(got, [("Gamepad", 1, [("A", 1)])])
 
     def test_keyboard_device_drops_the_gamepad_group(self):
-        got = self.grouped(view.Filter(device="Keyboard"))
+        got = self.grouped(view.Filter(devices=frozenset({"Keyboard"})))
         self.assertEqual(got, [("Letters", 2, [("A", 1), ("G", 1)])])
 
     def test_text_filter_excluding_the_keyboard_bind(self):
@@ -754,7 +763,7 @@ class TestGroupedKeyCounts(unittest.TestCase):
         self.assertNotIn(("G", 1), got["Gamepad"])
 
     def test_group_counts_match_group_counts(self):
-        flt = view.Filter(device="Keyboard")
+        flt = view.Filter(devices=frozenset({"Keyboard"}))
         got = [(g, n) for g, n, _ in self.grouped(flt)]
         self.assertEqual(got, view.group_counts(self.SAME, flt, EMPTY))
 
@@ -764,7 +773,7 @@ class TestGroupedKeyCounts(unittest.TestCase):
         self.assertEqual(self.grouped(flt), plain)
 
     def test_a_checked_group_with_no_match_is_listed_with_zero(self):
-        flt = view.Filter(device="Gamepad", key_groups=frozenset({"Letters"}))
+        flt = view.Filter(devices=frozenset({"Gamepad"}), key_groups=frozenset({"Letters"}))
         self.assertEqual(self.grouped(flt), [("Letters", 0, []), ("Gamepad", 1, [("A", 1)])])
 
     def test_a_checked_stale_key_is_listed_under_other_with_zero(self):
@@ -774,7 +783,7 @@ class TestGroupedKeyCounts(unittest.TestCase):
         self.assertEqual(got[:-1], self.grouped())
 
     def test_a_checked_key_already_listed_is_not_repeated_under_other(self):
-        flt = view.Filter(device="Gamepad", keys=frozenset({"A"}))
+        flt = view.Filter(devices=frozenset({"Gamepad"}), keys=frozenset({"A"}))
         self.assertEqual(self.grouped(flt), [("Gamepad", 1, [("A", 1)])])
 
     def test_keys_sort_casefold(self):

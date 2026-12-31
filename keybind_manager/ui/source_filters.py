@@ -1,4 +1,4 @@
-"""Reusable checklist of winning source kinds or Set in provenance."""
+"""Reusable filter checklist with marginal counts."""
 
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ class SourceFacet(QWidget):
         layout.addLayout(buttons)
 
     def checked(self) -> frozenset[str]:
-        """Return the exact source kind or provenance values selected."""
+        """Return the exact values selected."""
         return frozenset(self._checked)
 
     def set_checked(self, values: Iterable[str]) -> None:
