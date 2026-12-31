@@ -1,19 +1,18 @@
 # In-game keybind viewer
 
-Press **F11** by default to look up an action or key combination in Skyrim. The viewer shows effective bindings found by MO2. With the unreleased save-aware viewer (#107), this may include supported assignments from an explicitly selected save. The snapshot identifies its source independently of Skyrim's current loaded save. The viewer is read-only. [Issue #36](https://github.com/glitchwerks/mo2-keybind-manager/issues/36) covers browsing. Live input monitoring is tracked in [#37](https://github.com/glitchwerks/mo2-keybind-manager/issues/37).
+Press **F11** by default to look up an action or key combination in Skyrim. The viewer shows effective bindings found by MO2. With the save-aware viewer (#107), this may include supported assignments from an explicitly selected save. The snapshot identifies its source independently of Skyrim's current loaded save. The viewer is read-only. [Issue #36](https://github.com/glitchwerks/mo2-keybind-manager/issues/36) covers browsing. Live input monitoring is tracked in [#37](https://github.com/glitchwerks/mo2-keybind-manager/issues/37).
 
 ## Released plugin and optional viewer
 
-The released 1.7.0 MO2 plugin includes the profile-only exporter for viewer
-0.2.0. The unreleased schema 2 exporter requires the 0.3.0 viewer described
-under Local builds.
+The 1.8.0 MO2 plugin includes the schema 2 save-aware exporter for viewer 0.3.0.
+The earlier 1.7.0 plugin and viewer 0.2.0 supported profile-only exports.
 See [installation](../../README.md#install) and #53.
 
 1. Install **Magelight UI 1.12.0 or newer** with its runtime requirements for your game. For Skyrim SE 1.5.97, use SKSE64 and the SE Address Library. See [host requirements](https://github.com/Severause/MagelightUI#requirements) and [file reads](https://github.com/Severause/MagelightUI/blob/main/docs/MANIFEST.md#reading-files) (fetched 2026-12-20).
-2. Close MO2 and extract **keybind-manager-1.7.0.zip** into its plugins directory. Restart MO2 and confirm the plugin version in the dialog. The plugin serves the profiles in that instance (#69, `keybind_manager/plugin_tools.py:L183-L245`).
-3. Install **keybind-viewer-magelight-0.2.0.zip** as a mod. Keep the top-level Magelight folder directly under virtual Data, even if MO2 warns about the folder. Enable the companion in the desired profile. It has no ESP (`tools/package_viewer.py:L22-L31`, [manifest layout](https://github.com/Severause/MagelightUI/blob/main/docs/MANIFEST.md), fetched 2026-12-20).
+2. Close MO2 and extract **keybind-manager-1.8.0.zip** into its plugins directory. Restart MO2 and confirm the plugin version in the dialog. The plugin serves the profiles in that instance (#69, `keybind_manager/plugin_tools.py:L183-L245`).
+3. Install **keybind-viewer-magelight-0.3.0.zip** as a mod. Keep the top-level Magelight folder directly under virtual Data, even if MO2 warns about the folder. Enable the companion in the desired profile. It has no ESP (`tools/package_viewer.py:L22-L31`, [manifest layout](https://github.com/Severause/MagelightUI/blob/main/docs/MANIFEST.md), fetched 2026-12-20).
 4. Open **Tools → Keybind Manager → Viewer key…** to check F11 or choose another key. The picker checks the full dialog scan, including hidden contexts, hidden mods, modifiers and supported saved assignments. **Save anyway** accepts a potential overlap. The launcher key and other explicit Magelight assignments are reserved. Choose **Launcher only** to disable the direct shortcut. If the launcher key is disabled, this requires enabled gamepad input and a valid launcher chord (#77, `keybind_manager/ui/dialog.py:L526-L535`, `keybind_manager/viewer_key.py:L31-L71`).
-5. Launch SKSE or Nolvus Launcher from MO2. Check the profile and UTC export time in the viewer. Refresh rereads the export. Relaunch through MO2 to rescan. With the released plugin, the scan is profile-only.
+5. Launch SKSE or Nolvus Launcher from MO2. Check the profile and UTC export time in the viewer. Refresh rereads the export. Relaunch through MO2 to rescan. An explicitly published save is refreshed when it remains valid; otherwise the launch uses profile-only data.
 
 **Shortcut scope.** Saving updates the viewer entry in `SKSE/Magelight.json` under the game's Documents folder. The picker shows the full path and rejects a save if the settings changed while it was open. This affects every profile sharing that file on the next launch. When only a packaged settings file exists, the picker copies its settings into Documents before applying the change. To roll back, restore the old shortcut, disable the companion and restore the previous plugin with MO2 closed. See `keybind_manager/plugin_tools.py:L247-L260`, `keybind_manager/viewer_key.py:L74-L93` and [Magelight settings](https://github.com/Severause/MagelightUI/blob/main/docs/TROUBLESHOOTING.md#magelightjson) (fetched 2026-12-20).
 
@@ -29,8 +28,8 @@ creates three files in `dist/` (`tools/package_viewer.py:L16-L68`,
 
 | File | Purpose |
 | --- | --- |
-| `keybind-viewer-magelight-0.3.0.zip` | The unreleased viewer mod, versioned by its manifest. |
-| `keybind-manager-exporter-0.3.0.zip` | A copy of the matching unreleased plugin stamped `magelight-0.3.0` for testing. If testing this build, back up the regular plugin outside MO2's plugins directory and replace it with this copy while MO2 is closed. |
+| `keybind-viewer-magelight-0.3.0.zip` | The viewer mod, versioned by its manifest. |
+| `keybind-manager-exporter-0.3.0.zip` | A copy of the matching plugin stamped `magelight-0.3.0` for testing. If testing this build, back up the regular plugin outside MO2's plugins directory and replace it with this copy while MO2 is closed. |
 | `keybind-viewer-preview.html` | Standalone browser preview with synthetic golden-profile data. It can exercise browsing without a game or live profile. |
 
 ### Publish a save snapshot
