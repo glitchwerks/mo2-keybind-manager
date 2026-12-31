@@ -1881,6 +1881,63 @@ class TestDialog(unittest.TestCase):
             self.assertIsNone(revision)
             self.assertFalse(any(row.source.set_in is SetIn.SAVE for row in result.binds))
 
+    def test_browser_viewer_uses_current_scan_and_selected_save_independent_of_companion(self):
+        from pathlib import Path
+
+        from keybind_manager.model import SetIn
+
+        from .helpers import TempTree
+        from .test_plugin_defaults import BASE, plugin
+        from .test_save_keys import save_bytes
+
+        with TempTree({BASE: plugin(), "saves/Hero.ess": save_bytes(33)}) as root:
+            path = str(Path(root, "saves/Hero.ess"))
+            destination = Path(root, "viewer.html")
+            export = unittest.mock.Mock(return_value=destination)
+            d = self.open(
+                root=root,
+                load_order=("OBody.esp",),
+                saves=lambda: [path],
+                export_browser=export,
+            )
+            self.shown(d)
+            wait_for(d.open_browser_button.isEnabled, "profile-only browser viewer")
+            self.assertFalse(d.publish_viewer_button.isVisible())
+            with unittest.mock.patch(
+                "keybind_manager.ui.dialog.QDesktopServices.openUrl", return_value=True
+            ) as url:
+                d.open_browser_button.trigger()
+            url.assert_called_once()
+            self.assertEqual(
+                export.call_args.args, (d._full, "", d._hidden, d._hidden_mods, None, None)
+            )
+            self.choose_save(d, path)
+            self.assertFalse(d.open_browser_button.isEnabled())
+            self.assertFalse(d.export_browser_button.isEnabled())
+            wait_for(d.export_browser_button.isEnabled, "selected-save browser viewer")
+            with (
+                unittest.mock.patch(
+                    "keybind_manager.ui.dialog.QFileDialog.getSaveFileName",
+                    return_value=(str(destination), ""),
+                ),
+                unittest.mock.patch.object(QMessageBox, "information"),
+            ):
+                d.export_browser_button.trigger()
+            result, selected, _, _, revision, target = export.call_args.args
+            self.assertEqual(selected, path)
+            self.assertEqual(revision, d._scan_save_revision)
+            self.assertIsNotNone(revision)
+            self.assertEqual(target, destination)
+            self.assertTrue(any(row.source.set_in is SetIn.SAVE for row in result.binds))
+            with open(path, "ab") as file:
+                file.write(b"changed")
+            export.reset_mock()
+            with unittest.mock.patch.object(QMessageBox, "warning") as warning:
+                d.open_browser_button.trigger()
+            warning.assert_called_once()
+            self.assertIn("Rescan", warning.call_args.args[-1])
+            export.assert_not_called()
+
     def test_publish_viewer_requires_rescan_when_selected_file_changes(self):
         from pathlib import Path
 

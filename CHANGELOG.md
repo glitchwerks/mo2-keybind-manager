@@ -12,6 +12,9 @@ All notable changes to this project are documented here. This project adheres to
   coverage, including supported Papyrus/MCM and co-save bindings. Refresh on
   launch from the selected profile and fall back safely for a changed or
   unavailable save. Requires the matching Magelight viewer 0.3.0 (#107).
+- Open or export the current scan as a standalone offline HTML keybind
+  viewer, including selected-save assignments and coverage. Browse or import
+  compatible local viewer snapshots from a desktop browser (#108).
 
 ### Changed
 
