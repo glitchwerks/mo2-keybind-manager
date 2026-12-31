@@ -96,7 +96,7 @@ from .paint import make_icon
 from .save_browser import SaveBrowserDialog
 from .sidebar import ContextSidebar, ModList
 from .source_filters import SourceFacet
-from .widgets import DetailPane, DiamondDivider, KeysPopup, SegmentedControl
+from .widgets import DetailPane, DiamondDivider, KeysPopup
 
 # Workers still running when their dialog closed: kept alive until they finish,
 # so closing never blocks MO2 and a running QThread is never destroyed.
@@ -409,8 +409,9 @@ class KeybindDialog(QDialog):
         help_btn.setToolTip("Search syntax help")
         help_btn.clicked.connect(self._show_query_help)
         controls.addWidget(help_btn)
-        self.device = SegmentedControl(view.DEVICES, "All")
-        self.device.changed.connect(lambda _: self._refresh())
+        self.device = SourceFacet("Device")
+        self.device.set_counts([(name, 0) for name in view.DEVICES])
+        self.device.changed.connect(self._refresh)
         self.keys_popup = KeysPopup(self, embedded=True)
         self.keys_popup.changed.connect(lambda *_: self._keys_changed())
         self.add_filter_button = QPushButton("Add filter…")
@@ -512,8 +513,8 @@ class KeybindDialog(QDialog):
         if self.modifiers:
             label = view.keys_button_tip((), self.modifiers)
             facets.append(("modifiers", label, label, "Keys"))
-        if self.device.value() != "All":
-            label = f"Device: {self.device.value()}"
+        if self.devices:
+            label = f"Device: {', '.join(name for name in view.DEVICES if name in self.devices)}"
             facets.append(("device", label, label, "Device"))
         if self._category:
             label = self.pills[self._category].text()
@@ -587,7 +588,7 @@ class KeybindDialog(QDialog):
         elif facet == "modifiers":
             self.keys_popup.set_checked(self.key_filter, (), self.key_groups)
         elif facet == "device":
-            self.device.set_value("All")
+            self.device.set_checked(())
         elif facet == "finding":
             self._set_category("")
         elif facet == "issues":
@@ -612,7 +613,7 @@ class KeybindDialog(QDialog):
             self._query_committed = False
             self.sidebar.select(view.ALL_KEY)
             self.keys_popup.set_checked((), (), ())
-            self.device.set_value("All")
+            self.device.set_checked(())
             self.conflicts_only.setChecked(False)
             self.source_facet.set_checked(())
             self.set_in_facet.set_checked(())
@@ -629,6 +630,10 @@ class KeybindDialog(QDialog):
     @property
     def key_groups(self) -> frozenset[str]:
         return self.keys_popup.checked_groups()
+
+    @property
+    def devices(self) -> frozenset[str]:
+        return self.device.checked()
 
     @property
     def sources(self) -> frozenset[str]:
@@ -669,6 +674,7 @@ class KeybindDialog(QDialog):
         ]
         tree = view.grouped_key_counts(binds, flt, self.result)
         self.keys_popup.set_counts(tree, view.modifier_counts(binds, flt, self.result))
+        self.device.set_counts(view.device_counts(binds, flt, self.result))
         self.source_facet.set_counts(view.source_counts(binds, flt, self.result))
         self.set_in_facet.set_counts(view.set_in_counts(binds, flt, self.result))
 
@@ -1346,7 +1352,7 @@ class KeybindDialog(QDialog):
     def current_filter(self) -> view.Filter:
         return view.Filter(
             self._query_text(),
-            self.device.value(),
+            self.devices,
             self.conflicts_only.isChecked(),
             self.modifiers,
             self.key_filter,
@@ -1727,7 +1733,7 @@ class KeybindDialog(QDialog):
         if geometry:
             self.restoreGeometry(QByteArray.fromHex(geometry.encode("ascii")))
         self.grouping.setCurrentText(self._store.get("group_by", "Key"))
-        self.device.set_value(self._store.get("device", "All"))
+        self.device.set_checked(set(self._store_names("device")) & set(view.DEVICES))
         self.keys_popup.set_checked(
             self._store.get("key_filter", None) or (),
             self._store_names("modifiers"),
@@ -1752,7 +1758,7 @@ class KeybindDialog(QDialog):
         self._store.set("assume_defaults", "1" if self.assume_defaults.isChecked() else "")
         self._store.set("geometry", bytes(self.saveGeometry().toHex()).decode("ascii"))
         self._store.set("group_by", self.grouping.currentText())
-        self._store.set("device", self.device.value())
+        self._store.set("device", " ".join(name for name in view.DEVICES if name in self.devices))
         self._store.set("key_filter", sorted(self.key_filter))
         self._store.set("key_groups", sorted(self.key_groups))
         self._store.set("source_filters", sorted(self.sources))

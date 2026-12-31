@@ -73,7 +73,7 @@ class TestSourceFilters(unittest.TestCase):
             self.ids(
                 sources=frozenset({"Papyrus keymap", "SKSE plugin"}),
                 set_ins=frozenset({"Save game", "Mod file"}),
-                device="Keyboard",
+                devices=frozenset({"Keyboard"}),
                 text="owner",
             ),
             {1, 4},

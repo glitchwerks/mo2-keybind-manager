@@ -72,7 +72,13 @@ def open_filters(dialog, tab):
 
 def click_device(dialog, device):
     open_filters(dialog, "Device")
-    click(dialog.device.buttons[device])
+    if dialog.devices:
+        click(dialog.device.clear_button)
+    if device != "All":
+        tree = dialog.device.tree
+        (item,) = tree.findItems(device, Qt.MatchFlag.MatchExactly)
+        tree.setCurrentItem(item)
+        QTest.keyClick(tree, Qt.Key.Key_Space)
     dialog.filter_panel.close()
     QApplication.processEvents()
 
@@ -357,7 +363,7 @@ class TestDialog(unittest.TestCase):
         d = self.shown(self.open())
         d.set_key_filter(["G"])
         d.filter_box.setText("mod:animation")
-        d.device.set_value("Keyboard")
+        d.device.set_checked({"Keyboard"})
         click(d.pills["overlaps"])
         self.assertEqual(self.binds(d), ["Open Animation Replacer"])
         self.click_row(d, self.MENU_MOD)
@@ -377,7 +383,7 @@ class TestDialog(unittest.TestCase):
         click(d.pills["overlaps"])
         self.assertEqual(d.key_filter, {"F"})
         self.assertEqual(d.filter_box.text(), "mod:animation")
-        self.assertEqual(d.device.value(), "Keyboard")
+        self.assertEqual(d.devices, {"Keyboard"})
 
     def test_grouped_by_key_conflicts_first(self):
         d = self.open()
@@ -1046,7 +1052,7 @@ class TestDialog(unittest.TestCase):
         self.assertFalse(d.filter_box.property("queryError"))
         self.assertEqual(d.sidebar.selection, view.EMPTY_SELECTION)
         self.assertEqual(d.key_filter | d.key_groups | d.modifiers, set())
-        self.assertEqual(d.device.value(), "All")
+        self.assertEqual(d.devices, set())
         self.assertFalse(d.conflicts_only.isChecked())
         self.assertFalse(d.pills["conflicts"].isChecked())
         self.assertTrue(d.assume_defaults.isChecked())
@@ -1055,6 +1061,60 @@ class TestDialog(unittest.TestCase):
         self.assertIn("Wheeler", d.selection_text.toolTip())
         self.assertEqual((d.result, d.pills["conflicts"].text(), d.selected_save), before)
         self.assertEqual(len(self.binds(d)), len(d.result.binds))
+
+    def test_device_checklist_combines_choices_and_restores_them(self):
+        store = MemoryStore({"device": "Keyboard"})
+        d = self.shown(self.open(store))
+        self.assertEqual(d.devices, {"Keyboard"})
+        open_filters(d, "Device")
+        tree = d.device.tree
+        self.assertEqual(tree.topLevelItemCount(), 3)
+        counts = {
+            tree.topLevelItem(i).text(0): int(tree.topLevelItem(i).text(1))
+            for i in range(tree.topLevelItemCount())
+        }
+        self.assertEqual(
+            counts, dict(view.device_counts(d.result.binds, d.current_filter(), d.result))
+        )
+        (mouse,) = tree.findItems("Mouse", Qt.MatchFlag.MatchExactly)
+        tree.setCurrentItem(mouse)
+        QTest.keyClick(tree, Qt.Key.Key_Space)
+        self.assertEqual(d.devices, {"Keyboard", "Mouse"})
+        self.assertEqual(
+            counts,
+            {
+                tree.topLevelItem(i).text(0): int(tree.topLevelItem(i).text(1))
+                for i in range(tree.topLevelItemCount())
+            },
+        )
+        self.assertEqual(
+            set(d.model.rows), {b.id for b in d.result.binds if view.device(b) in d.devices}
+        )
+        self.assertIn("Keyboard, Mouse", chip(d, "device").toolTip())
+        d.filter_panel.close()
+        previous = d.result
+        click(d.rescan_btn)
+        wait_for(lambda: d.result is not previous, "device filter rescan")
+        self.assertEqual(d.devices, {"Keyboard", "Mouse"})
+        d.close()
+        reopened = self.shown(self.open(store))
+        self.assertEqual(reopened.devices, {"Keyboard", "Mouse"})
+        click(chip(reopened, "device", remove=True))
+        self.assertEqual(reopened.devices, set())
+        self.assertEqual(set(reopened.model.rows), {b.id for b in reopened.result.binds})
+
+    def test_device_settings_migrate_legacy_all_unknown_and_list_values(self):
+        for stored, expected in (
+            ("All", set()),
+            ("Unrecognized", set()),
+            (["Mouse", "Gamepad", "All"], {"Mouse", "Gamepad"}),
+        ):
+            with self.subTest(stored=stored):
+                store = MemoryStore({"device": stored})
+                d = self.open(store)
+                self.assertEqual(d.devices, expected)
+                d.reject()
+                self.assertEqual(set(store.get("device", "").split()), expected)
 
     def test_issues_chip_focuses_its_checkbox_without_editing_the_finding(self):
         d = self.shown(self.open())
@@ -2483,7 +2543,7 @@ class TestDialog(unittest.TestCase):
             for active in (True, False):
                 self.assertEqual(d.pills["overlaps"].isChecked(), active)
                 self.assertEqual(d.filter_box.text(), "mod:ENB")
-                self.assertEqual(d.device.value(), "Keyboard")
+                self.assertEqual(d.devices, {"Keyboard"})
                 self.assertEqual(d.key_filter, {"Home"})
                 self.assertEqual(d.modifiers, {"shift"})
                 self.assertEqual(self.binds(d), ["ENB"])
@@ -2755,7 +2815,7 @@ class TestDialog(unittest.TestCase):
 
         def snapshot(dialog):
             return (
-                dialog.device.value(),
+                dialog.devices,
                 dialog.grouping.currentText(),
                 dialog.key_filter,
                 dialog.key_groups,
@@ -2773,7 +2833,7 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(
             start,
             (
-                "Keyboard",
+                {"Keyboard"},
                 "Mod",
                 {"G"},
                 set(),
@@ -2968,7 +3028,7 @@ class TestKeyFilterDialog(unittest.TestCase):
             with self.subTest(key=key):
                 d = self.open_search_with_saves()
                 try:
-                    d.device.set_value("Keyboard")
+                    d.device.set_checked({"Keyboard"})
                     d._refresh()
                     before = self.binds(d)
                     result = d.result
@@ -2986,7 +3046,7 @@ class TestKeyFilterDialog(unittest.TestCase):
                     click(chip(d, "query", remove=True))
                     self.assertIsNone(chip(d, "query"))
                     self.assertEqual(d.filter_box.text(), "")
-                    self.assertEqual(d.device.value(), "Keyboard")
+                    self.assertEqual(d.devices, {"Keyboard"})
                     self.assertIsNotNone(chip(d, "device"))
                     self.assertEqual(self.binds(d), before)
                     self.assertIs(d.result, result)
@@ -4018,7 +4078,7 @@ class TestSharedKeyLabelPopup(unittest.TestCase):
 
     def test_gamepad_device_lists_a_under_gamepad_only(self):
         dialog = self.shared_dialog()
-        dialog.device.set_value("Gamepad")
+        dialog.device.set_checked({"Gamepad"})
         dialog._refresh()
         under = self.keys_under(dialog)
         self.assertIn("A", under["Gamepad"])

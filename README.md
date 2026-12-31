@@ -27,7 +27,9 @@ additional saved-key discovery, unified browsing filters and source provenance f
    Press **Enter** to commit a valid query to a removable filter chip.
 2. Use **Add filter → Scope** to pick a context or mod. Global rows can still
    appear because they can conflict with that mod. Select a summary count or
-   add a device, Source or Set in filter to narrow further. Active filter chips let you inspect
+   add a Device, Source or Set in filter to narrow further. Check one or more
+   devices to include their bindings. With no devices checked, all rows are eligible.
+   Active filter chips let you inspect
    or remove each choice. **Clear filters** restores the visible results.
 3. Open **Visibility** to hide contexts or mods and recalculate conflicts.
    Browsing filters leave summary counts intact.

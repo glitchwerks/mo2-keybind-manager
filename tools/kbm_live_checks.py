@@ -99,7 +99,7 @@ def _opened(make, settings, guard):
 def _choices(d):
     """Compare actual controls on reopen, including transient defaults."""
     return (
-        d.device.value(),
+        d.devices,
         d.grouping.currentText(),
         d.filter_box.text(),
         d.key_filter,
@@ -373,6 +373,16 @@ def _press(widget, key):
         QCoreApplication.sendEvent(widget, event)
 
 
+def _check_device(d, name):
+    """Select a device through its checklist row and keyboard interaction."""
+    from PyQt6.QtCore import Qt
+
+    tree = d.device.tree
+    (item,) = tree.findItems(name, Qt.MatchFlag.MatchExactly)
+    tree.setCurrentItem(item)
+    _press(tree, Qt.Key.Key_Space)
+
+
 def _table_groups(d, report):
     """Exercise folded headers and their rendered conflict bands in the actual host."""
     from PyQt6.QtCore import QEventLoop, QItemSelectionModel, Qt
@@ -522,7 +532,15 @@ def _unified_browsing(d, report):
 
     d.open_filters("Device")
     device = next(b.chord.device for b in d.result.binds if b.chord is not None)
-    d.device.buttons[device].click()
+    _check_device(d, device)
+    other = next(name for name in view.DEVICES if name != device)
+    _check_device(d, other)
+    require(d.devices == {device, other}, "Multiple device selection did not persist")
+    require(
+        set(d.model.rows)
+        == {b.id for b in d.result.binds if b.id in expected and view.device(b) in d.devices},
+        "Multiple device selections did not combine as alternatives",
+    )
     d.filter_panel.done_button.click()
     QApplication.processEvents()
     facet_chips = {b.property("facet") for b in d.chip_row.findChildren(QPushButton, "filterChip")}
@@ -540,9 +558,7 @@ def _unified_browsing(d, report):
         remove.isVisible() and not remove.size().isEmpty(), "Device removal control has no size"
     )
     remove.click()
-    require(
-        d.device.value() == "All" and set(d.model.rows) == expected, "Device removal changed scope"
-    )
+    require(not d.devices and set(d.model.rows) == expected, "Device removal changed scope")
 
     require(d.save_button.isEnabled(), "Save browser control is not available")
     query = "modifier:none"
@@ -711,7 +727,7 @@ def _rescan(d, report, guard):
     choice = next((by_id[i] for i in d.model.rows), None)
     if choice:
         d.open_filters("Device")
-        d.device.buttons[choice.chord.device].click()
+        _check_device(d, choice.chord.device)
         d.filter_panel.done_button.click()
         d.set_key_filter([key_parts(choice)[1]])
         require(choice.id in d.model.rows, "Combined filter lost conflict")
@@ -730,7 +746,7 @@ def _rescan(d, report, guard):
     )
     d.set_key_filter([])
     d.open_filters("Device")
-    d.device.buttons["All"].click()
+    d.device.clear_button.click()
     d.filter_panel.done_button.click()
     require(len(d.model.rows) == report["baseline"]["binds"], "Could not clear combined filters")
     report["filtered_rescan"] = "pass"
