@@ -43,6 +43,14 @@ RENDERER_DLLS = (
     "Qt6QmlModels.dll",
     "Qt6OpenGL.dll",
 )
+RENDERER_RESOURCES = (
+    "icudtl.dat",
+    "qtwebengine_resources.pak",
+    "qtwebengine_devtools_resources.pak",
+    "qtwebengine_resources_100p.pak",
+    "qtwebengine_resources_200p.pak",
+    "v8_context_snapshot.bin",
+)
 ADAPTER = """"use strict";
 const snapshotChannel = new Promise((resolve, reject) => {
   if (typeof QWebChannel === "undefined" || !window.qt?.webChannelTransport) {
@@ -115,6 +123,28 @@ def stage_renderer(install, dest):
     return hashes
 
 
+def stage_renderer_resources(install, dest):
+    """Co-locate the matching host's resources and locale packs with the renderer."""
+    locale = Path("translations/qtwebengine_locales")
+    files = [Path("resources") / name for name in RENDERER_RESOURCES]
+    locales = sorted((install / locale).glob("*.pak"))
+    if not locales:
+        raise ConfigurationError("Installed renderer locale packs missing")
+    files.extend(locale / path.name for path in locales)
+    hashes = {}
+    for relative in files:
+        source = install / relative
+        target = dest / relative
+        if not source.is_file() or source.is_symlink():
+            raise ConfigurationError(f"Missing installed renderer resource: {relative}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+        hashes[relative.as_posix()] = sha256(source)
+        if sha256(target) != hashes[relative.as_posix()]:
+            raise ConfigurationError(f"Staged renderer resource mismatch: {relative}")
+    return hashes
+
+
 def prepare_page(assets, dest):
     """Stage unmodified canonical scripts, stylesheet and fonts; adapt HTML only."""
     for name in ("viewer.js", "viewer.css"):
@@ -179,6 +209,15 @@ def preferences(ini):
     return sorted(
         line for line in ini.read_bytes().splitlines() if line.startswith(b"Keybind%20Manager\\")
     )
+
+
+def mo2_command(exe, instance, profile):
+    """Omit the named-instance option for a portable installation."""
+    command = [str(exe)]
+    if instance:
+        command.extend(("--instance", instance))
+    command.extend(("--profile", profile))
+    return command
 
 
 @contextmanager
@@ -277,9 +316,16 @@ def execute(args, report):
             renderer = folder / "renderer"
             renderer.mkdir()
             report["renderer_sha256"] = stage_renderer(install, renderer)
+        resources = install
+        if args.stage_renderer_resources:
+            if not args.stage_renderer:
+                raise ConfigurationError("Resource staging requires --stage-renderer")
+            report["renderer_resources_sha256"] = stage_renderer_resources(install, renderer)
+            resources = renderer
         env["QTWEBENGINEPROCESS_PATH"] = str(renderer / "QtWebEngineProcess.exe")
-        env["QTWEBENGINE_RESOURCES_PATH"] = str(install / "resources")
-        env["QTWEBENGINE_LOCALES_PATH"] = str(install / "translations/qtwebengine_locales")
+        env["QTWEBENGINE_RESOURCES_PATH"] = str(resources / "resources")
+        env["QTWEBENGINE_LOCALES_PATH"] = str(resources / "translations/qtwebengine_locales")
+        env["QT_FORCE_STDERR_LOGGING"] = "1"
         env["QTWEBENGINE_CHROMIUM_FLAGS"] = "--enable-logging=stderr"
         env["QT_LOGGING_RULES"] = "qt.webenginecontext.debug=true"
         idle()
@@ -289,7 +335,7 @@ def execute(args, report):
             log_path = folder / "process.log"
             with log_path.open("xb") as log:
                 process = subprocess.Popen(
-                    [str(exe), "--instance", args.instance, "--profile", args.profile],
+                    mo2_command(exe, args.instance, args.profile),
                     cwd=install,
                     env=env,
                     stdout=log,
@@ -347,6 +393,7 @@ def main():
     parser.add_argument("--timeout", type=float, default=600)
     parser.add_argument("--live-scan", action="store_true")
     parser.add_argument("--stage-renderer", action="store_true")
+    parser.add_argument("--stage-renderer-resources", action="store_true")
     args = parser.parse_args()
     if args.report.exists() or args.report.with_suffix(".png").exists():
         parser.error("Report and screenshot destinations must not exist")

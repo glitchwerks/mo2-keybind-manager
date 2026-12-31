@@ -26,6 +26,7 @@ REQUIRED_CHECKS = (
     "snapshot",
     "fonts",
     "search",
+    "keyboard_focus",
     "device",
     "context",
     "mod",
@@ -86,7 +87,7 @@ def installed_target(org):
 def load_webengine(folder, report):
     """Load only the two staged extensions using MO2's own Qt and PyQt runtime."""
     import PyQt6
-    from PyQt6 import QtCore, QtWebChannel
+    from PyQt6 import QtCore, QtGui, QtWebChannel
 
     require(folder.is_dir() and not folder.is_symlink(), "Invalid binding directory")
     require(
@@ -103,6 +104,10 @@ def load_webengine(folder, report):
         "qt_compile": QtCore.QT_VERSION_STR,
         "pyqt": QtCore.PYQT_VERSION_STR,
         "webchannel": QtWebChannel.__file__,
+        "share_opengl_contexts": QtCore.QCoreApplication.testAttribute(
+            QtCore.Qt.ApplicationAttribute.AA_ShareOpenGLContexts
+        ),
+        "global_opengl_share_context": QtGui.QOpenGLContext.globalShareContext() is not None,
     }
     install = Path(QtCore.QCoreApplication.applicationFilePath()).resolve().parent
     native = install / "dlls"
@@ -140,11 +145,13 @@ def checkpoint(folder, report, stage):
 
 def run_webview(parent, folder, snapshot, report, screenshot=None):
     """Exercise the real in-process Chromium page and its narrow WebChannel."""
-    from PyQt6 import QtCore, QtWebChannel, QtWidgets, sip
+    from PyQt6 import QtCore, QtGui, QtWebChannel, QtWidgets, sip
 
     core, widgets = load_webengine(folder / "bindings", report)
     checkpoint(folder, report, "bindings imported")
     page_dir = folder / "page"
+    denied_resource = page_dir / "probe-denied.js"
+    denied_resource.write_text("window.deniedResourceExecuted = true;", encoding="utf-8")
     entry = QtCore.QUrl.fromLocalFile(str(page_dir / "index.html"))
     local_urls = {QtCore.QUrl.fromLocalFile(str(page_dir / f)).toString() for f in PAGE_FILES}
     permitted = local_urls | {
@@ -372,6 +379,25 @@ def run_webview(parent, folder, snapshot, report, screenshot=None):
         require(rows(page) == len(data), "Reset did not restore rows")
         checks["search"] = True
 
+        dialog, _, _, (view, _, _, _) = parts
+        dialog.activateWindow()
+        view.setFocus()
+        wait_ms(100)
+        focus = view.focusProxy() or view
+
+        def key_click(key, text=""):
+            for kind in (QtCore.QEvent.Type.KeyPress, QtCore.QEvent.Type.KeyRelease):
+                event = QtGui.QKeyEvent(kind, key, QtCore.Qt.KeyboardModifier.NoModifier, text)
+                QtCore.QCoreApplication.sendEvent(focus, event)
+
+        key_click(QtCore.Qt.Key.Key_Slash, "/")
+        wait_until(page, "document.activeElement === document.querySelector('#query')")
+        key_click(QtCore.Qt.Key.Key_Return, "\r")
+        wait_until(page, "document.querySelector('#mods').contains(document.activeElement)")
+        key_click(QtCore.Qt.Key.Key_Right)
+        wait_until(page, "document.activeElement === document.querySelector('#list')")
+        checks["keyboard_focus"] = True
+
         for check, key, selector in (
             ("device", "device", "#devices button"),
             ("context", "context", "#choices button"),
@@ -441,6 +467,22 @@ def run_webview(parent, folder, snapshot, report, screenshot=None):
             not page.acceptNavigationRequest(QtCore.QUrl("https://example.invalid/"), kind, True),
             "External navigation allowed",
         )
+        blocked_before = requests["blocked"]
+        denied_url = QtCore.QUrl.fromLocalFile(str(denied_resource)).toString()
+        js(
+            page,
+            f"""
+            (() => {{
+              const script = document.createElement('script');
+              script.src = {json.dumps(denied_url)};
+              script.onerror = () => window.deniedResourceFailed = true;
+              document.head.appendChild(script);
+            }})()
+            """,
+        )
+        wait_until(page, "window.deniedResourceFailed === true")
+        require(requests["blocked"] == blocked_before + 1, "Unexpected blocked resource count")
+        require(not js(page, "window.deniedResourceExecuted === true"), "Denied script executed")
         checks["url_policy"] = True
     finally:
         close_view(parts)

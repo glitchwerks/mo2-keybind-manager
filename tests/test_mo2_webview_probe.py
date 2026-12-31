@@ -11,6 +11,16 @@ from tools import probe_mo2_webview as runner
 
 
 class ProbeTest(unittest.TestCase):
+    def test_mo2_command_distinguishes_portable_and_named_instances(self):
+        exe = Path("ModOrganizer.exe")
+        self.assertEqual(
+            runner.mo2_command(exe, "", "Synthetic"), [str(exe), "--profile", "Synthetic"]
+        )
+        self.assertEqual(
+            runner.mo2_command(exe, "Test Instance", "Synthetic"),
+            [str(exe), "--instance", "Test Instance", "--profile", "Synthetic"],
+        )
+
     def test_canonical_assets_preserved(self):
         with tempfile.TemporaryDirectory() as tmp:
             page = Path(tmp)
@@ -115,6 +125,21 @@ class ProbeTest(unittest.TestCase):
             self.assertEqual(set(hashes), {"QtWebEngineProcess.exe", "Qt6Core.dll"})
             self.assertEqual(hashes["Qt6Core.dll"], runner.sha256(install / "dlls/Qt6Core.dll"))
             self.assertEqual(hashes["Qt6Core.dll"], runner.sha256(stage / "Qt6Core.dll"))
+
+    def test_renderer_resources_copy_matches_installed_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            install, stage = root / "install", root / "stage"
+            files = [Path("resources") / name for name in runner.RENDERER_RESOURCES]
+            files.append(Path("translations/qtwebengine_locales/en-US.pak"))
+            for relative in files:
+                source = install / relative
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_bytes(relative.as_posix().encode())
+            hashes = runner.stage_renderer_resources(install, stage)
+            self.assertEqual(set(hashes), {path.as_posix() for path in files})
+            for relative in files:
+                self.assertEqual((install / relative).read_bytes(), (stage / relative).read_bytes())
 
 
 if __name__ == "__main__":
