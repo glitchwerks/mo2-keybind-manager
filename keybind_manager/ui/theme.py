@@ -263,6 +263,7 @@ QTreeView#contextSidebar {{ background: {panel}; border-top: {border}px solid {l
 QTabWidget#sidebarTabs::pane {{ border: 0; }}
 QTabWidget#sidebarTabs QTabBar::tab {{ background: {head}; color: {dim}; margin: 0;
   padding: {sp_s}px {sp_xs}px; border: 0; border-bottom: {focus_w}px solid {line}; }}
+QDialog#filterPanel QTabWidget#sidebarTabs QTabBar::tab {{ padding: {sp_s}px; }}
 QTabWidget#sidebarTabs QTabBar::tab:hover {{ background: {hover}; color: {bone}; }}
 QTabWidget#sidebarTabs QTabBar::tab:selected {{ background: {panel}; color: {gold_hi};
   border-bottom-color: {gold}; }}

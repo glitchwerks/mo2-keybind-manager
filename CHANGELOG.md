@@ -5,6 +5,10 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- Add more internal space around the labels in the Add filter tabs (#120).
+
 ## [1.7.0] - 2026-12-30
 
 ### Added
