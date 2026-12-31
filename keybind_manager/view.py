@@ -23,6 +23,43 @@ KEYS_LABEL_MAX_KEYS = 3  # groups and keys named on the Keys button, then "+N mo
 COLUMNS = ("", "Key", "Mod", "Action", "Context", "Source", "Set in", "")
 SORTABLE = {1: "key", 2: "mod", 3: "action", 4: "context", 5: "source", 6: "set_in"}
 
+# The kinds currently emitted for winning bindings, even before a save is selected.
+SOURCE_CHOICES = frozenset(
+    {
+        "ENB",
+        "ReShade",
+        "controlmap.txt",
+        "MCM hotkey",
+        "MCM keymap",
+        "MCM saved keymap",
+        "SKSE plugin",
+        "Quest script",
+        "Skyrim save",
+        "SKSE co-save",
+        "Papyrus keymap",
+        "Papyrus JSON keymap",
+    }
+)
+FILE_DISK = "File/Disk"
+_DISK_SET_INS = frozenset(
+    {
+        SetIn.MOD_DEFAULT,
+        SetIn.PLUGIN_DEFAULT,
+        SetIn.MOD_FILE,
+        SetIn.OVERWRITE,
+        SetIn.GAME_DEFAULT,
+        SetIn.GAME_ROOT,
+        SetIn.CUSTOM_INGAME,
+        SetIn.SCRIPT_DECLARATION,
+    }
+)
+# Script declarations currently occur only as provenance layers. Add the choice if a
+# future winning row actually uses that provenance, or if a selection is restored.
+SET_IN_CHOICES = frozenset(
+    {provenance.value for provenance in _DISK_SET_INS - {SetIn.SCRIPT_DECLARATION}}
+    | {SetIn.SAVE.value, FILE_DISK}
+)
+
 # Shown by "Conflicts only"; Same mod notes are left out, as the plan says.
 WARNINGS = (
     Severity.CONFLICT,
@@ -589,7 +626,11 @@ class Filter:
     def accepts(self, b: Keybind, result: ScanResult) -> bool:
         if self.sources and b.source.kind not in self.sources:
             return False
-        if self.set_ins and b.source.set_in.value not in self.set_ins:
+        if (
+            self.set_ins
+            and b.source.set_in.value not in self.set_ins
+            and not (FILE_DISK in self.set_ins and b.source.set_in in _DISK_SET_INS)
+        ):
             return False
         if self.summary_ids is not None and b.id not in self.summary_ids:
             return False
@@ -612,19 +653,22 @@ class Filter:
 
 
 def source_counts(binds, flt: Filter, result: ScanResult) -> list[tuple[str, int]]:
-    """Winning source kinds with counts under every other facet, including checked zeros."""
+    """Supported, observed and checked source kinds, counted under every other facet."""
     others = dataclasses.replace(flt, sources=frozenset())
     counts = Counter(b.source.kind for b in binds if others.accepts(b, result))
-    for value in flt.sources:
+    choices = SOURCE_CHOICES | flt.sources | {b.source.kind for b in result.binds}
+    for value in choices:
         counts.setdefault(value, 0)
     return sorted(counts.items(), key=lambda item: item[0].casefold())
 
 
 def set_in_counts(binds, flt: Filter, result: ScanResult) -> list[tuple[str, int]]:
-    """Winning-source provenance counts, also for unbound or unknown assignments."""
+    """Winning provenance counts and the overlapping File/Disk total under other facets."""
     others = dataclasses.replace(flt, set_ins=frozenset())
     counts = Counter(b.source.set_in.value for b in binds if others.accepts(b, result))
-    for value in flt.set_ins:
+    counts[FILE_DISK] = sum(counts[provenance.value] for provenance in _DISK_SET_INS)
+    choices = SET_IN_CHOICES | flt.set_ins | {b.source.set_in.value for b in result.binds}
+    for value in choices:
         counts.setdefault(value, 0)
     return sorted(counts.items(), key=lambda item: item[0].casefold())
 

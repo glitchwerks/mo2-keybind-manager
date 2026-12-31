@@ -198,6 +198,28 @@ def _facet_counts(facet):
     }
 
 
+def _check_source_counts(d, source_counts, set_in_counts):
+    from keybind_manager.view import SET_IN_CHOICES, SOURCE_CHOICES
+
+    sources = _facet_counts(d.source_facet)
+    provenance = _facet_counts(d.set_in_facet)
+    require(SOURCE_CHOICES <= sources.keys(), "Supported source choices missing")
+    require(SET_IN_CHOICES <= provenance.keys(), "Supported Set in choices missing")
+    require(
+        {value: count for value, count in sources.items() if count} == source_counts,
+        "Source counts differ",
+    )
+    disk = provenance.pop("File/Disk")
+    require(
+        {value: count for value, count in provenance.items() if count} == set_in_counts,
+        "Set in counts differ",
+    )
+    require(
+        disk == sum(set_in_counts.values()) - set_in_counts.get("Save game", 0),
+        "File/Disk count differs",
+    )
+
+
 def _choose_facet(d, tab, facet, labels):
     from PyQt6.QtCore import Qt
 
@@ -223,8 +245,7 @@ def _source_browsing(d, report, guard, *, saved=False):
     label = "source_saved" if saved else "source_baseline"
     metrics = report[label] = _source_metrics(d.result)
     baseline, policy, save_path = _totals(d), d.assume_defaults.isChecked(), d.selected_save
-    require(_facet_counts(d.source_facet) == metrics["by_source"], "Source counts differ")
-    require(_facet_counts(d.set_in_facet) == metrics["by_set_in"], "Set in counts differ")
+    _check_source_counts(d, metrics["by_source"], metrics["by_set_in"])
 
     chosen = (
         next((b for b in d.result.binds if b.source.set_in is SetIn.SAVE), None)
@@ -241,11 +262,7 @@ def _source_browsing(d, report, guard, *, saved=False):
     expected = [b for b in d.result.binds if b.source.kind in sources]
     require(d.sources == set(sources), "Source choices not selected")
     require(set(d.model.rows) == {b.id for b in expected}, "Source OR selection differs")
-    require(_facet_counts(d.source_facet) == metrics["by_source"], "Own-source counts narrowed")
-    require(
-        _facet_counts(d.set_in_facet) == Counter(b.source.set_in.value for b in expected),
-        "Set in marginal counts differ",
-    )
+    _check_source_counts(d, metrics["by_source"], Counter(b.source.set_in.value for b in expected))
     _choose_facet(d, "Set in", d.set_in_facet, [provenance])
     require(d.set_ins == {provenance}, "Set in choice not selected")
     combined = {b.id for b in expected if b.source.set_in.value == provenance}
@@ -314,6 +331,34 @@ def _source_browsing(d, report, guard, *, saved=False):
     require(
         _totals(d) == baseline and len(d.model.rows) == baseline["binds"],
         "Clear changed source population",
+    )
+    disk_ids = {b.id for b in d.result.binds if b.source.set_in is not SetIn.SAVE}
+    saved_ids = {b.id for b in d.result.binds if b.source.set_in is SetIn.SAVE}
+    _choose_facet(d, "Set in", d.set_in_facet, ["File/Disk"])
+    require(d.set_ins == {"File/Disk"}, "File/Disk choice not selected")
+    require(set(d.model.rows) == disk_ids, "File/Disk matches differ")
+    _choose_facet(d, "Set in", d.set_in_facet, ["Save game"])
+    require(d.set_ins == {"File/Disk", "Save game"}, "Combined provenance choices differ")
+    require(
+        set(d.model.rows) == disk_ids | saved_ids and len(d.model.rows) == baseline["binds"],
+        "Combined File/Disk and Save game matches differ",
+    )
+    _choose_facet(d, "Set in", d.set_in_facet, ["File/Disk"])
+    require(d.set_ins == {"Save game"}, "Save game choice not retained")
+    require(set(d.model.rows) == saved_ids, "Save game matches differ")
+    _check_source_counts(
+        d,
+        Counter(b.source.kind for b in d.result.binds if b.id in saved_ids),
+        metrics["by_set_in"],
+    )
+    d.clear_filters_btn.click()
+    require(
+        not d.set_ins
+        and len(d.model.rows) == baseline["binds"]
+        and _totals(d) == baseline
+        and d.selected_save == save_path
+        and d.assume_defaults.isChecked() == policy,
+        "Clear after provenance group selection changed state",
     )
     metrics["status"] = "pass"
 
