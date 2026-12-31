@@ -856,7 +856,15 @@ window.unifiedViewer = (() => {
           else focusNextControl(visibleControls(footer), target, event.key === "ArrowRight" ? 1 : -1);
         } else if ($("inspector").contains(target)) {
           event.preventDefault();
-          focusNextControl(visibleControls($("inspector")), target, event.key === "ArrowUp" ? -1 : 1);
+          const controls = visibleControls($("inspector"));
+          const direction = event.key === "ArrowUp" ? -1 : 1;
+          const next = controls.indexOf(target) + direction;
+          // Once focus reaches a vertical boundary, scroll the details so a
+          // controller can read content before or beyond the peer controls.
+          if (["ArrowUp", "ArrowDown"].includes(event.key) && (next < 0 || next >= controls.length)) {
+            const content = $("inspectorContent");
+            content.scrollTop += direction * Math.max(1, content.clientHeight / 3);
+          } else focusNextControl(controls, target, direction);
         } else { event.preventDefault(); focusBinding(); }
       } else if ((event.key === "/" || event.ctrlKey && event.key === "f") && target.tagName !== "INPUT") {
         event.preventDefault(); $("query").focus();

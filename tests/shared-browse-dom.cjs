@@ -294,6 +294,52 @@
         await click(peer);
         requireCondition(get('#rows [data-row="10"]').getAttribute("aria-selected") === "true" &&
           text(get("#inspector")).includes("Toggle POV"), "Related-binding jump did not select its peer");
+        if (mode === "game") {
+          const content = get("#inspectorContent");
+          const originalHeight = content.style.maxHeight;
+          const scrollFailures = [];
+          try {
+            // Force the same real overflowing inspector at every host viewport without changing its content.
+            content.style.maxHeight = "120px";
+            const totalScroll = content.scrollHeight - content.clientHeight;
+            requireCondition(totalScroll > 0, "Inspector fixture did not overflow");
+            get("#closeInspector").focus();
+            key(document.activeElement, "ArrowDown");
+            await waitFor(() => document.activeElement.dataset.peer === "1", "ArrowDown did not move from Collapse to its peer control");
+            const beforeDown = content.scrollTop;
+            requireCondition(beforeDown < totalScroll, "Peer focus left no trailing inspector content to scroll");
+            key(document.activeElement, "ArrowDown");
+            try {
+              await waitFor(() => content.scrollTop > beforeDown, "ArrowDown on the last peer could not scroll trailing inspector content");
+              requireCondition(document.activeElement.dataset.peer === "1", "Scrolling past the peer lost its keyboard focus");
+            } catch (error) {
+              scrollFailures.push(String(error.message || error));
+            }
+            key(document.activeElement, "ArrowUp");
+            await waitFor(() => document.activeElement.id === "closeInspector", "ArrowUp did not return from the peer to Collapse");
+            content.scrollTop = totalScroll;
+            const beforeUp = content.scrollTop;
+            key(document.activeElement, "ArrowUp");
+            try {
+              await waitFor(() => content.scrollTop < beforeUp, "ArrowUp on Collapse could not scroll inspector content upward");
+              requireCondition(document.activeElement.id === "closeInspector", "Scrolling upward lost Collapse focus");
+            } catch (error) {
+              scrollFailures.push(String(error.message || error));
+            }
+          } finally {
+            content.style.maxHeight = originalHeight;
+            content.scrollTop = 0;
+          }
+          key(document.activeElement, "ArrowLeft");
+          await waitFor(() => !visible($("#inspector")) && document.activeElement.dataset.row === "10", "ArrowLeft did not close the inspector and restore row focus");
+          key(document.activeElement, "Enter");
+          await inspector();
+          get("#closeInspector").focus();
+          key(document.activeElement, "Escape");
+          await waitFor(() => !visible($("#inspector")) && document.activeElement.dataset.row === "10", "Escape did not close the inspector and restore row focus");
+          requireCondition(closed === 0, "Inspector navigation closed the viewer");
+          requireCondition(!scrollFailures.length, scrollFailures.join("; "));
+        }
         await reset();
       });
       await check("Keyboard navigation and Escape", async () => {
