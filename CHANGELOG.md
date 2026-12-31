@@ -5,6 +5,8 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-31
+
 ### Added
 
 - Publish an explicitly selected save or profile-only snapshot to the optional

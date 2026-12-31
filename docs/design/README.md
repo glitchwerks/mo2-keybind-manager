@@ -1,7 +1,7 @@
 # Keybind Manager architecture
 
 This guide covers the MO2 plugin and the optional Magelight viewer, including
-the unreleased save-aware snapshot contract (#107).
+the save-aware snapshot contract (#107) and standalone browser viewer (#108).
 For installation see the [README](../../README.md#install). For tests
 and releases see [Contributing](../CONTRIBUTING.md). Version sources are
 `keybind_manager/plugin_tools.py:L9-L9` and `Magelight/KeybindManager/manifest.json:L1-L6`.

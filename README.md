@@ -18,6 +18,9 @@ and mod exclusions. [Version 1.6.0](CHANGELOG.md#160---2026-12-27) hides
 previously excluded mods. Open **Visibility → Mods** to show them again.
 [Version 1.7.0](CHANGELOG.md#170---2026-12-30) adds a searchable save browser,
 additional saved-key discovery, unified browsing filters and source provenance filters.
+[Version 1.8.0](CHANGELOG.md#180---2026-12-31) adds save-aware in-game and
+standalone offline browser viewers, multi-device and File/Disk filters, and
+more compact key-group rows.
 
 ## Finding a conflict
 
@@ -61,11 +64,11 @@ them to one key table, and shows where the same key is claimed twice.
 Requires Mod Organizer 2.5 or later (PyQt6). Download the ZIPs you need from
 [Releases](https://github.com/glitchwerks/mo2-keybind-manager/releases).
 
-1. **MO2 plugin** — Close MO2 and extract `keybind-manager-1.7.0.zip` into
+1. **MO2 plugin** — Close MO2 and extract `keybind-manager-1.8.0.zip` into
    MO2's `plugins/` folder. Check that `plugins/keybind_manager/__init__.py`
    exists, then restart MO2 and open **Tools → Keybind Manager**.
 2. **Optional in-game viewer** — With Magelight UI 1.12.0 or newer installed,
-   install `keybind-viewer-magelight-0.2.0.zip` as a mod and enable it in your
+   install `keybind-viewer-magelight-0.3.0.zip` as a mod and enable it in your
    profile. The MO2 plugin already includes the exporter. See
    [viewer setup](#optional-in-game-viewer) to check the shortcut before launch.
 
@@ -192,10 +195,10 @@ path. **Rescan** reads the selected file again if it is still in the profile.
 Closing Keybind Manager clears the selection.
 
 **Viewer key…** checks the shortcut against the selected save's bindings.
-With the unreleased save-aware viewer, choose **Tools → Publish selected save
+With the save-aware viewer, choose **Tools → Publish selected save
 to viewer** after a successful scan to include supported save and co-save keys.
 The viewer identifies the published snapshot and its coverage. Skyrim's loaded
-save is unknown to the viewer. The released 1.7.0 plugin and 0.2.0 viewer use
+save is unknown to the viewer. The earlier 1.7.0 plugin and 0.2.0 viewer used
 profile-only launch scans.
 
 Search for **OBody**. A **Save game** row shows the saved key and participates
@@ -329,7 +332,7 @@ or `NolvusLauncher.exe` through MO2 refreshes
 `Overwrite/SKSE/Plugins/KeybindManager/viewer.json` with context overrides
 applied. **Refresh** in game rereads that file. Relaunch through MO2 to scan again.
 
-The unreleased viewer 0.3.0 (`keybind-viewer-magelight-0.3.0.zip`) and matching
+Viewer 0.3.0 (`keybind-viewer-magelight-0.3.0.zip`) and the matching 1.8.0
 exporter support explicit save publication. Launch rescans the published save
 if its file and optional co-save are still unchanged in the active profile.
 Choosing a different save or clearing the selection invalidates the published
@@ -559,7 +562,7 @@ deployed and the script exits 1. `--dry-run` previews every target.
 
 Deploy also writes a `BUILD` stamp into the installed folder: the git short SHA of the
 working copy, with `-dirty` appended if tracked files have uncommitted changes. The
-dialog title shows it (for example `Keybind Manager 1.7.0.0 · abc1234-dirty`), so you can
+dialog title shows it (for example `Keybind Manager 1.8.0.0 · abc1234-dirty`), so you can
 tell which build MO2 is running. Release zips have no `BUILD` file, so their title shows
 only the version.
 

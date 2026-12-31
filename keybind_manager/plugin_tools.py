@@ -9,7 +9,7 @@ from uuid import uuid4
 import mobase
 from PyQt6.QtGui import QIcon
 
-VERSION = mobase.VersionInfo(1, 7, 0)
+VERSION = mobase.VersionInfo(1, 8, 0)
 LOG = logging.getLogger(__name__)
 
 
