@@ -6,22 +6,22 @@ development tool outside the released plugin package.
 
 ## Requirements
 
-- An idle 64-bit Windows MO2 2.5.2 installation with its own Qt 6.7.1
+- An idle 64-bit Windows MO2 2.5-series installation with its own Qt
   WebEngine runtime and the reviewed v1.8.0 Keybind Manager release.
-- The official PyQt6-WebEngine 6.7.0 Windows ABI3 wheel, extracted into a
+- The matching official PyQt6-WebEngine Windows ABI3 wheel, extracted into a
   separate local directory. The prototype pins the two extension hashes in
-  `tools/probe_mo2_webview.py` and copies only QtWebEngineCore.pyd and
+  `tools/webview_dependencies.py` and copies only QtWebEngineCore.pyd and
   QtWebEngineWidgets.pyd. The other wheel contents are unnecessary for the
   probe, including its bundled Qt runtime.
-- The official CPython 3.12.3 Windows x64 embeddable archive's `python3.dll`,
+- The matching official CPython Windows x64 embeddable archive's `python3.dll`,
   the stable-ABI forwarder imported by the two extensions. The runner pins
-  its SHA-256 and stages only that DLL. MO2's installed `python312.dll` supplies
+  its SHA-256 and stages only that DLL. MO2's installed versioned Python DLL supplies
   its Python implementation.
 - A repository checkout and Python environment with the standard development
   dependencies. No WebEngine packages need to be installed into that
   environment.
 
-The pinned wheel is
+For MO2 2.5.2 the pinned wheel is
 `PyQt6_WebEngine-6.7.0-cp38-abi3-win_amd64.whl` (SHA-256
 `e79191e626303b11ae9a3ee98e70160f50bc90a9c4df92df17bade8290e139e8`).
 Obtain it from the [PyPI release](https://pypi.org/project/PyQt6-WebEngine/6.7.0/).
@@ -29,7 +29,52 @@ Obtain the forwarder from the [CPython 3.12.3 Windows embeddable archive](https:
 (archive SHA-256 `38b265fc0612027a126ae54d2485101f041b61893e41ef4f421dee6ac618a99e`,
 `python3.dll` SHA-256 `d2e348e615a5d3b08b0bac29b91f79b32f0c1d0be48976450042462466b51123`).
 The native Qt runtime and its compatibility with the extensions are
-qualification criteria for the installed host.
+qualification criteria for the installed host. The runtime selection and all
+approved binary/source artifact hashes and download URLs are in
+`tools/webview_dependencies.py`.
+
+## Supported runtime matrix and local support bundles
+
+The official stable releases in the supported 2.5 series are
+[2.5.0](https://github.com/ModOrganizer2/modorganizer/releases/tag/v2.5.0) and
+[2.5.2](https://github.com/ModOrganizer2/modorganizer/releases/tag/v2.5.2).
+The [official release listing](https://github.com/ModOrganizer2/modorganizer/releases)
+was checked on 2026-12-31. The 2.5.1 releases are prerelease candidates.
+
+| MO2 release | Embedded Python | Qt | Actual PyQt | PyQt WebEngine wheel | Additional V8 file |
+| --- | --- | --- | --- | --- | --- |
+| 2.5.0 | 3.11.5 | 6.5.0 | 6.5.3.dev2309101249 | 6.5.0 ABI3 x64 | Absent |
+| 2.5.2 | 3.12.3 | 6.7.1 | 6.7.1 | 6.7.0 ABI3 x64 | Present |
+
+The exact embedded versions were reported by the live plugin on both official
+portable installations (#139, PR #145). The runner verifies the selected
+Python, Qt compile/runtime and PyQt strings before loading the binding DLLs.
+Other runtime combinations fail qualification instead of using an unmatched
+binary. The older host uses the matching official CPython 3.11.5 Windows
+embeddable archive and PyQt6-WebEngine 6.5.0 wheel from PyPI.
+
+Both variants can build a small optional support artifact from downloaded
+vendor inputs, without installing extra Qt packages in MO2. Use
+`tools/webview_dependencies.py` for the exact URLs and hashes, then run:
+
+```text
+python -m tools.webview_dependencies --mo2-version <2.5.0 or 2.5.2> --wheel <vendor.whl> --sdist <vendor.tar.gz> --python-zip <CPython-embed.zip> --output <new-local-directory> --archive-output <new-local.zip>
+```
+
+The local ZIP contains exactly two PyQt WebEngine extensions, `python3.dll`,
+the matching PyQt source archive, its GPL license, the CPython license and a
+provenance manifest. The verified local artifacts compressed to 195,995 bytes
+for MO2 2.5.0 and 207,831 bytes for MO2 2.5.2. Neither contains Qt or a separate
+Python interpreter. It is possible to prepare these artifacts using the
+vendor downloads locally. Public binary redistribution needs a final review
+of corresponding source and build-source availability under the GPLv3, and
+retention of the CPython license and notices. The source distributions are
+included as verified inputs; exact reproduction of vendor binaries is not
+established. See [Riverbank PyQt WebEngine licensing](https://riverbankcomputing.com/software/pyqtwebengine/intro),
+[GPLv3 section 6](https://www.gnu.org/licenses/gpl-3.0.html),
+[CPython 3.11.5 license](https://github.com/python/cpython/blob/v3.11.5/LICENSE)
+and [Qt WebEngine licensing](https://doc.qt.io/qt-6.5/qtwebengine-licensing.html)
+(retrieved 2026-12-31).
 
 ## Run
 
@@ -43,11 +88,15 @@ python -m tools.probe_mo2_webview --mo2-dir <install> --instance-dir <base> --pr
 ```
 
 Add `--instance <name>` for a named MO2 instance. The default is portable.
+Pass `--mo2-version 2.5.0` for the older runtime and use the corresponding
+support bundle's `PyQt6/` and `python3.dll` paths. The default variant is 2.5.2.
 `--expected-build <id>` supports a specifically stamped installation matching
 the reviewed source. `--live-scan` explicitly selects a read-only profile scan
-instead of the synthetic scanner fixture. Start with the default synthetic
+instead of the synthetic scanner fixture. `--snapshot <viewer.json>` reads an
+explicit exported snapshot for identical cross-host inputs. Start with the default synthetic
 probe; it captures a local screenshot alongside the JSON if the Qt widget can
-be grabbed. Live probe screenshots are disabled.
+be grabbed. Live and supplied-snapshot screenshots are disabled, and the
+report contains a canonical binding digest for equality checks.
 
 `--stage-renderer` is an opt-in experiment for hosts where the Chromium
 subprocess fails to resolve Qt DLLs. The runner copies the installed
@@ -59,6 +108,20 @@ subdirectories. The runner sets the owned process's resource and locale paths
 to the staged locations and leaves Chromium sandboxing enabled. The copied
 files are removed after MO2 exits. On the qualified host the copied renderer,
 DLLs and resources total 205,731,645 bytes (about 196 MiB).
+
+For reusable local packaging, `--renderer-cache <local-cache-directory>`
+stages the complete matching layout on first use and then reuses the
+content-addressed directory, checked against the exact current installed
+native file hashes. The cache is outside the MO2 install and instance. It
+rejects unexpected files, unsafe links and changed or mismatched contents;
+the verified directory is published atomically. An installation update
+produces a different cache identity. This avoids repeatedly copying the
+large native runtime and avoids rehosting it in the support ZIP. See
+`tools/webview_renderer_cache.py` and its targeted tests.
+
+`--configure-in-plugin` tests setting the renderer executable and resource
+paths during the opt-in temporary plugin's initialization. The default
+qualification path sets them in the owned MO2 process before startup.
 
 The runner launches and closes the selected MO2, copies a temporary helper
 only after verifying that the helper does not already exist, and checks
@@ -191,14 +254,59 @@ lookup rules in [Qt WebEngine deployment](https://doc.qt.io/archives/qt-6.7/qtwe
 and the [6.7.1 resource resolver source](https://github.com/qt/qtwebengine/blob/v6.7.1/src/core/web_engine_library_info.cpp)
 (retrieved 2026-12-31).
 
-## Remaining host qualification
+## Final packaged-runtime and shared-viewer qualification
 
-Use the successful host layout for future shared UI work. Finish #139 by
-checking the supported MO2 version matrix, agreeing on a practical local native
-runtime cache or deployment layout, and reviewing license and redistribution
-requirements for the PyQt WebEngine extensions and CPython forwarder. The
-successful renderer test was confined to a disposable official host. Qualify
-the real installed profile and Magelight as part of a staged acceptance test.
-WebView2 remains a viable fallback, with Evergreen runtime and a small WinForms
-host available on the test workstation; implementation was paused after the
-successful Qt qualification.
+Both official stable MO2 2.5-series releases pass the same 11-check harness.
+The exact PyQt development version observed in 2.5.0 is required by its runtime
+selection. Its initial version guard rejected the release-note shorthand before
+loading a binding. The older renderer reported Chromium 108.0.5359.220 and
+uses five resource files plus the locale pack. The newer one reported Chromium
+118.0.5993.220 and uses the additional V8 file.
+
+| Actual host and input | Verified cache | Active/total | Outcome |
+| --- | --- | --- | --- |
+| Official 2.5.0, synthetic snapshot | New, 186,349,635 bytes | 17/19 | 11/11 |
+| Official 2.5.0, live synthetic VFS scan | Reused | 17/19 | 11/11 |
+| Official 2.5.2, live synthetic VFS scan | Reused, 205,731,645 bytes | 17/19 | 11/11 |
+| Modded 2.5.2, live profile scan before visibility overrides | Temporary layout | 294/350 | 11/11 |
+| Modded 2.5.2, exact published selected-save snapshot | Reused | 81/157 | 11/11 |
+
+The four packaged-host runs used the extracted support ZIPs and configured the
+renderer paths in the temporary Python plugin's `init()` callback, before
+creating a WebEngine view. The earlier live-profile run used a temporary layout.
+All packaged runs completed two page loads with no renderer termination and
+clean teardown. The final modded host reused the byte-identical cache prepared
+from official 2.5.2. Its full row digest, displayed source and set-in details, profile and
+selected-save captions, notice and all coverage counts matched the exact
+snapshot read by the real in-game viewer.
+
+In the real Magelight session, the selected-save caption, generation timestamp,
+81/157 active coverage and a representative one-row search result were visually
+verified against the publication. Escape returned control to gameplay and the
+test exited without saving. Simulated mouse clicks did not activate the refresh
+or reset controls in this session. The identical released Magelight assets
+had already passed the in-game refresh test for v1.8.0. The final Qt run
+independently verified search, reset, refresh, keyboard navigation, all filter
+facets, rejected requests and close/reopen with the same selected-save data.
+The prior released standalone browser test and 16 shared renderer tests also
+passed. The release installation, profile, publication, viewer settings and
+all ten save and co-save fingerprints were verified after restoration. These
+are anonymized measurements recorded in #139 and PR #145; raw reports, profile
+identifiers, binding digests and screenshots remain local.
+
+## Host decision and remaining release integration
+
+Qt WebEngine is qualified as the preferred embedded MO2 renderer for the
+official 2.5.0 and 2.5.2 runtimes. Use the shared local web assets, small matched
+support bundle, verified native-renderer cache and early plugin initialization.
+Magelight remains the in-game host. WebView2 is the fallback if a later runtime
+fails qualification. The initial WebView2 research identified an available
+Evergreen runtime and a WinForms host; implementation was paused when Qt
+qualification succeeded.
+
+The prototype does not install a production UI route. Phase #142 must integrate
+runtime setup and validated host operations into the normal MO2 tool entry,
+including behavior if MO2's other native web views are already initialized.
+Phase #144 must complete the v2.0 distribution, corresponding-source and
+license review and final release verification. The support ZIPs generated for
+this prototype are local qualification artifacts.

@@ -410,7 +410,10 @@ and the testing instructions for automatic fixes.
 The opt-in `python -m tools.probe_mo2_webview --help` command tests the
 existing viewer in a temporary MO2 Qt WebEngine host. See the
 [prototype guide](docs/design/mo2-webview-prototype.md) for the pinned
-binding requirements, local report and verification procedure.
+binding requirements, local report and verification procedure. Prepare local
+support archives for the qualified MO2 2.5.0 and 2.5.2 runtimes with
+`python -m tools.webview_dependencies --help`. The probe can reuse a verified
+local renderer cache assembled from the installed MO2 files.
 
 ### Offline keybind discovery (#103)
 
