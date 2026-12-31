@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from . import conflicts, query
@@ -16,7 +17,7 @@ from .keycodes import label
 from .model import GAMEPLAY, GLOBAL, BindStatus, Finding, Keybind, ScanResult, SetIn, Severity
 from .scanner import Overrides
 
-DEVICES = ("All", "Keyboard", "Mouse", "Gamepad")
+DEVICES = ("Keyboard", "Mouse", "Gamepad")
 GROUPINGS = ("Key", "Mod", "None")
 MODIFIER_CHOICES = ("Shift", "Ctrl", "Alt", "None")
 KEYS_LABEL_MAX_KEYS = 3  # groups and keys named on the Keys button, then "+N more"
@@ -602,7 +603,7 @@ def cell_text(b: Keybind, column: str) -> str:
 @dataclass(frozen=True)
 class Filter:
     text: str = ""
-    device: str = "All"
+    devices: frozenset[str] = frozenset()
     conflicts_only: bool = False
     # Keys popup: modifiers are all required ("none" alone means no modifier); keys are
     # bare key labels as key_parts returns them, any one of which passes.
@@ -634,7 +635,7 @@ class Filter:
             return False
         if self.summary_ids is not None and b.id not in self.summary_ids:
             return False
-        if self.device != "All" and device(b) != self.device:
+        if self.devices and device(b) not in self.devices:
             return False
         if (
             (self.keys or self.key_groups)
@@ -650,6 +651,15 @@ class Filter:
             if not (not have if query.NONE in want else want <= have):
                 return False
         return not self.parsed.active or self.parsed.matches(query_fields(b))
+
+
+def device_counts(
+    binds: Iterable[Keybind], flt: Filter, result: ScanResult
+) -> list[tuple[str, int]]:
+    """Count the three devices under every other facet, retaining zero counts."""
+    others = dataclasses.replace(flt, devices=frozenset())
+    counts = Counter(device(b) for b in binds if others.accepts(b, result))
+    return [(name, counts[name]) for name in DEVICES]
 
 
 def source_counts(binds, flt: Filter, result: ScanResult) -> list[tuple[str, int]]:
