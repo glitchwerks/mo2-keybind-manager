@@ -2133,6 +2133,7 @@ class TestDialog(unittest.TestCase):
             tool._publish_viewer_snapshot(organizer.profile, *args, **kwargs)
 
         d = self.shown(self.open(store, publish_viewer=publish))
+        wait_for(d.publish_viewer_button.isEnabled, "profile-only publication")
         target = organizer.root / "SKSE/Plugins/KeybindManager/projection.json"
         with (
             unittest.mock.patch.object(QMessageBox, "information"),
