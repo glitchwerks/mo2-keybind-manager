@@ -1,22 +1,18 @@
-"""Run the installed MO2 checks end to end from a local Windows command."""
+"""Own temporary MO2 sessions for the desktop, game and compatibility live checks."""
 
-import argparse
 import csv
 import json
-import math
 import os
 import re
 import shutil
 import subprocess
 import sys
-import tempfile
-import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
 from tools import deploy
-from tools.kbm_live_checks import REQUEST_ENV
-from tools.package_plugin import plugin_version
+
+REQUEST_ENV = "KBM_LIVE_REQUEST"
 
 
 class WorkflowError(RuntimeError):
@@ -91,25 +87,6 @@ def _ini_path(install: Path, instance: str) -> Path:
 
 
 PROFILE_LINE = re.compile(rb"(?m)^selected_profile=[^\r\n]*")
-REQUIRED_CATEGORIES = {"conflicts", "overlaps", "modifier", "unbound", "unpaired"}
-EVIDENCE_SCHEMA = 3
-UNIFIED_FIELDS = {
-    "unified_filters",
-    "inspector",
-    "unified_layout_widths",
-    "scope_rows",
-    "scope_global_rows",
-}
-SOURCE_FIELDS = {
-    "rows",
-    "by_source",
-    "by_set_in",
-    "saved_unbound",
-    "combined_rows",
-    "rescan",
-    "chip_removal",
-    "status",
-}
 
 
 def _profile_line(ini: Path) -> bytes:
@@ -137,16 +114,15 @@ def _restore_profile(ini: Path, original: bytes) -> None:
 
 
 @contextmanager
-def _temporary_install(install: Path, build: str, report: dict, helper_source: Path | None = None):
+def _temporary_install(install: Path, build: str, report: dict, helper_source: Path):
     """Back up the two installation targets and restore them after the run.
 
     The backup is kept outside the plugin discovery directory. A failed
     cleanup records its location without replacing any failure from the run.
     """
     plugin = install / "plugins" / deploy.PLUGIN_NAME
-    helper_source = helper_source or Path(__file__).with_name("kbm_live_checks.py")
     helper = install / "plugins" / helper_source.name
-    for name in ("kbm_live_checks.py", "kbm_shared_live.py"):
+    for name in ("kbm_live_checks.py", "kbm_shared_live.py", "kbm_magelight_live.py"):
         other = helper.with_name(name)
         if other != helper and (other.exists() or other.is_symlink()):
             raise ConfigurationError(f"Other live helper is already installed: {name}")
@@ -264,235 +240,5 @@ def _launch(
     return result
 
 
-def execute(args: argparse.Namespace, report: dict) -> None:
-    """Validate input, run both host phases, and always restore the install."""
-    try:
-        install = args.mo2_dir.resolve(strict=True)
-        base = args.instance_dir.resolve(strict=True)
-    except OSError as exc:
-        raise ConfigurationError(str(exc)) from exc
-    exe = install / "ModOrganizer.exe"
-    if not exe.is_file() or not (install / "plugins").is_dir():
-        raise ConfigurationError("Expected a valid MO2 installation")
-    if not base.is_dir():
-        raise ConfigurationError("Expected an existing MO2 instance base directory")
-    if not args.profile or args.profile in (".", "..") or Path(args.profile).name != args.profile:
-        raise ConfigurationError("Expected an existing profile name")
-    profiles = args.profiles_dir or base / "profiles"
-    if not (profiles / args.profile).is_dir():
-        raise ConfigurationError("Configured profile was not found")
-    if args.save is not None and Path(args.save).suffix.casefold() != ".ess":
-        raise ConfigurationError("Configured save must have an .ess extension")
-    if not math.isfinite(args.timeout) or args.timeout <= 0:
-        raise ConfigurationError("Timeout must be positive")
-    try:
-        ini = _ini_path(install, args.instance)
-        _idle()
-        original = _profile_line(ini)
-    except (OSError, WorkflowError, KeyError, subprocess.SubprocessError) as exc:
-        raise ConfigurationError(str(exc)) from exc
-    build = deploy.get_build_id(deploy.REPO_ROOT)
-    if not build:
-        raise ConfigurationError("Cannot identify the candidate git build")
-    target = {
-        "instance": str(base),
-        "profile": args.profile,
-        "version": plugin_version() + ".0",
-        "build": build,
-    }
-    report.update(
-        target_version=target["version"],
-        target_build=build,
-        profile=args.profile,
-        evidence_schema=EVIDENCE_SCHEMA,
-    )
-    common = {"run_id": report["run_id"], "target": target}
-    with tempfile.TemporaryDirectory(prefix="kbm-live-") as directory:
-        folder = Path(directory)
-        try:
-            with _temporary_install(install, build, report):
-                report["run"] = _launch(
-                    exe,
-                    args.instance,
-                    args.profile,
-                    {**common, "phase": "run", "save": args.save},
-                    folder,
-                    args.timeout,
-                )
-                initial = report["run"].get("initial")
-                if not isinstance(initial, dict) or not {"settings", "viewer"} <= initial.keys():
-                    raise EvidenceError("Initial settings evidence missing")
-                report["verify"] = _launch(
-                    exe,
-                    args.instance,
-                    args.profile,
-                    {**common, "phase": "verify", "initial": initial},
-                    folder,
-                    args.timeout,
-                )
-                run = report["run"]
-                verify = report["verify"]
-                # A reported failed or skipped scenario is an unresolved live
-                # check. Without a blocker, missing required results are an
-                # incomplete evidence record.
-                if not run["blockers"] and (
-                    not isinstance(run.get("categories"), dict)
-                    or set(run["categories"]) != REQUIRED_CATEGORIES
-                    or not {"restored", "filtered_rescan", "save"} <= run.keys()
-                    or not UNIFIED_FIELDS <= run.keys()
-                    or not _source_fields_present(run.get("source_baseline"))
-                    or args.save is not None
-                    and not _source_fields_present(run.get("source_saved"), saved=True)
-                ):
-                    raise EvidenceError("Required live-check evidence missing")
-                if not verify["blockers"] and "restored_after_restart" not in verify:
-                    raise EvidenceError("Restart verification evidence missing")
-        finally:
-            try:
-                _idle()
-                _restore_profile(ini, original)
-                report["profile_restored"] = True
-            except (Exception, KeyboardInterrupt) as exc:
-                report["blockers"].append(
-                    f"Profile cleanup incomplete: {str(exc) or type(exc).__name__}"
-                )
-
-
-def _source_fields_present(evidence, *, saved: bool = False) -> bool:
-    return (
-        isinstance(evidence, dict)
-        and SOURCE_FIELDS <= evidence.keys()
-        and (not saved or "save_clear" in evidence)
-    )
-
-
-def _valid_source_evidence(evidence, *, saved: bool) -> bool:
-    """Validate conservation of rows across winning source and provenance counters."""
-    if not _source_fields_present(evidence, saved=saved):
-        return False
-    rows = evidence["rows"]
-    if type(rows) is not int or rows <= 0:
-        return False
-    for name in ("by_source", "by_set_in"):
-        counts = evidence[name]
-        if not isinstance(counts, dict) or not counts:
-            return False
-        if not all(type(value) is int and value > 0 for value in counts.values()):
-            return False
-        if sum(counts.values()) != rows:
-            return False
-    saves = evidence["by_set_in"].get("Save game", 0)
-    cleared = evidence["saved_unbound"]
-    combined = evidence["combined_rows"]
-    return (
-        (saves > 0) == saved
-        and (not saved or evidence.get("save_clear") == "pass")
-        and type(cleared) is int
-        and 0 <= cleared <= saves
-        and type(combined) is int
-        and 0 < combined <= rows
-        and all(evidence[name] == "pass" for name in ("rescan", "chip_removal", "status"))
-    )
-
-
-def _successful(report: dict, save_required: bool) -> bool:
-    """Require fresh checks, restoration, cleanup and any requested save."""
-    run = report.get("run", {})
-    verify = report.get("verify", {})
-    # Historical evidence can still be assessed against the schema used at capture.
-    schema = report.get("evidence_schema", 1)
-    unified = (
-        run.get("unified_filters") == "pass"
-        and run.get("inspector") == "pass"
-        and run.get("unified_layout_widths") == [1280, 1800]
-        and isinstance(run.get("scope_rows"), int)
-        and isinstance(run.get("scope_global_rows"), int)
-        and 0 <= run["scope_global_rows"] <= run["scope_rows"]
-        and run["scope_rows"] > 0
-    )
-    source = _valid_source_evidence(run.get("source_baseline"), saved=False) and (
-        not save_required or _valid_source_evidence(run.get("source_saved"), saved=True)
-    )
-    return (
-        not report["blockers"]
-        and report["cleanup"]
-        and not run.get("blockers", ["missing"])
-        and run.get("restored") is True
-        and set(run.get("categories", {})) == REQUIRED_CATEGORIES
-        and run.get("filtered_rescan") == "pass"
-        and (
-            schema == 1
-            or schema == 2
-            and unified
-            or schema == EVIDENCE_SCHEMA
-            and unified
-            and source
-        )
-        and (not save_required or run.get("save") == "pass")
-        and not verify.get("blockers", ["missing"])
-        and verify.get("restored_after_restart") is True
-    )
-
-
-def main(argv: list[str] | None = None) -> int:
-    """Parse local test parameters and retain a report for every outcome."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mo2-dir", type=Path, required=True)
-    parser.add_argument(
-        "--instance-dir", type=Path, required=True, help="MO2 instance base directory"
-    )
-    parser.add_argument("--instance", default="", help="Named MO2 instance, omit for portable")
-    parser.add_argument("--profile", required=True)
-    parser.add_argument(
-        "--profiles-dir", type=Path, help="Override instance base/profiles if customized"
-    )
-    save = parser.add_mutually_exclusive_group(required=True)
-    save.add_argument("--save", help="Exact ESS filename or absolute path")
-    save.add_argument("--no-save", action="store_true")
-    parser.add_argument("--timeout", type=float, default=600, help="Maximum seconds per MO2 launch")
-    parser.add_argument("--report", type=Path, help="New local JSON report path (default: dist)")
-    args = parser.parse_args(argv)
-    run_id = uuid.uuid4().hex
-    path = args.report or Path("dist") / f"kbm-live-{run_id}.json"
-    report = {
-        "run_id": run_id,
-        "blockers": [],
-        "cleanup": False,
-        "installation_restored": False,
-        "profile_restored": False,
-    }
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        output = path.open("x", encoding="utf-8")
-    except OSError as exc:
-        print(f"Cannot write new report: {exc}", file=sys.stderr)
-        return ConfigurationError.exit_code
-    exit_code = WorkflowError.exit_code
-    try:
-        with output:
-            try:
-                if sys.platform != "win32":
-                    raise ConfigurationError("The live MO2 runner requires Windows")
-                with _session_lock():
-                    execute(args, report)
-            except WorkflowError as exc:
-                report["blockers"].append(str(exc) or type(exc).__name__)
-                exit_code = exc.exit_code
-            except (Exception, KeyboardInterrupt) as exc:
-                report["blockers"].append(str(exc) or type(exc).__name__)
-            report["cleanup"] = report["installation_restored"] and report["profile_restored"]
-            report["passed"] = _successful(report, args.save is not None)
-            if report["passed"]:
-                exit_code = 0
-            report["exit_code"] = exit_code
-            json.dump(report, output, indent=2, ensure_ascii=False)
-    except OSError as exc:
-        print(f"Cannot write new report: {exc}", file=sys.stderr)
-        return exit_code or WorkflowError.exit_code
-    print(f"Live MO2 checks: {'PASS' if report['passed'] else 'UNRESOLVED'}")
-    print(f"Report: {path}")
-    return exit_code
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit("The classic live runner was retired. Use python -m tools.live_shared_mo2 --help.")

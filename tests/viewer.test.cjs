@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const viewer = require('../keybind_manager/assets/viewer/viewer.js');
+const viewer = require('../keybind_manager/assets/viewer/legacy-snapshot.js');
+const contract = require('../keybind_manager/assets/viewer/projection-contract.js');
 const row = {mod: 'Photo Mode', action: 'Take screenshot', keys: ['LCtrl', 'F12'],
              context: 'Global', device: 'Keyboard'};
 const payload = {schema: 1, profile: 'Test', generatedUtc: '2026-12-20T00:00:00Z', binds: [row]};
@@ -18,7 +19,7 @@ test('reads the actual Magelight file contract and accepts an empty scan', async
     assert.equal(path, 'SKSE/Plugins/KeybindManager/viewer.json');
     return JSON.stringify(payload);
   }}};
-  assert.deepEqual(await viewer.read(host), payload);
+  assert.deepEqual((await contract.readPublication(host, viewer.validate)).data, payload);
   assert.deepEqual(viewer.validate({...payload, binds: []}).binds, []);
 });
 
@@ -27,31 +28,17 @@ test('rejects unsupported, incomplete, stale and malformed exports', async () =>
     {...payload, binds: [{}]}, {...payload, binds: [{...row, keys: []}]}]) {
     assert.throws(() => viewer.validate(value));
   }
-  await assert.rejects(viewer.read({}), /1\.12/);
-  await assert.rejects(viewer.read({files: {read: async () => '{'}}));
+  await assert.rejects(contract.readPublication({}, viewer.validate), /file access unavailable/);
+  await assert.rejects(contract.readPublication({files: {read: async () => '{'}}, viewer.validate));
 });
 
 test('schema 2 reads save and profile-only snapshots with explicit coverage', async () => {
-  assert.deepEqual(await viewer.read({files: {read: async () => JSON.stringify(saved)}}), saved);
+  assert.deepEqual((await contract.readPublication({files: {read: async () => JSON.stringify(saved)}}, viewer.validate)).data, saved);
   const profile = {...saved, binds: [{...saved.binds[0], setIn: 'Mod file'}],
     snapshot: {...saved.snapshot, mode: 'profile', save: '', notice: 'Selected save unavailable.',
       coverage: {...saved.snapshot.coverage, saved: 0}}};
   assert.deepEqual(viewer.validate(profile), profile);
-  const details = viewer.snapshotDetails(saved);
-  assert.match(details.profile, /Example Profile/);
-  assert.match(details.mode, /Selected save snapshot: Example save/);
-  assert.match(details.mode, /Loaded save unknown/);
-  assert.match(details.time, /2026-12-30 12:34:56 UTC/);
-  assert.match(details.coverage, /1\/5 active/);
-  assert.match(details.coverage, /2 unbound/);
-  assert.match(details.coverage, /2 other inactive omitted/);
-  for (const value of ['3 save-backed', '1 hidden', '4 mods unread', '2 partial mods', '3 library binds skipped', '1 warning']) {
-    assert.ok(details.coverage.includes(value), value);
-  }
-  assert.equal(viewer.snapshotDetails(profile).mode, 'Profile-only snapshot');
-  assert.equal(viewer.snapshotDetails(profile).notice, 'Selected save unavailable.');
-  assert.match(viewer.snapshotDetails(payload).mode, /Profile-only snapshot/);
-  assert.match(viewer.snapshotDetails(payload).coverage, /Coverage details unavailable/);
+
 });
 
 test('schema 2 rejects missing or contradictory identity, rows and coverage', () => {
@@ -86,7 +73,6 @@ test('rejects impossible UTC calendar dates in both export schemas', () => {
     for (const generatedUtc of ['2024-02-29T12:34:56Z', '2024-02-29T12:34:56.123456+00:00']) {
       const data = {...base, generatedUtc};
       assert.deepEqual(viewer.validate(data), data);
-      assert.equal(viewer.snapshotDetails(data).time, 'Generated: 2024-02-29 12:34:56 UTC');
     }
   }
 });
@@ -94,98 +80,9 @@ test('rejects impossible UTC calendar dates in both export schemas', () => {
 test('unavailable markers explain a failed scan or changed selection', async () => {
   for (const [reason, message] of [['scan_failed', /scan failed/], ['selection_changed', /selection changed/]]) {
     const host = {files: {read: async () => JSON.stringify({schema: 2, unavailable: true, reason})}};
-    await assert.rejects(viewer.read(host), message);
+    await assert.rejects(contract.readPublication(host, viewer.validate), message);
   }
   assert.throws(() => viewer.validate({schema: 2, unavailable: true, reason: 'unknown'}), /Incompatible/);
-});
-
-test('combines mod, action, context, and chord search with device selection', () => {
-  for (const query of ['photo shot', 'GLOBAL', 'ctrl+f12', 'LCtrl + F12', '']) {
-    assert.ok(viewer.matches(row, query, 'All'));
-  }
-  assert.ok(viewer.matches(row, 'F12', 'Keyboard'));
-  assert.ok(!viewer.matches(row, 'photo sprint', 'All'));
-  assert.ok(!viewer.matches(row, '', 'Gamepad'));
-});
-
-test('multi-modifier shortcuts match without specifying left and right', () => {
-  const chord = {...row, keys: ['LCtrl', 'RShift', 'F12']};
-  assert.ok(viewer.matches(chord, 'ctrl+shift+f12', 'All'));
-  assert.ok(viewer.matches(chord, 'LCtrl+RShift+F12', 'All'));
-  assert.ok(!viewer.matches(chord, 'LCtrl+LShift+F12', 'All'));
-});
-
-test('chord search ignores modifier order while respecting explicit sides and the main key', () => {
-  const chord = {...row, keys: ['LShift', 'RCtrl', 'F12']};
-  for (const query of ['Ctrl+Shift+F12', 'photo RCtrl + Shift + F12', 'ctrl+LShift+F12',
-    'RCtrl+LShift+F12', 'LShift+RCtrl+F12']) {
-    assert.ok(viewer.matches(chord, query, 'Keyboard'), query);
-  }
-  for (const query of ['LCtrl+Shift+F12', 'Ctrl+RShift+F12', 'ctrl+ctrl+F12',
-    'Ctrl+Shift+F1', 'LShift+RCtrl+F1', 'F12+Shift+Ctrl']) {
-    assert.ok(!viewer.matches(chord, query, 'All'), query);
-  }
-});
-
-test('unordered search also handles controller buttons and reserves explicit sides first', () => {
-  const pad = {...row, device: 'Gamepad', keys: ['LB', 'RB', 'X']};
-  assert.ok(viewer.matches(pad, 'RB+LB+X', 'Gamepad'));
-  assert.ok(!viewer.matches(pad, 'X+LB+RB', 'Gamepad'));
-  const both = {...row, keys: ['LCtrl', 'RCtrl', 'K']};
-  assert.ok(viewer.matches(both, 'Ctrl+LCtrl+K', 'Keyboard'));
-  assert.ok(!viewer.matches(both, 'LCtrl+LCtrl+K', 'Keyboard'));
-});
-
-test('chord search keeps literal plus keys and multi-word labels', () => {
-  assert.ok(viewer.matches({...row, keys: ['LShift', 'RCtrl', '+']}, 'Ctrl+Shift++', 'All'));
-  assert.ok(viewer.matches({...row, keys: ['LShift', 'RCtrl', 'Mouse 1']}, 'Ctrl+Shift+Mouse 1', 'All'));
-});
-
-test('context filter intersects device, text and selected mod', () => {
-  const rows = [row, {...row, mod: 'Other'}, {...row, context: 'Gameplay'},
-    {...row, device: 'Gamepad'}, {...row, action: 'Toggle menu'}];
-  const result = viewer.filtered(rows, {context: 'Global', query: 'shot', device: 'Keyboard', mod: 'Photo Mode'});
-  assert.deepEqual(result.binds, [row]);
-  assert.deepEqual([...result.counts], [['Photo Mode', 1], ['Other', 1]]);
-  assert.equal(result.total, 2);
-});
-
-test('restore selections separately per profile and forget unavailable filters', () => {
-  const map = new Map();
-  const store = {setItem: (k,v) => map.set(k,v), getItem: k => map.get(k)};
-  const saved = {query: 'shot', device: 'Keyboard', mod: 'Photo Mode', context: 'Global'};
-  const empty = {query: '', device: 'All', mod: '', context: ''};
-  viewer.remember(store, 'Profile A', saved);
-  assert.deepEqual(viewer.restore(store, 'Profile A', [row]), saved);
-  assert.deepEqual(viewer.restore(store, 'Profile B', [row]), empty);
-  assert.deepEqual(viewer.restore(store, 'Profile A', [{...row, mod: 'Other', context: 'Menu', device: 'Mouse'}]),
-    {...empty, query: 'shot'});
-  viewer.remember(store, 'Profile A', {...saved, query: 'unmatched'});
-  assert.deepEqual(viewer.restore(store, 'Profile A', [row]), empty);
-});
-
-test('storage restrictions or damaged state never prevent browsing', () => {
-  for (const store of [null, {getItem: () => '{'}, {getItem: () => '{"query":123}'}]) {
-    assert.equal(viewer.restore(store, 'Profile A', [row]).query, '');
-    assert.doesNotThrow(() => viewer.remember(store, 'Profile A', {}));
-  }
-});
-
-test('controller navigation reaches filters, scrolling and reset without a mouse', () => {
-  assert.equal(viewer.nextZone('mods', 1), 'list');
-  assert.equal(viewer.nextZone('list', 1), 'context');
-  assert.equal(viewer.nextZone('context', 1), 'devices');
-  assert.equal(viewer.nextZone('devices', 1), 'reset');
-  assert.equal(viewer.nextZone('reset', 1), 'mods');
-  assert.equal(viewer.nextZone('mods', -1), 'reset');
-});
-
-test('offline import accepts the current and legacy schemas and explains invalid files', () => {
-  assert.deepEqual(viewer.readBrowserSnapshot(JSON.stringify(saved)), saved);
-  assert.deepEqual(viewer.readBrowserSnapshot(JSON.stringify(payload)), payload);
-  assert.throws(() => viewer.readBrowserSnapshot('{'), /Invalid JSON/);
-  assert.throws(() => viewer.readBrowserSnapshot(JSON.stringify({...saved, schema: 7})), /Unsupported/);
-  assert.throws(() => viewer.readBrowserSnapshot(JSON.stringify({...saved, binds: null})), /Invalid key list/);
 });
 
 // The portable schema 3 reader is independent of the released renderer.
@@ -220,7 +117,6 @@ function publicationHost(legacy, projection, paths = []) {
 }
 
 test('portable publication accepts a matching dual export and never grants native actions', async () => {
-  const contract = require('../keybind_manager/assets/viewer/projection-contract.js');
   const {legacy, projection} = emptyPair(), paths = [];
   const result = await contract.readPublication(publicationHost(legacy, projection, paths), viewer.validate);
   assert.deepEqual(result.data, projection);
@@ -230,11 +126,10 @@ test('portable publication accepts a matching dual export and never grants nativ
   assert.equal(result.capabilities.nativeActions, false);
   assert.equal(result.capabilities.readOnly, true);
   // The v1.8 reader accepts the same marker-bearing legacy commit file.
-  assert.deepEqual(await viewer.read(publicationHost(legacy, projection)), legacy);
+  assert.deepEqual(viewer.validate(legacy), legacy);
 });
 
 test('portable publication falls back to the committed legacy snapshot during interruption or downgrade', async () => {
-  const contract = require('../keybind_manager/assets/viewer/projection-contract.js');
   const {legacy, projection} = emptyPair();
   for (const current of [undefined, '{', {...projection, publicationId: 'f'.repeat(32)},
     {...projection, profile: 'Other'}, {...projection, generatedUtc: '2026-12-31T01:00:00Z'},
@@ -261,7 +156,6 @@ test('portable publication falls back to the committed legacy snapshot during in
 });
 
 test('portable publication requires a valid legacy commit marker file even if projection exists', async () => {
-  const contract = require('../keybind_manager/assets/viewer/projection-contract.js');
   const {projection} = emptyPair();
   for (const legacy of [undefined, '{', {schema: 2, unavailable: true, reason: 'scan_failed'},
     {schema: 2, unavailable: true, reason: 'selection_changed'}]) {
@@ -272,7 +166,6 @@ test('portable publication requires a valid legacy commit marker file even if pr
 });
 
 test('portable offline import accepts independent schema 3 and legacy snapshots, always read-only', () => {
-  const contract = require('../keybind_manager/assets/viewer/projection-contract.js');
   const {projection} = emptyPair();
   delete projection.publicationId;
   for (const input of [projection, saved, payload]) {
@@ -293,7 +186,6 @@ test('portable offline import accepts independent schema 3 and legacy snapshots,
 });
 
 test('schema 3 rejects malformed rows, duplicate IDs and dangling or contradictory references', () => {
-  const contract = require('../keybind_manager/assets/viewer/projection-contract.js');
   const {projection} = require('./fixtures/shared_projection.json');
 
   for (const mutate of [
@@ -319,7 +211,6 @@ test('schema 3 rejects malformed rows, duplicate IDs and dangling or contradicto
 });
 
 test('schema 3 requires exact conflict summary membership regardless of order', () => {
-  const contract = require('../keybind_manager/assets/viewer/projection-contract.js');
   const {projection} = require('./fixtures/shared_projection.json');
 
   const reordered = structuredClone(projection);
@@ -338,11 +229,10 @@ test('schema 3 requires exact conflict summary membership regardless of order', 
 });
 
 test('both readers accept their actual Python publications and preserve the v1.8 parity corpus', async () => {
-  const contract = require('../keybind_manager/assets/viewer/projection-contract.js');
   const fixture = require('./fixtures/shared_projection.json');
   const {legacy, projection} = fixture;
   const host = publicationHost(legacy, projection);
-  assert.deepEqual(await viewer.read(host), legacy);
+  assert.deepEqual(viewer.validate(legacy), legacy);
   const current = await contract.readPublication(host, viewer.validate);
   assert.equal(current.reducedReason, null);
   assert.deepEqual(current.data.summary.counts, fixture.summary);
@@ -382,7 +272,6 @@ test('Magelight adapter installs the exact full projection in read-only mode', a
 
 test('Magelight legacy fallback preserves only available label rows and honest coverage', async () => {
   const adapter = require('../keybind_manager/assets/viewer/magelight-adapter.js');
-  const contract = require('../keybind_manager/assets/viewer/projection-contract.js');
   for (const legacy of [payload, saved]) {
     const result = await adapter.readSnapshot(publicationHost(legacy));
     assert.ok(result.legacy.notice.includes('Full projection unavailable'));

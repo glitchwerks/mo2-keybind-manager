@@ -138,17 +138,19 @@ def stage_renderer_resources(
 
 
 def prepare_page(assets: Path, dest: Path) -> tuple[str, ...]:
-    """Stage unmodified canonical scripts, stylesheet and fonts; adapt HTML only."""
-    for name in ("viewer.js", "viewer.css", "legacy-snapshot.js"):
-        shutil.copyfile(assets / "viewer" / name, dest / name)
+    """Stage the isolated engine probe fixture with the canonical legacy decoder."""
+    fixture = ROOT / "tools/fixtures/legacy-viewer"
+    for name in ("viewer.js", "viewer.css"):
+        shutil.copyfile(fixture / name, dest / name)
+    shutil.copyfile(assets / "viewer/legacy-snapshot.js", dest / "legacy-snapshot.js")
     (dest / "fonts").mkdir()
     for name in helper.PAGE_FILES:
         if name.startswith("fonts/"):
             shutil.copyfile(assets / name, dest / name)
-    html = (assets / "viewer/index.html").read_text(encoding="utf-8")
+    html = (fixture / "index.html").read_text(encoding="utf-8")
     anchor = '<script src="viewer.js"></script>'
     if html.count(anchor) != 1 or html.count("<head>") != 1:
-        raise ConfigurationError("Unexpected canonical viewer HTML")
+        raise ConfigurationError("Unexpected viewer probe HTML")
     html = html.replace("<head>", "<head>\n  " + CSP, 1)
     html = html.replace(
         anchor,
