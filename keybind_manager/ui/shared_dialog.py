@@ -1,8 +1,4 @@
-"""MO2 desktop host for the shared browsing application.
-
-During the v2 migration the legacy dialog supplies the scan worker and native
-pickers. Only the WebHost page is displayed; the native controls remain local.
-"""
+"""MO2 desktop host for the shared browsing application and native pickers."""
 
 from __future__ import annotations
 
@@ -13,14 +9,22 @@ import os
 from dataclasses import replace
 from secrets import token_urlsafe
 
-from PyQt6.QtCore import QSignalBlocker, Qt, QTimer
-from PyQt6.QtWidgets import QDialog, QInputDialog, QMessageBox
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtWidgets import (
+    QDialog,
+    QInputDialog,
+    QLabel,
+    QPushButton,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from .. import projection, view
 from ..projection_host import HostProjection, HostRequestError, HostStamp
 from ..viewer import save_revision
 from . import web_diagnostics
-from .dialog import KeybindDialog
+from .native_host import NativeHostDialog
 
 LOG = logging.getLogger(__name__)
 _ROW_OPERATIONS = ("inspect", "openSource", "copyPath", "showFolder", "setContext")
@@ -61,7 +65,7 @@ def _validate_preferences(value: object) -> dict:
     return copy.deepcopy(value)
 
 
-class SharedKeybindDialog(KeybindDialog):
+class SharedKeybindDialog(NativeHostDialog):
     """One modeless MO2 dialog with an isolated local WebEngine presentation."""
 
     def __init__(self, *args, runtime, current_profile, web_host_factory=None, **kwargs):
@@ -74,8 +78,19 @@ class SharedKeybindDialog(KeybindDialog):
         self._dispatching = False
         self._request_ids: set[str] = set()
         self._web_unavailable = False
-        super().__init__(*args, start_scan=False, **kwargs)
+        self.web = None
+        self._runtime = runtime
+        self._renderer_failure = ""
+        super().__init__(*args, **kwargs)
         try:
+            layout = QVBoxLayout(self)
+            layout.setContentsMargins(0, 0, 0, 0)
+            self._pages = QStackedWidget()
+            layout.addWidget(self._pages)
+            self._build_recovery_page()
+            self._build_visibility_window()
+            self._build_contexts_window()
+            self._restore()
             source = self._vfs_source
 
             def guarded_vfs_source():
@@ -90,13 +105,8 @@ class SharedKeybindDialog(KeybindDialog):
                 from .web_host import WebHost
 
                 web_host_factory = WebHost
-            self.web = web_host_factory(runtime, self._dispatch, self)
-            self._pages.addWidget(self.web)
-            self._pages.setCurrentWidget(self.web)
-            self.web.failed.connect(self._web_failed)
-            # Legacy window shortcuts target hidden widgets. Shared DOM owns keyboard navigation.
-            for shortcut in self._main_shortcuts:
-                shortcut.setEnabled(False)
+            self._web_host_factory = web_host_factory
+            self._create_web()
             self._profile_timer = QTimer(self)
             self._profile_timer.setInterval(500)
             self._profile_timer.timeout.connect(self._check_profile)
@@ -107,13 +117,67 @@ class SharedKeybindDialog(KeybindDialog):
             # Avoid done()/reject(): the shared setup is incomplete and must not save choices.
             self._closing = True
             try:
-                if hasattr(self, "web"):
+                if self.web is not None:
                     self.web.shutdown()
             except Exception as exc:  # noqa: BLE001 - preserve the original construction error
                 web_diagnostics.record_exception("dialog.incomplete_cleanup_failed", exc)
             finally:
                 self.deleteLater()
             raise
+
+    def _build_recovery_page(self) -> None:
+        """The minimal native page is shown only when the renderer is unavailable."""
+        self._recovery_page = QWidget()
+        layout = QVBoxLayout(self._recovery_page)
+        layout.addStretch(1)
+        self.recovery_status = QLabel()
+        self.recovery_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.recovery_status.setWordWrap(True)
+        self.recovery_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.recovery_status)
+        self.retry_btn = QPushButton("Retry shared viewer")
+        self.retry_btn.setAutoDefault(False)
+        self.retry_btn.clicked.connect(self._retry_renderer)
+        layout.addWidget(self.retry_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+        layout.addStretch(1)
+        self.close_btn = QPushButton("Close")
+        self.close_btn.setAutoDefault(False)
+        self.close_btn.clicked.connect(self.reject)
+        layout.addWidget(self.close_btn, 0, Qt.AlignmentFlag.AlignRight)
+        self._pages.addWidget(self._recovery_page)
+
+    def _create_web(self) -> None:
+        """Bind a fresh renderer to this session, isolating partial construction."""
+        session = self._session
+
+        def dispatch(request):
+            if session != self._session:
+                raise HostRequestError("Desktop projection identity changed")
+            return self._dispatch(request)
+
+        staging = QWidget(self)
+        web = None
+        try:
+            web = self._web_host_factory(self._runtime, dispatch, staging)
+            self.web = web
+            web.failed.connect(self._web_failed)
+            self._pages.addWidget(web)
+            self._pages.setCurrentWidget(web)
+        except Exception:
+            self.web = None
+            if web is not None:
+                try:
+                    web.shutdown()
+                    if self._pages.indexOf(web) >= 0:
+                        self._pages.removeWidget(web)
+                        web.deleteLater()
+                except Exception as exc:  # noqa: BLE001 - preserve original setup error
+                    web_diagnostics.record_exception(
+                        "dialog.incomplete_renderer_cleanup_failed", exc
+                    )
+            raise
+        finally:
+            staging.deleteLater()
 
     def _profile_matches(self) -> bool:
         try:
@@ -137,20 +201,19 @@ class SharedKeybindDialog(KeybindDialog):
             prefs = _validate_preferences(json.loads(saved) if isinstance(saved, str) else saved)
         except (HostRequestError, ValueError):
             prefs = {"sort": "key", "descending": False}
-        if self._web_unavailable:
-            prefs["sort"] = "setIn" if self._sort_col == "set_in" else self._sort_col
-            prefs["descending"] = self._descending
         # A visit to the comparison dialog may have changed the shared legacy keys.
+        grouping = self._store.get("group_by", "Key")
+        modifiers = {name.casefold() for name in self._store_names("modifiers")}
         prefs.update(
-            grouping=self.grouping.currentText(),
+            grouping=grouping if grouping in view.GROUPINGS else "Key",
             facets={
-                "devices": sorted(self.devices),
-                "keys": sorted(self.key_filter),
-                "keyGroups": sorted(self.key_groups),
-                "sources": sorted(self.sources),
-                "setIns": sorted(self.set_ins),
+                "devices": sorted(set(self._store_names("device")) & set(view.DEVICES)),
+                "keys": sorted(set(self._store.get("key_filter", None) or ())),
+                "keyGroups": sorted(set(self._store.get("key_groups", None) or ())),
+                "sources": sorted(set(self._store.get("source_filters", None) or ())),
+                "setIns": sorted(set(self._store.get("set_in_filters", None) or ())),
                 "modifiers": [
-                    name for name in view.MODIFIER_CHOICES if name.casefold() in self.modifiers
+                    name for name in view.MODIFIER_CHOICES if name.casefold() in modifiers
                 ],
             },
         )
@@ -167,10 +230,7 @@ class SharedKeybindDialog(KeybindDialog):
                 legacy, " ".join(values) if name in ("modifiers", "devices") else values
             )
 
-    def _save(self) -> None:
-        super()._save()
-        if self._web_unavailable:
-            self._preferences = self._load_preferences()
+    def _save_browse_preferences(self) -> None:
         self._store_preferences()
 
     def _capabilities(self) -> dict[str, bool]:
@@ -243,7 +303,7 @@ class SharedKeybindDialog(KeybindDialog):
         # Native context/visibility dialogs may update the analysis without a scan.
         super()._apply_contexts()
         if (
-            hasattr(self, "web")
+            self.web is not None
             and self.result is not None
             and not self._scan_active
             and not self._web_unavailable
@@ -275,10 +335,13 @@ class SharedKeybindDialog(KeybindDialog):
 
     def _analysis_current(self) -> bool:
         """Revalidate native callbacks that were opened against last scan."""
-        if self._closing or self._scan_active or not self._profile_matches():
+        if (
+            self._closing
+            or self._scan_active
+            or self._web_unavailable
+            or not self._profile_matches()
+        ):
             return False
-        if self._web_unavailable:
-            return True
         return self._bridge is not None and self._save_current()
 
     def _save_current(self) -> bool:
@@ -293,7 +356,12 @@ class SharedKeybindDialog(KeybindDialog):
         return False
 
     def rescan(self) -> None:
-        if self._closing or self._scan_active or not self._profile_matches():
+        if (
+            self._closing
+            or self._scan_active
+            or self._web_unavailable
+            or not self._profile_matches()
+        ):
             return
         self._invalidate()
         super().rescan()
@@ -319,10 +387,14 @@ class SharedKeybindDialog(KeybindDialog):
             return
         self._scan_save_revision = self._captured_save_revision
         super()._scanned(result)
+        self._apply_contexts()
 
     def _enable_scan_controls(self) -> None:
         super()._enable_scan_controls()
-        if self._closing or self._web_unavailable:
+        if self._closing:
+            return
+        if self._web_unavailable:
+            self._update_recovery_page()
             return
         if self._status or not self._profile_matches():
             self._invalidate()
@@ -345,12 +417,9 @@ class SharedKeybindDialog(KeybindDialog):
             self.web.publish(env)
 
     def _save_browser_finished(self, code: int) -> None:
-        if self._web_unavailable:
-            super()._save_browser_finished(code)
-            return
         browser = self._save_browser
         self._save_browser = None
-        if self._closing or self._pending is None:
+        if self._closing or self._web_unavailable or self._pending is None:
             return
         if not self._profile_matches():
             self.web.reply(self._pending, error="Profile changed. Reopen Keybind Manager.")
@@ -363,44 +432,61 @@ class SharedKeybindDialog(KeybindDialog):
         self._pending = None
 
     def _web_failed(self, message: str) -> None:
-        """Keep the existing native UI available if WebEngine cannot render."""
+        """Retire the failed renderer; a new one can be requested after the scan exits."""
         if self._closing or self._web_unavailable:
             return
         self._web_unavailable = True
         web_diagnostics.record("dialog.fallback", reason=message)
         self._invalidate()
         self._pending = None
-        self._restore_classic_browse_preferences()
-        self._pages.setCurrentWidget(self._main_page if self._full else self._initial_page)
-        if self._full is None and self._status:
-            # The native initial page was hidden when the scan status changed.
-            self.initial_status.setText(self._status)
-            failed = self._status != "Scanning…"
-            self.initial_progress.setVisible(not failed)
-            self.retry_btn.setVisible(failed)
-            self.retry_btn.setEnabled(not self._scan_active)
-        self.web.shutdown()
-        for shortcut in self._main_shortcuts:
-            shortcut.setEnabled(self._full is not None)
-        warning = QMessageBox(self)
-        warning.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        warning.setWindowTitle("Shared viewer unavailable")
-        warning.setText(f"{message}\nThe classic Keybind Manager view is available.")
-        warning.open()
+        self._renderer_failure = message
+        if self._save_browser is not None:
+            self._save_browser.reject()
+        self._close_host_ui()
+        self._pages.setCurrentWidget(self._recovery_page)
+        old = self.web
+        self.web = None
+        if old is not None:
+            old.failed.disconnect(self._web_failed)
+            old.shutdown()
+            # Failed WebHosts detach themselves and are retained until process exit.
+            # Only a still-attached, safely stopped host can be deleted here.
+            if self._pages.indexOf(old) >= 0:
+                self._pages.removeWidget(old)
+                old.deleteLater()
+        self._update_recovery_page()
 
-    def _restore_classic_browse_preferences(self) -> None:
-        """Transfer the active shared choices to the previously hidden native controls."""
-        prefs = self._preferences
-        facets = prefs["facets"]
-        with QSignalBlocker(self.grouping):
-            self.grouping.setCurrentText(prefs["grouping"])
-        self.device.set_checked(facets["devices"])
-        self.keys_popup.set_checked(facets["keys"], facets["modifiers"], facets["keyGroups"])
-        self.source_facet.set_checked(facets["sources"])
-        self.set_in_facet.set_checked(facets["setIns"])
-        self._sort_col = "set_in" if prefs["sort"] == "setIn" else prefs["sort"]
-        self._descending = prefs["descending"]
-        self._grouping_changed(prefs["grouping"])
+    def _update_recovery_page(self) -> None:
+        detail = f"Shared viewer unavailable: {self._renderer_failure}"
+        if self._scan_active:
+            detail += "\nWaiting for the current scan to finish."
+        elif self._status:
+            detail += f"\n{self._status}"
+        self.recovery_status.setText(detail)
+        self.retry_btn.setEnabled(not self._scan_active and not self._closing)
+
+    def _retry_renderer(self) -> None:
+        if self._closing or self._scan_active or not self._web_unavailable:
+            return
+        if not self._profile_matches():
+            self.reject()
+            return
+        self.retry_btn.setEnabled(False)
+        self._session = token_urlsafe(24)
+        self._generation = 0
+        self._stamp = HostStamp(self._session, self._profile, "", 0)
+        self._snapshot = None
+        self._request_ids.clear()
+        try:
+            self._web_unavailable = False
+            self._create_web()
+        except Exception as exc:  # noqa: BLE001 - keep native recovery available
+            self._web_unavailable = True
+            self._renderer_failure = str(exc)
+            web_diagnostics.record_exception("dialog.renderer_retry_failed", exc)
+            self._update_recovery_page()
+            return
+        self.rescan()
 
     def _validate_request(self, request: dict) -> tuple[str, str]:
         if self._closing or self._web_unavailable or not self._profile_matches():
@@ -470,8 +556,6 @@ class SharedKeybindDialog(KeybindDialog):
                 assume = request["assumeDefaults"]
                 if type(assume) is not bool:
                     raise HostRequestError("Invalid assumed-default choice")
-                with QSignalBlocker(self.assume_defaults):
-                    self.assume_defaults.setChecked(assume)
                 self._assumed_defaults_changed(assume)
                 return self._envelope()
             if operation in _ROW_OPERATIONS:
@@ -548,6 +632,7 @@ class SharedKeybindDialog(KeybindDialog):
             return
         self._profile_timer.stop()
         self._invalidate()
-        self.web.shutdown()
+        if self.web is not None:
+            self.web.shutdown()
         self._pending = None
         super().done(code)
