@@ -59,7 +59,7 @@ timestamp and snapshot metadata. The old viewer ignores the additional
 schema 2 field. The new file is replaced first, then `viewer.json` is replaced
 as the commit marker using the existing atomic single-file writer.
 The released reader accepts schemas 1 and 2 and reads only the legacy path
-(`keybind_manager/assets/viewer/viewer.js:L20-L93`); the writer already stages
+(`v1.8.0:keybind_manager/assets/viewer/viewer.js:L20-L93`); the writer already stages
 and replaces one file (`keybind_manager/viewer.py:L124-L188`).
 
 | Exporter | Consumer | Expected behavior |

@@ -74,12 +74,14 @@ view logic run without Qt.
   supply the popup counts and button label.
 - `query.py` handles text filters with `key:`, `modifier:`, `mod:`, `action:`,
   `OR`, `NOT` and parentheses.
-- `ui/dialog.py` owns the layout and `ScanWorker`. `ui/bind_model.py` rebuilds
-  the model from `view.group` and uses one delegate to paint every cell.
-  `ui/sidebar.py` handles context selection and hiding. `ui/mod_contexts.py`
-  edits inherited and individual overrides.
-  `ui/widgets.py` contains `KeysPopup`. `ui/paint.py` draws icons and key caps.
-  `ui/theme.py` defines the palette, fonts and dialog-scoped QSS.
+- `ui/native_host.py` owns `ScanWorker`, scan lifecycle, and native MO2 actions.
+  `ui/shared_dialog.py` integrates the shared WebView, projection, validated
+  host commands, preferences and recovery.
+- `assets/viewer/unified.js`, `browse-model.js` and `unified.css` implement shared
+  browsing, with `mo2-adapter.js` and `magelight-adapter.js` for the two hosts.
+- `ui/filter_panel.py` and `ui/sidebar.py` implement native visibility controls.
+  `ui/mod_contexts.py` edits inherited and individual overrides.
+  `ui/theme.py` defines the native palette, fonts and dialog-scoped QSS.
 
 ### Data and fixtures
 

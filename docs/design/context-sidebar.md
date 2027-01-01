@@ -21,7 +21,7 @@ changes where a binding applies (#34).
 
 See `keybind_manager/ui/sidebar.py:L274-L498`,
 `keybind_manager/view.py:L133-L213`, `keybind_manager/ui/filter_panel.py:L65-L233`
-and `keybind_manager/ui/dialog.py:L766-L788`.
+and `v1.8.0:keybind_manager/ui/dialog.py:L766-L788`.
 
 ### Why Global rows can appear in a selection
 
@@ -31,7 +31,7 @@ owner. Selecting a non-Global context or one of its mods also shows all visible
 Global bindings, so both sides of a cross-context collision are visible.
 Selecting only a Global mod shows just that mod. The footer indicates when
 Global rows were added (`keybind_manager/view.py:L77-L102` and `L212-L267`,
-`tests/test_dialog.py:L673-L693`).
+`v1.8.0:tests/test_dialog.py:L673-L693`).
 
 ### What changes the counts
 
@@ -49,7 +49,7 @@ are recalculated. Selecting a mod or typing a filter changes the table and
 footer while leaving those conflict results and summary counts intact.
 The [viewer shortcut check](in-game-keybind-viewer.md) still considers hidden
 contexts and mods (`keybind_manager/view.py:L202-L213` and `L271-L280`,
-`keybind_manager/ui/dialog.py:L1057-L1112`).
+`v1.8.0:keybind_manager/ui/dialog.py:L1057-L1112`).
 
 ### Hiding a mod
 
@@ -64,7 +64,7 @@ exclusions start hidden. The footer counts only hidden owners in the current
 scan and lists them on hover. Restoring a mod keeps hidden contexts hidden.
 Mod visibility affects only the dialog. The launch export continues to use
 its own scan and the saved context settings (#77,
-`tests/test_dialog.py:L108-L148`, `L455-L571`).
+`v1.8.0:tests/test_dialog.py:L108-L148`, `L455-L571`).
 
 ## State across scans
 
@@ -80,6 +80,6 @@ current while the dialog is open. Tree selection, width and collapsed state
 last for the dialog session. The scope pane starts unpinned. Once pinned,
 the splitter starts at 190 px, accepts 140–400 px
 and resets on double-click (#20, `keybind_manager/view.py:L37-L45`,
-`keybind_manager/ui/dialog.py:L755-L788`).
+`v1.8.0:keybind_manager/ui/dialog.py:L755-L788`).
 
 [Architecture](README.md) · [Tree tests](../../tests/test_view_tree.py) · [Layout tests](../../tests/test_view_sidebar_layout.py)

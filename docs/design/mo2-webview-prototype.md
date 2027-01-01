@@ -367,8 +367,9 @@ files and forwarder. It prepares or validates the content-addressed native
 renderer using only the corresponding installed MO2 Qt files and resources.
 The PyQt imports occur when opening the shared view, after the native shared
 OpenGL context is available. Missing, mismatched or unsupported local support
-leaves the legacy desktop dialog available. The `legacy_dialog` setting also
-selects that dialog explicitly during migration. Dependency fetching and
+produces a native diagnostic with configuration and restart guidance. Renderer
+failure after opening offers Retry and Close. The temporary comparison route
+was retired in PR #152 after live parity verification. Dependency fetching and
 installation remain local support preparation steps.
 
 The shared view uses an off-the-record Qt profile and a new local document

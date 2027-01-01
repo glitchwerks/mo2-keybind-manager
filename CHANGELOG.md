@@ -9,7 +9,7 @@ All notable changes to this project are documented here. This project adheres to
 
 - Use the shared responsive browsing interface in MO2 with a matching local
   WebView support bundle. Live scan, save selection and native host actions
-  remain available, and the v1.8 dialog is selectable for comparison (#142).
+  remain available (#142).
 - Use the same responsive browsing application in Magelight with a read-only
   paired publication, legacy snapshot compatibility, profile-scoped browsing
   preferences, coverage and binding details (#143).
@@ -18,6 +18,10 @@ All notable changes to this project are documented here. This project adheres to
 
 - Retire the MO2 external browser tools and standalone live-snapshot export.
   Keep the synthetic shared browser preview for development and testing (#149).
+- Retire the v1.8 Qt browsing presentation and standalone viewer renderer after
+  installed-host parity verification. Keep native MO2 actions, shared browsing
+  tests, and compatible snapshot reading. Report missing WebView support and
+  provide renderer recovery in the shared host (#144).
 
 ## [1.8.0] - 2026-12-31
 

@@ -170,7 +170,7 @@ Follow the surrounding code's naming and formatting.
   record and how a save or explicit clear affects the same control. For
   [behavior handlers](../README.md#adding-a-mod-behavior-handler), test
   detection, missing data and the effect on existing rows.
-- In the [shared viewer](../keybind_manager/assets/viewer/viewer.js), use
+- In the [shared viewer](../keybind_manager/assets/viewer/unified.js), use
   `camelCase` for functions and variables. Keep filtering and key matching
   testable in Node without a running game.
 
@@ -326,7 +326,8 @@ summarize the verification outcome on GitHub.
 ### Review UI automation candidates
 
 For every release, including patches, compare the changes since the previous
-tag and the current release checklist with the [existing dialog tests](../tests/test_dialog.py).
+tag and the current release checklist with the [native dialog tests](../tests/test_native_controls.py)
+and [shared browsing tests](../tests/shared-browse-dom.test.cjs).
 Look for new or changed controls, regressions found during testing, repeated
 manual steps, and checks that failed or were skipped. Revisit earlier deferrals.
 Use [#79](https://github.com/glitchwerks/mo2-keybind-manager/issues/79) as a

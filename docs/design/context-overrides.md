@@ -21,7 +21,7 @@ action's choice restores Global. Clearing the mod's choice leaves any
 individual choices in force. If the winning control map changes owner,
 overrides keyed to the previous owner no longer apply (#22,
 `keybind_manager/model.py:L89-L113`, `keybind_manager/scanner.py:L51-L57`
-and `L124-L137`, `tests/test_dialog.py:L2464-L2487`).
+and `L124-L137`, `v1.8.0:tests/test_dialog.py:L2464-L2487`).
 
 The override changes context only. A plugin default, unbound key or
 unconfirmed Favorites slot stays out of confirmed chord comparisons. The optional
@@ -47,7 +47,7 @@ See [conflict checks](README.md#behavior-handlers-and-conflict-checks),
 See `keybind_manager/view.py:L415-L444` and `L869-L916`,
 `keybind_manager/ui/widgets.py:L278-L298`,
 `keybind_manager/ui/mod_contexts.py:L165-L199` and `L233-L292`, and
-`keybind_manager/ui/dialog.py:L555-L599`.
+`v1.8.0:keybind_manager/ui/dialog.py:L555-L599`.
 
 ## Applying a change
 
@@ -58,17 +58,17 @@ reversible without reading files again. The dialog then recalculates the
 [visible rows](context-sidebar.md#what-changes-the-counts). A table refresh
 tries to keep the current numeric row ID if it is still visible
 (`keybind_manager/scanner.py:L124-L137` and `L173-L179`,
-`keybind_manager/ui/dialog.py:L584-L639` and `L684-L715`).
+`v1.8.0:keybind_manager/ui/dialog.py:L584-L639` and `L684-L715`).
 
 Two timing details matter when changing the UI (#34, PR #35).
 
 - The dropdown handlers defer changes until the activation signal returns.
   Rebuilding the controls immediately can destroy the emitting widget
-  (`keybind_manager/ui/widgets.py:L278-L285`, `keybind_manager/ui/dialog.py:L561-L572`).
+  (`keybind_manager/ui/widgets.py:L278-L285`, `v1.8.0:keybind_manager/ui/dialog.py:L561-L572`).
 - The worker receives the choices at scan start. When the result arrives,
   the dialog reapplies the latest choices so an edit made during a scan
-  survives (`keybind_manager/ui/dialog.py:L47-L66` and `L539-L552`,
-  `tests/test_dialog.py:L2720-L2739`).
+  survives (`v1.8.0:keybind_manager/ui/dialog.py:L47-L66` and `L539-L552`,
+  `v1.8.0:tests/test_dialog.py:L2720-L2739`).
 
 ## Storage and recovery
 
@@ -87,7 +87,7 @@ immediately so a launch while it is open uses the new values. It also saves
 `contexts_group` and `contexts_overridden_only` on close (PR #35, 3236125,
 `keybind_manager/plugin_tools.py:L114-L125`,
 `keybind_manager/scanner.py:L140-L170`,
-`keybind_manager/ui/dialog.py:L601-L609` and `L899-L911`,
-`tests/test_dialog.py:L102-L124`).
+`v1.8.0:keybind_manager/ui/dialog.py:L601-L609` and `L899-L911`,
+`v1.8.0:tests/test_dialog.py:L102-L124`).
 
 [Architecture](README.md) · [Testing](../CONTRIBUTING.md#testing)

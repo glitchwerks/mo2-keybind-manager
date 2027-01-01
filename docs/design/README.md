@@ -1,7 +1,7 @@
 # Keybind Manager architecture
 
 This guide covers the MO2 plugin and the optional Magelight viewer, including
-the save-aware snapshot contract (#107) and standalone browser viewer (#108).
+the save-aware snapshot contract (#107) and the shared browsing interface (#138).
 For installation see the [README](../../README.md#install). For tests
 and releases see [Contributing](../CONTRIBUTING.md). Version sources are
 `keybind_manager/plugin_tools.py:L9-L9` and `Magelight/KeybindManager/manifest.json:L1-L6`.
@@ -15,8 +15,8 @@ and releases see [Contributing](../CONTRIBUTING.md). Version sources are
 | **Tools → Publish snapshot to viewer** | The user explicitly publishes the successful dialog scan, with or without a selected save. | The same export format, with the save choice remembered separately for the active profile. |
 
 See `keybind_manager/plugin_tools.py:L25-L164` and `L208-L245`,
-`keybind_manager/ui/dialog.py:L964-L1050`, and
-`keybind_manager/viewer.py:L125-L220`.
+`keybind_manager/ui/native_host.py`, `keybind_manager/ui/shared_dialog.py`,
+and `keybind_manager/projection_publication.py`.
 
 The dialog starts on a dedicated scanning page with the profile and a close
 action. The first successful scan applies the restored settings, counts,
@@ -77,7 +77,7 @@ missing selection and reports the reason. The ESS reader and SKSE co-save
 handler can contribute independently. A valid saved key or explicit clear
 supersedes the OBody quest default. A missing or ambiguous value cannot
 confirm a key (`keybind_manager/vfs.py:L204-L222`,
-`keybind_manager/ui/dialog.py:L498-L524`, `tests/test_save_keys.py:L78-L128`,
+`keybind_manager/ui/native_host.py`, `tests/test_save_keys.py:L78-L128`,
 `tests/test_plugin_defaults.py:L284-L311`, `tests/test_hotkey_handlers.py:L201-L215`).
 
 The save-bound MCM detector identifies candidate owners. The selected-save
@@ -116,7 +116,7 @@ and issue [#103](https://github.com/glitchwerks/mo2-keybind-manager/issues/103).
    with plugin defaults included. It adds only conflicts and overlaps involving
    those defaults, with a separate count. Saved keys and explicit clears still
    take precedence (#50, `keybind_manager/view.py:L271-L300`,
-   `keybind_manager/ui/dialog.py:L655-L676`, `tests/test_dialog.py:L1171-L1224`).
+   `keybind_manager/ui/shared_dialog.py`, `tests/test_native_controls.py`).
 
 ### Which rows does each view use?
 
@@ -126,24 +126,15 @@ and issue [#103](https://github.com/glitchwerks/mo2-keybind-manager/issues/103).
 | [Table and Add filter](key-filtering.md) | Selecting scope, keys, device, a finding, source kind or winning provenance narrows the rows alongside the search query. The summary and conflict calculation stay intact. Filter chips expose and clear browsing state (#66, #113, #114). |
 | Context rules and Viewer key | Both use the full dialog scan, including hidden contexts and mods. Shortcut checks consider eligible keys and modifiers, including supported saved keys. |
 | In-game viewer | Uses confirmed active chords from the launch scan or explicitly published dialog scan after applying overrides and excluding hidden contexts and mods. The snapshot includes supported saved assignments when explicitly selected. Table filters remain browsing state. |
-| Offline browser viewer | Opens or exports the current successful dialog scan with the same viewer assets, visibility rules, save selection and coverage. A standalone HTML document embeds the snapshot and supports importing compatible local viewer JSON. |
+| Synthetic browser preview | Exercises the canonical shared application with sample data for development and verification. |
 
-Table groups use their key code or mod name as an identity within the
-selected grouping mode. The dialog records collapsed identities for the
-session and restores them after rebuilding the filtered group model.
-Grouping and collapsing leave the scan and its totals intact. A detail-pane
-jump expands the target group before selecting the binding (#94).
-For numeric key groups, the header shows the base key with its device icon. The
-row delegate shows modifiers only, keeping the full chord and code in model data
-and the inspector.
-Special unpaired and unbound groups, Mod grouping and ungrouped rows retain the
-full key/status presentation. The automatic Key column width is measured from
-the full scan for the current grouping; a user-sized column survives grouping
-changes and rescans (#118).
-
-See `keybind_manager/ui/dialog.py:L526-L535`, `L612-L616`, `L641-L676`,
-`L700-L710` and `L729-L766`, `keybind_manager/viewer_key.py:L31-L36` and
-`keybind_manager/viewer.py:L125-L173`.
+The shared renderer groups, filters and navigates the same projection in MO2
+and Magelight. Numeric key groups show the base key in the header and modifiers
+in rows; descriptions and full chords remain in the inspector. Browsing state
+does not alter the scan. Native save, visibility, context and shortcut controls
+remain part of the MO2 host. See `keybind_manager/assets/viewer/browse-model.js`,
+`keybind_manager/assets/viewer/unified.js`, `keybind_manager/ui/native_host.py`,
+and [shared browsing](shared-browsing.md).
 
 ## Release boundaries
 

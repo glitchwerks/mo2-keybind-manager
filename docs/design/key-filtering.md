@@ -8,7 +8,7 @@ Scope, Keys, Device, Findings, Source and Set in pages. Active chips show the cu
 Select a chip to edit it or use its removal button to clear that facet.
 **Clear filters** restores the current analysis population, preserving save,
 visibility, grouping, sort and the Include assumed setting (#113,
-`keybind_manager/ui/dialog.py:L468-L574`).
+`v1.8.0:keybind_manager/ui/dialog.py:L468-L574`).
 
 A text query can express alternatives and negation. Editing the query leaves
 the other facets intact. Visibility exclusions are applied before browsing
@@ -56,7 +56,7 @@ gets an outline and tooltip with the error position. The dialog retains the
 last valid query until the input is fixed or cleared. **Enter** or keypad
 **Enter** applies a valid query immediately and shows a removable Search chip.
 Editing the query resumes live search. Remove the chip to clear only the text query (#119)
-(`tests/test_query.py:L125-L232`, `keybind_manager/ui/dialog.py:L1222-L1251`). The [in-game viewer](in-game-keybind-viewer.md)
+(`tests/test_query.py:L125-L232`, `v1.8.0:keybind_manager/ui/dialog.py:L1222-L1251`). The [in-game viewer](in-game-keybind-viewer.md)
 has its own search implementation.
 
 ## Device
@@ -88,9 +88,9 @@ rescans and dialog restarts (#121).
   the full selection (#113).
 
 See `keybind_manager/view.py:L533-L546` and `L562-L635`,
-`keybind_manager/ui/dialog.py:L600-L621`,
+`v1.8.0:keybind_manager/ui/dialog.py:L600-L621`,
 `keybind_manager/ui/widgets.py:L359-L374`, `L425-L440` and `L548-L596`,
-and `tests/test_dialog.py:L1929-L1996` and `L2017-L2078`.
+and `v1.8.0:tests/test_dialog.py:L1929-L1996` and `L2017-L2078`.
 
 ### Key groups
 
@@ -107,7 +107,7 @@ group has individual checks without a group selection. Unchecking one member
 of a selected group drops the group and keeps the other listed members as
 individual labels. This avoids a separate exclusion list
 (`keybind_manager/ui/widgets.py:L526-L542` and `L566-L583`,
-`tests/test_dialog.py:L1989-L2016` and `L2096-L2128`).
+`v1.8.0:tests/test_dialog.py:L1989-L2016` and `L2096-L2128`).
 
 ## Source and Set in
 
@@ -130,7 +130,7 @@ filters. The File/Disk count includes each matching disk-backed row once.
 Supported choices stay visible at zero counts, and checked labels unavailable
 after a rescan remain selected. Removing a chip clears its own facet. Clear
 filters resets both facets along with the other browsing choices (#114,
-#122, `keybind_manager/view.py:L625-L673`, `keybind_manager/ui/source_filters.py:L21-L110`).
+#122, `keybind_manager/view.py:L625-L673`, `v1.8.0:keybind_manager/ui/source_filters.py:L21-L110`).
 
 ## Row marks and persistence
 
@@ -143,6 +143,6 @@ a modifier gets the modifier warning. Same-mod notes alone do not qualify
 MO2 remembers device, grouping, key labels, group names, modifiers, source kinds and provenance.
 The text query, summary category and Issues only start fresh. A jump to a binding outside
 the current filters clears them and selects All. Hidden contexts remain hidden
-(`keybind_manager/ui/dialog.py:L1358-L1374`, `L1558-L1603`).
+(`v1.8.0:keybind_manager/ui/dialog.py:L1358-L1374`, `L1558-L1603`).
 
 [Architecture](README.md) · [Query tests](../../tests/test_query.py) · [Key filter tests](../../tests/test_view_key_filter.py)

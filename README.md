@@ -61,7 +61,10 @@ them to one key table, and shows where the same key is claimed twice.
 
 ## Install
 
-Requires Mod Organizer 2.5 or later (PyQt6). Download the ZIPs you need from
+The current development branch uses the shared WebView and requires a matching
+local support bundle for MO2 2.5.0 or 2.5.2. [Prepare and configure the bundle](#shared-desktop-integration-142)
+before opening the development build. The published v1.8.0 release uses MO2
+2.5 or later (PyQt6). Download the ZIPs you need from
 [Releases](https://github.com/glitchwerks/mo2-keybind-manager/releases).
 
 1. **MO2 plugin** — Close MO2 and extract `keybind-manager-1.8.0.zip` into
@@ -432,9 +435,9 @@ To use the shared interface inside a supported MO2 2.5-series installation,
 prepare the matching local support bundle as described in the
 [WebView guide](docs/design/mo2-webview-prototype.md). In MO2's Keybind Manager
 plugin settings, set `webview_support` to its absolute extracted directory
-and restart MO2. Open Keybind Manager from Tools. The `legacy_dialog` setting
-selects the previous Qt dialog for comparison. If the configured runtime is
-unavailable, the tool keeps the legacy interface available.
+and restart MO2. Open Keybind Manager from Tools. The shared viewer is the
+desktop interface. If support is unavailable, Keybind Manager reports the
+configuration problem. A renderer failure after opening offers Retry and Close.
 
 Run `python -m tools.live_shared_mo2 --help` for the temporary installed-host
 verification, using a representative profile and explicit save. It exercises
@@ -485,9 +488,10 @@ the commands, evidence limits and private diagnostic reports.
 
 ### Testing dialog interactions
 
-Run `REQUIRE_QT=1 QT_QPA_PLATFORM=offscreen python -m unittest tests.test_dialog -v`
+Run `REQUIRE_QT=1 QT_QPA_PLATFORM=offscreen python -m unittest tests.test_native_controls tests.test_shared_dialog -v`
 in Bash to exercise the dialog against synthetic profiles without launching MO2.
-The same tests run under normal test discovery.
+The same tests run under normal test discovery. Shared browsing interactions run
+in `tests/shared-browse-dom.test.cjs` against the canonical renderer.
 
 For shortcuts, start with focus on another control and check where focus lands.
 Use PyQt6 `QTest` to type and click visible widgets. Check the resulting rows,
@@ -500,18 +504,17 @@ manager launches at the OS boundary.
 
 ### Release UI checks
 
-From the repository root with PyQt6 installed, run `python -m tools.release_checks`.
-The [runner](tools/release_checks.py) requires offscreen Qt and uses temporary
-synthetic profiles. It writes `dist/ui-release.md` and publishes the same
-Markdown in the first Python job's GitHub Actions summary. It does not
-launch MO2 or Skyrim, edit a real profile or post to GitHub.
+From the repository root with PyQt6, Node.js and Chromium installed, run
+`python -m tools.release_checks`. The [runner](tools/release_checks.py) uses
+offscreen Qt native controls and the shared browser suites with synthetic
+profiles. It writes `dist/ui-release.md` for the GitHub Actions summary.
 
 The report maps [#79](https://github.com/glitchwerks/mo2-keybind-manager/issues/79)
 to named tests. A scenario may cover multiple IDs. Each ID requires all
 its scenarios to pass. Missing, skipped and failed scripts make the command
 fail. A failed assertion counts as exercised. Missing and skipped checks
-do not. Checks 05 and 06 require complete key cells at 1280 px with the
-sidebar open and collapsed, and at 1800 px with the sidebar open (#81).
+do not. Checks 05 and 06 verify complete key cells and the responsive layout
+with the inspector expanded and collapsed (#81).
 Check 12 also verifies the rendered gap between mod names and checkboxes
 at 140 px and 290 px list widths (#85). The Python 3.11 CI job uses
 PyQt6 and Qt 6.7.1 to reproduce the MO2 layout. The other jobs use current
@@ -526,66 +529,32 @@ then record the outcome in the release tracker or PR.
 
 ### Live MO2 release checks
 
-Run the installed-plugin checks from a Windows terminal with MO2 closed:
+Run the installed-plugin checks from a Windows terminal with MO2 closed and
+the qualified support bundle available:
 
 ```bash
-python -m tools.live_mo2 --mo2-dir "C:/Modding/MO2" \
-  --instance-dir "C:/Modding/MO2" --profile "Test" --no-save
+python -m tools.live_shared_mo2 --mo2-dir "C:/Modding/MO2" \
+  --instance-dir "C:/Modding/MO2" --profile "Test" \
+  --overwrite "C:/Modding/MO2/overwrite" --save "C:/Modding/Saves/Test.ess" \
+  --support "C:/Modding/WebViewSupport" --renderer-cache "C:/Modding/WebViewCache" \
+  --report dist/live-shared-ui.json --classic-retired
 ```
 
 Use `--instance` for a named instance and `--instance-dir` for its actual
-base directory. For saved-key coverage, replace `--no-save` with
-`--save "ExactSaveName.ess"` (or an absolute save path). If the profiles
-directory is customized, pass `--profiles-dir`. The command requires a
-pre-existing profile, one explicit save mode and a closed MO2 session.
+base directory. The command requires a pre-existing profile and exact local
+save path, and checks both profile-only and save-aware results.
 
-The [runner](tools/live_mo2.py) temporarily installs the candidate plugin and
-helper, starts MO2 with the requested profile, runs the live checks and
-restarts MO2 to compare persisted settings and viewer configuration.
-It then restores the previous installation and selected profile, including
-after failed checks. Startup checks are enabled by a request unique to the
-launched process. An existing MO2 session blocks the command.
+The [runner](tools/live_shared_mo2.py) temporarily installs the candidate and
+starts the actual shared tool in the requested profile. It exercises the
+rendered results, native actions, publication and reopened dialog state,
+then restores the installation, settings, profile and publication. An existing
+MO2 session blocks the command.
 
-The final JSON report is written to a new file under `dist/`, or the path
-supplied with `--report`. The runner uses these exit codes.
-
-| Code | Outcome |
-| --- | --- |
-| `0` | All required checks and cleanup passed |
-| `1` | Live check, requested save coverage, restart verification or cleanup failed |
-| `2` | Invalid arguments or configuration |
-| `3` | Missing, unreadable or mismatched live evidence |
-| `4` | MO2 launch timed out |
-
-`--timeout` sets the maximum seconds per launch (default 600). Review any
-conditional test skips and keep the report private. If cleanup is blocked,
-the report identifies the backup directory for recovery and retains the
-original failure alongside any cleanup errors.
-
-The [manual helper](tools/kbm_live_checks.py) can also be used for interactive
-troubleshooting:
-
-1. Close MO2. Copy [kbm_live_checks.py](tools/kbm_live_checks.py) into the
-   intended MO2 installation's `plugins` folder beside `keybind_manager`.
-   The helper is for local testing and stays outside the release ZIP.
-2. Start MO2, select the test profile and close any open Keybind Manager
-   dialog. Choose **Tools → Keybind Manager live checks**. Confirm the
-   instance base directory, profile, version and build. For an unstamped ZIP,
-   verify the installed release separately. Decline if anything differs.
-3. Optionally choose a save with a supported plugin default and an overlap.
-   Wait for the result. The tool scans the active profile with a private
-   copy of the dialog settings. It checks category counts, rescans with
-   filters active and exercises available conflict owners and saved keys.
-   It never edits mods, saves or the viewer shortcut.
-4. Review `logs/kbm-live-*.json` under the confirmed instance base directory.
-   The helper creates the `logs` folder if needed. Keep the report private.
-   It includes the profile name, counts, skips and blockers. The tool
-   compares MO2 settings and reopens the dialog with a fresh copy even
-   after a failed run when the target and settings are still unchanged.
-   Treat missing evidence, any blocker or `restored: false` as unresolved.
-5. Close MO2, remove the temporary helper and reopen MO2. Follow the
-   [release evidence checklist](docs/CONTRIBUTING.md#check-release-evidence)
-   for manual checks and sign-off.
+The report and supporting evidence are written to the requested local output.
+`--timeout` sets the maximum seconds per launch (default 600). Review blockers
+and restoration results, and keep the evidence private. Follow the
+[release evidence checklist](docs/CONTRIBUTING.md#check-release-evidence)
+for interactive host checks and sign-off.
 
 ### Fixtures and packaging
 
