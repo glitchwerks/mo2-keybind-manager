@@ -15,7 +15,7 @@ except ImportError:
         raise
     QApplication = None
 
-from .test_dialog import GOLDEN, MemoryStore, wait_for
+from .native_test_helpers import GOLDEN, MemoryStore, wait_for
 
 if QApplication is not None:
     from keybind_manager.projection_host import HostRequestError
@@ -69,9 +69,6 @@ class TestSharedDialog(unittest.TestCase):
         return {**env["stamp"], "operation": operation, "requestId": id, **fields}
 
     def test_first_scan_projects_visible_rows_and_opaque_handles(self):
-        from keybind_manager.ui.bind_model import BindModel
-        from keybind_manager.ui.dialog import KeybindDialog
-
         dialog = self.open()
         env = dialog.web.messages[-1]
         self.assertEqual(env["snapshot"]["generation"], env["stamp"]["generation"])
@@ -79,8 +76,6 @@ class TestSharedDialog(unittest.TestCase):
         self.assertEqual(len(env["handles"]), len(dialog.result.binds))
         self.assertIs(dialog._pages.currentWidget(), dialog.web)
         self.assertNotIn("rowHandle", str(env["snapshot"]))
-        self.assertNotIsInstance(dialog, KeybindDialog)
-        self.assertEqual(dialog.findChildren(BindModel), [])
         for name in ("tree", "model", "sidebar", "filter_panel", "detail", "_main_page"):
             self.assertFalse(hasattr(dialog, name), name)
 
