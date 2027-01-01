@@ -47,7 +47,6 @@ async function waitFor(callback, description, timeout = 15000) {
 
 function devtools(socket) {
   let sequence = 0;
-  let interceptedDrag = null;
   const pending = new Map();
   const errors = [];
   socket.addEventListener("message", event => {
@@ -62,8 +61,6 @@ function devtools(socket) {
     } else if (message.method === "Runtime.exceptionThrown") {
       const details = message.params.exceptionDetails;
       errors.push(details.exception?.description || details.text);
-    } else if (message.method === "Input.dragIntercepted") {
-      interceptedDrag = message.params.data;
     }
   });
   socket.addEventListener("close", () => {
@@ -91,11 +88,7 @@ function devtools(socket) {
     }
     return response.result.value;
   }
-  return { send, evaluate, errors, takeDrag() {
-    const data = interceptedDrag;
-    interceptedDrag = null;
-    return data;
-  } };
+  return { send, evaluate, errors };
 }
 
 // Each suite uses its own browser profile and ephemeral debugging port. Nothing touches a user profile.
@@ -255,13 +248,13 @@ async function desktopActionSmoke(cdp) {
   assert.equal(result.notice, "Warnings reviewed.", "Native action notice displayed");
 }
 
-async function tableUsabilitySmoke(cdp) {
+async function columnDragSmoke(cdp, mode) {
   const defaultOrder = ["key", "mod", "action", "context", "source", "setIn"];
   const expectedOrder = ["key", "action", "context", "mod", "source", "setIn"];
   await cdp.evaluate(`(() => {
     const snapshot = ${JSON.stringify(fixture.projection)};
     window.tablePreferences = null;
-    window.tableController = unifiedViewer.start({mode: 'mo2', snapshot,
+    window.tableController = unifiedViewer.start({mode: ${JSON.stringify(mode)}, snapshot,
       onPreferences: value => { window.tablePreferences = value; }});
     document.querySelector('#rows [data-row="1"]').click();
   })()`);
@@ -271,7 +264,7 @@ async function tableUsabilitySmoke(cdp) {
   const drag = await cdp.evaluate(`(() => {
     const from = document.querySelector('th[data-column="mod"] button');
     const to = document.querySelector('th[data-column="context"]');
-    if (!from || !to || !from.closest('th').draggable) return null;
+    if (!from || !to) return null;
     const start = from.getBoundingClientRect(), end = to.getBoundingClientRect();
     const source = {x: start.left + start.width / 2, y: start.top + start.height / 2};
     const target = {x: end.right - 5, y: end.top + end.height / 2};
@@ -280,16 +273,15 @@ async function tableUsabilitySmoke(cdp) {
   })()`);
   assert.ok(drag, "Table header button is a visible drag source");
   await cdp.evaluate(`(() => {
-    window.headerDragEvents = [];
-    for (const name of ['pointerdown', 'pointermove', 'mousedown', 'mousemove', 'dragstart']) {
-      document.addEventListener(name, event => window.headerDragEvents.push({
-        type: name, target: event.target.tagName, buttons: event.buttons, trusted: event.isTrusted
-      }), true);
-    }
+    window.nativeHeaderDrags = 0;
+    document.addEventListener('dragstart', event => {
+      window.nativeHeaderDrags++;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
   })()`);
-  // Let Chromium initiate its normal native HTML drag when the pointer crosses
-  // the drag threshold. Intercept the system drag to deliver it in headless mode.
-  await cdp.send("Input.setInterceptDrags", {enabled: true});
+  // Ultralight cannot initiate native HTML drag and drop. Only send mouse input,
+  // suppress any native dragstart in Chromium, and require the viewer to reorder.
   try {
     await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", ...drag.source});
     await cdp.send("Input.dispatchMouseEvent", {type: "mousePressed", button: "left", clickCount: 1, ...drag.source});
@@ -297,23 +289,46 @@ async function tableUsabilitySmoke(cdp) {
       await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", button: "left", buttons: 1,
         x: drag.source.x + distance, y: drag.source.y});
     }
-    let data;
-    try {
-      data = await waitFor(() => cdp.takeDrag(), "native header button drag starts", 3000);
-    } catch (error) {
-      throw Error(error.message + ": " + JSON.stringify(await cdp.evaluate("headerDragEvents")));
-    }
-    for (const type of ["dragEnter", "dragOver", "drop"]) {
-      await cdp.send("Input.dispatchDragEvent", {type, ...drag.target, data});
-    }
+    await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", button: "left", buttons: 1, ...drag.target});
   } finally {
     await cdp.send("Input.dispatchMouseEvent", {type: "mouseReleased", button: "left", clickCount: 1, ...drag.target});
-    await cdp.send("Input.setInterceptDrags", {enabled: false});
   }
-  assert.deepEqual(await order(), expectedOrder, "Dragged columns are reordered");
+  assert.deepEqual(await order(), expectedOrder, `${mode}: pointer-only header drag reorders columns without native drag events`);
+  assert.equal(await cdp.evaluate("nativeHeaderDrags"), 0, "Column reordering never starts a native HTML drag");
   assert.equal(await cdp.evaluate("tableController.state.sort"), "key", "Dragging a header does not trigger sorting");
   assert.equal(await cdp.evaluate("Object.hasOwn(tablePreferences, 'inspectorWidth')"), false,
     "Reordering columns does not lock the responsive default inspector width");
+  const outsideDrag = await cdp.evaluate(`(() => {
+    const source = document.querySelector('th[data-column="mod"] button').getBoundingClientRect();
+    const target = document.querySelector('th[data-column="action"]').getBoundingClientRect();
+    const outside = document.querySelector('#query').getBoundingClientRect();
+    const center = bounds => ({x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2});
+    return {source: center(source), target: center(target), outside: center(outside)};
+  })()`);
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", ...outsideDrag.source});
+  await cdp.send("Input.dispatchMouseEvent", {type: "mousePressed", button: "left", clickCount: 1, ...outsideDrag.source});
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", button: "left", buttons: 1, ...outsideDrag.target});
+  assert.ok(await cdp.evaluate("document.querySelector('thead .drop-before, thead .drop-after') !== null"),
+    "A pointer drag highlights a valid drop target before release");
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", button: "left", buttons: 1, ...outsideDrag.outside});
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseReleased", button: "left", clickCount: 1, ...outsideDrag.outside});
+  assert.deepEqual(await order(), expectedOrder, "Releasing outside the header row cancels the reorder");
+  assert.equal(await cdp.evaluate("tableController.state.sort"), "key", "A cancelled drag does not sort");
+  assert.equal(await cdp.evaluate("document.querySelectorAll('thead .dragging, thead .drop-before, thead .drop-after').length"), 0,
+    "A cancelled drag clears all drag decoration");
+  await cdp.evaluate(`document.addEventListener('pointerdown', event => {
+    window.headerPointer = event.pointerId;
+  }, {capture: true, once: true})`);
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", ...outsideDrag.source});
+  await cdp.send("Input.dispatchMouseEvent", {type: "mousePressed", button: "left", clickCount: 1, ...outsideDrag.source});
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", button: "left", buttons: 1, ...outsideDrag.target});
+  await cdp.evaluate(`document.querySelector('th[data-column="mod"] button').dispatchEvent(
+    new PointerEvent('pointercancel', {bubbles: true, pointerId: headerPointer, pointerType: 'mouse', isPrimary: true}))`);
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseReleased", button: "left", clickCount: 1, ...outsideDrag.target});
+  assert.deepEqual(await order(), expectedOrder, "A cancelled pointer gesture cannot reorder on release");
+  assert.equal(await cdp.evaluate("tableController.state.sort"), "key", "Pointer cancellation does not sort");
+  assert.equal(await cdp.evaluate("document.querySelectorAll('thead .dragging, thead .drop-before, thead .drop-after').length"), 0,
+    "Pointer cancellation clears drag decoration");
   await cdp.evaluate("document.querySelector('thead [data-sort=mod]').focus()");
   for (const [key, expected] of [
     ["ArrowLeft", ["key", "action", "mod", "context", "source", "setIn"]],
@@ -331,6 +346,11 @@ async function tableUsabilitySmoke(cdp) {
     "Binding cell values move with their headers");
   await clickControl(cdp, 'thead [data-sort="action"]');
   assert.equal(await cdp.evaluate('tableController.state.sort'), "action", "Header button still sorts");
+  return {defaultOrder, expectedOrder, order};
+}
+
+async function tableUsabilitySmoke(cdp) {
+  const {defaultOrder, expectedOrder, order} = await columnDragSmoke(cdp, "mo2");
   const width = () => cdp.evaluate('document.querySelector("#inspector").getBoundingClientRect().width');
   const beforeWidth = await width();
   const grip = await cdp.evaluate(`(() => {
@@ -500,7 +520,15 @@ test("shared browsing DOM in real Chromium across hosts and viewport sizes", { t
           await tableUsabilitySmoke(cdp);
           await desktopActionSmoke(cdp);
         }
-        if (mode === "game" && width === 1920) await gameStateSmoke(cdp);
+        if (mode === "game" && width === 1920) {
+          const {expectedOrder, order} = await columnDragSmoke(cdp, mode);
+          await cdp.evaluate(`(() => {
+            unifiedViewer.start({mode: 'game', snapshot: ${JSON.stringify(fixture.projection)},
+              readPreferences: () => tablePreferences});
+          })()`);
+          assert.deepEqual(await order(), expectedOrder, "In-game column order survives reopening");
+          await gameStateSmoke(cdp);
+        }
         assert.deepEqual(cdp.errors, [], "Uncaught browser exceptions");
         context.diagnostic(`${result.passedCount}/${result.total} checks, ${JSON.stringify(result.metrics)}`);
       });

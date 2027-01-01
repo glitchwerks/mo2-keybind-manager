@@ -216,8 +216,9 @@ h1 {
 .bindings th { position: sticky; top: 0; z-index: 2; background: var(--panel); box-shadow: inset 0 -1px var(--line); padding: 0; font-weight: 400; text-align: left; color: var(--muted); }
 .bindings th button { width: 100%; min-height: 2.45rem; text-align: left; padding: .25rem .55rem; background: transparent; border: 0; border-radius: 0; font-size: .89rem; }
 .bindings th[aria-sort="ascending"], .bindings th[aria-sort="descending"] { color: var(--gold); }
-.bindings th[draggable="true"] { cursor: grab; }
+.app:not(.is-compact) .bindings th, .app:not(.is-compact) .bindings th button { cursor: grab; touch-action: none; user-select: none; }
 .bindings th.dragging { opacity: .55; }
+.app:not(.is-compact) .bindings th.dragging, .app:not(.is-compact) .bindings th.dragging button { cursor: grabbing; }
 .bindings th.drop-before { box-shadow: inset 3px 0 var(--gold), inset 0 -1px var(--line); }
 .bindings th.drop-after { box-shadow: inset -3px 0 var(--gold), inset 0 -1px var(--line); }
 .group-cell { padding: 0; border-block: 1px solid var(--line); background: #201e19; }

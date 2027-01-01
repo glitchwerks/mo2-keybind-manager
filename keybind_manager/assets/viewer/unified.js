@@ -96,7 +96,8 @@ window.unifiedViewer = (() => {
     let data = null, legacyInfo = null, view = null, tab = "scope", pinned = false, inspectorOpen = false;
     let modalReturn = null, compact = false, busy = false, destroyed = false, revision = 0;
     let rowIndex = new Map(), findingIndex = new Map();
-    let columns = [...defaultColumns], inspectorWidth = null, draggedColumn = null, resizeDrag = null;
+    let columns = [...defaultColumns], inspectorWidth = null, columnDrag = null, resizeDrag = null;
+    let suppressColumnClick = false;
     const can = action => mode === "mo2" && capabilities[action] === true && typeof actions[action] === "function";
     const canRow = (action, row, index = 0) => can(action) &&
       (typeof rowCapability !== "function" || rowCapability(action, row.id, index));
@@ -379,11 +380,7 @@ window.unifiedViewer = (() => {
         }
       }
       for (const heading of $("tableWrap").querySelectorAll("th[data-column]")) {
-        heading.draggable = !compact;
         const control = heading.querySelector("button");
-        // The sort button fills the header, so it must also initiate dragging
-        // when the gesture starts on the interactive child itself.
-        control.draggable = !compact;
         if (compact) {
           control.removeAttribute("title");
           control.removeAttribute("aria-keyshortcuts");
@@ -697,6 +694,7 @@ window.unifiedViewer = (() => {
       if (!compact && !$("sortMenu").hidden) closePopups();
       if (compact && !previous) inspectorOpen = false;
       if (compact !== previous) {
+        endColumnDrag();
         renderGrouping();
         if (view) renderRows();
       }
@@ -926,10 +924,16 @@ window.unifiedViewer = (() => {
       }
     }
 
-    function endColumnDrag() {
-      draggedColumn = null;
-      for (const heading of $("tableWrap").querySelectorAll(".dragging")) heading.classList.remove("dragging");
+    function endColumnDrag(event) {
+      if (!columnDrag || (event && event.pointerId !== columnDrag.pointerId)) return;
+      const {heading, capture, pointerId, active} = columnDrag;
+      columnDrag = null;
+      if (active) suppressColumnClick = true;
+      heading.classList.remove("dragging");
       clearColumnDrop();
+      if (typeof capture.hasPointerCapture === "function" && capture.hasPointerCapture(pointerId)) {
+        capture.releasePointerCapture(pointerId);
+      }
     }
 
     function afterHeading(event, heading) {
@@ -938,37 +942,55 @@ window.unifiedViewer = (() => {
     }
 
     const table = $("tableWrap");
-    on(table, "dragstart", event => {
-      const heading = event.target.closest("th[data-column]");
-      if (compact || !heading) return;
-      draggedColumn = heading.dataset.column;
-      heading.classList.add("dragging");
-      if (event.dataTransfer) {
-        event.dataTransfer.effectAllowed = "move";
-        event.dataTransfer.setData("text/plain", draggedColumn);
-      }
+    // Magelight's Ultralight renderer supports pointer events but does not
+    // initiate native HTML drag and drop. Both hosts use the same gesture.
+    on(window, "pointerdown", event => {
+      if (event.button !== 0 || event.isPrimary === false) return;
+      endColumnDrag();
+      suppressColumnClick = false;
+      const heading = event.target.closest && event.target.closest("th[data-column]");
+      if (compact || !heading || !table.contains(heading)) return;
+      columnDrag = {heading, capture: event.target.closest("button") || heading, pointerId: event.pointerId,
+        startX: event.clientX, startY: event.clientY, active: false};
     });
-    on(table, "dragover", event => {
-      const heading = event.target.closest("th[data-column]");
-      if (!draggedColumn || !heading) return;
+    function columnDropHeading(event) {
+      // Once captured, pointer events target the source rather than the
+      // element under the pointer. Hit-test against the actual drop position.
+      const target = document.elementFromPoint(event.clientX, event.clientY);
+      const heading = target && target.closest("th[data-column]");
+      return heading && table.contains(heading) ? heading : null;
+    }
+    on(window, "pointermove", event => {
+      if (!columnDrag || event.pointerId !== columnDrag.pointerId) return;
+      if (event.pointerType === "mouse" && !(event.buttons & 1)) {
+        endColumnDrag(event);
+        return;
+      }
+      if (!columnDrag.active) {
+        if (Math.hypot(event.clientX - columnDrag.startX, event.clientY - columnDrag.startY) < 5) return;
+        columnDrag.active = true;
+        columnDrag.heading.classList.add("dragging");
+        const capture = columnDrag.capture;
+        if (event.isTrusted && typeof capture.setPointerCapture === "function") capture.setPointerCapture(event.pointerId);
+      }
       event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
       clearColumnDrop();
-      if (heading.dataset.column !== draggedColumn) {
+      const heading = columnDropHeading(event);
+      if (heading && heading !== columnDrag.heading) {
         heading.classList.add(afterHeading(event, heading) ? "drop-after" : "drop-before");
       }
     });
-    on(table, "dragleave", event => {
-      if (!table.contains(event.relatedTarget)) clearColumnDrop();
+    on(window, "pointerup", event => {
+      if (!columnDrag || event.pointerId !== columnDrag.pointerId) return;
+      const source = columnDrag.heading;
+      const target = columnDrag.active ? columnDropHeading(event) : null;
+      const after = target && afterHeading(event, target);
+      endColumnDrag(event);
+      if (target && target !== source) moveColumn(source.dataset.column, target.dataset.column, after);
     });
-    on(table, "drop", event => {
-      const heading = event.target.closest("th[data-column]");
-      if (!draggedColumn || !heading) return;
-      event.preventDefault();
-      moveColumn(draggedColumn, heading.dataset.column, afterHeading(event, heading));
-      endColumnDrag();
-    });
-    on(table, "dragend", endColumnDrag);
+    on(window, "pointercancel", endColumnDrag);
+    on(table, "lostpointercapture", endColumnDrag);
+    on(window, "blur", () => endColumnDrag());
     on(table, "keydown", event => {
       const heading = event.target.closest("th[data-column]");
       if (compact || !heading || !event.altKey || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
@@ -1031,6 +1053,13 @@ window.unifiedViewer = (() => {
     }
 
     on(app, "click", event => {
+      // A completed drag may still produce a click on its captured source.
+      // Suppress that pointer click, but keep keyboard/programmatic activation.
+      if (suppressColumnClick && event.detail > 0) {
+        suppressColumnClick = false;
+        event.preventDefault();
+        return;
+      }
       if (document.activeElement !== $("inspectorContent")) delete $("inspectorContent").dataset.scrollFocus;
       const control = event.target.closest("button");
       const row = event.target.closest("[data-row]");
