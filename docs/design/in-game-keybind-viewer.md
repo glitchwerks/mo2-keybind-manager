@@ -7,13 +7,13 @@ Press **F11** by default to look up an action or key combination in Skyrim. The 
 The 1.8.0 MO2 plugin includes the schema 2 save-aware exporter for viewer 0.3.0.
 The earlier 1.7.0 plugin and viewer 0.2.0 supported profile-only exports.
 See [installation](../../README.md#install) and #53.
-The v2.0 development companion uses the shared production browsing assets
-and prefers the matched schema 3 publication. A legacy exporter remains
+The 2.0.0 plugin and viewer 0.4.0 use the shared production browsing assets
+and paired schema 3 and schema 2 publications. A legacy exporter remains
 readable with reduced capabilities and an explicit notice (#143).
 
 1. Install **Magelight UI 1.12.0 or newer** with its runtime requirements for your game. For Skyrim SE 1.5.97, use SKSE64 and the SE Address Library. See [host requirements](https://github.com/Severause/MagelightUI#requirements) and [file reads](https://github.com/Severause/MagelightUI/blob/main/docs/MANIFEST.md#reading-files) (fetched 2026-12-20).
-2. Close MO2 and extract **keybind-manager-1.8.0.zip** into its plugins directory. Restart MO2 and confirm the plugin version in the dialog. The plugin serves the profiles in that instance (#69, `keybind_manager/plugin_tools.py:L183-L245`).
-3. Install **keybind-viewer-magelight-0.3.0.zip** as a mod. Keep the top-level Magelight folder directly under virtual Data, even if MO2 warns about the folder. Enable the companion in the desired profile. It has no ESP (`tools/package_viewer.py:L22-L31`, [manifest layout](https://github.com/Severause/MagelightUI/blob/main/docs/MANIFEST.md), fetched 2026-12-20).
+2. Close MO2. Extract **keybind-manager-support-2.0.0.zip** outside the installation and follow the [local WebEngine support setup guide](../webview-support-setup.md) for MO2 2.5.0 or 2.5.2. Extract **keybind-manager-2.0.0.zip** into MO2's plugins directory, configure `webview_support` as described in that guide, and restart MO2. Confirm the plugin version in the dialog. The plugin serves the profiles in that instance (#69, `keybind_manager/plugin_tools.py:L183-L245`).
+3. Install **keybind-viewer-magelight-0.4.0.zip** as a mod. Keep the top-level Magelight folder directly under virtual Data, even if MO2 warns about the folder. Enable the companion in the desired profile. It has no ESP (`tools/package_viewer.py:L22-L31`, [manifest layout](https://github.com/Severause/MagelightUI/blob/main/docs/MANIFEST.md), fetched 2026-12-20).
 4. Open **Tools → Keybind Manager → Viewer key…** to check F11 or choose another key. The picker checks the full dialog scan, including hidden contexts, hidden mods, modifiers and supported saved assignments. **Save anyway** accepts a potential overlap. The launcher key and other explicit Magelight assignments are reserved. Choose **Launcher only** to disable the direct shortcut. If the launcher key is disabled, this requires enabled gamepad input and a valid launcher chord (#77, `keybind_manager/ui/native_host.py`, `keybind_manager/viewer_key.py:L31-L71`).
 5. Launch SKSE or Nolvus Launcher from MO2. Check the profile and UTC export time in the viewer. Refresh rereads the export. Relaunch through MO2 to rescan. An explicitly published save is refreshed when it remains valid; otherwise the launch uses profile-only data.
 
@@ -31,8 +31,8 @@ creates three files in `dist/` (`tools/package_viewer.py:L16-L68`,
 
 | File | Purpose |
 | --- | --- |
-| `keybind-viewer-magelight-0.3.0.zip` | The viewer mod, versioned by its manifest. |
-| `keybind-manager-exporter-0.3.0.zip` | A copy of the matching plugin stamped `magelight-0.3.0` for testing. If testing this build, back up the regular plugin outside MO2's plugins directory and replace it with this copy while MO2 is closed. |
+| `keybind-viewer-magelight-0.4.0.zip` | The viewer mod, versioned by its manifest. |
+| `keybind-manager-exporter-0.4.0.zip` | A copy of the matching plugin stamped `magelight-0.4.0` for testing. If testing this build, back up the regular plugin outside MO2's plugins directory and replace it with this copy while MO2 is closed. |
 | `keybind-viewer-preview.html` | Standalone browser preview with synthetic golden-profile data. It can exercise browsing without a game or live profile. |
 
 ### Publish a save snapshot

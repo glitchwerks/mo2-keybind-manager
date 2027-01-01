@@ -11,7 +11,7 @@ from PyQt6.QtGui import QIcon
 
 from .ui import web_diagnostics
 
-VERSION = mobase.VersionInfo(1, 8, 0)
+VERSION = mobase.VersionInfo(2, 0, 0)
 LOG = logging.getLogger(__name__)
 
 
