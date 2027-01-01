@@ -146,12 +146,15 @@
     replacement.generatedUtc = "2026-12-31T00:01:00+00:00";
     const options = {
       mode, snapshot: initial,
-      capabilities: { publish: true, openSource: true, selectSave: true, setVisibility: true },
+      capabilities: { publish: true, openSource: true, selectSave: true, setVisibility: true,
+        openBrowser: true, exportHtml: true },
       actions: {
         publish: () => { published++; },
         openSource: request => { sourceOpened = request; },
         selectSave: () => {},
-        setVisibility: () => {}
+        setVisibility: () => {},
+        openBrowser: () => { throw Error("Removed browser action dispatched"); },
+        exportHtml: () => { throw Error("Removed export action dispatched"); }
       },
       refresh: async () => {
         if (refreshFailure) throw Error(refreshFailure);
@@ -518,6 +521,8 @@
         await inspector();
         await click("#toolsButton");
         const publish = $('[data-action="publish"]');
+        requireCondition(!$('[data-action="openBrowser"]') && !$('[data-action="exportHtml"]'),
+          "Removed external browser actions are present in Tools");
         if (mode === "mo2") {
           requireCondition(visible($("#saveBrowse")) && visible(publish), "Desktop actions unavailable with capabilities");
           await click(publish);

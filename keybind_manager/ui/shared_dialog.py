@@ -194,8 +194,6 @@ class SharedKeybindDialog(KeybindDialog):
             "showFolder": usable,
             "setContext": usable,
             "publish": usable and self._publish_viewer is not None,
-            "openBrowser": usable and self._export_browser is not None,
-            "exportHtml": usable and self._export_browser is not None,
             "viewerShortcut": usable and self._viewer_settings is not None,
         }
 
@@ -485,8 +483,6 @@ class SharedKeybindDialog(KeybindDialog):
                 "scanWarnings": self._show_warnings,
                 "coverageDetails": self._show_details,
                 "publish": self._publish_viewer_snapshot,
-                "openBrowser": self._open_browser,
-                "exportHtml": self._export_browser_viewer,
                 "viewerShortcut": self._open_viewer_key,
             }
             actions[operation]()

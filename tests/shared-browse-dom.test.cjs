@@ -7,6 +7,7 @@ const { resolve, join, delimiter, sep } = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { setTimeout: delay } = require("node:timers/promises");
 const { test } = require("node:test");
+const { gameAdapterSmoke } = require("./game-adapter-dom.cjs");
 
 const root = resolve(__dirname, "..");
 const fixture = require("./fixtures/shared_projection.json");
@@ -220,6 +221,66 @@ async function desktopActionSmoke(cdp) {
   assert.equal(result.notice, "Warnings reviewed.", "Native action notice displayed");
 }
 
+async function gameStateSmoke(cdp) {
+  const result = await cdp.evaluate(`(async () => {
+    const snapshot = ${JSON.stringify(fixture.projection)};
+    const alternate = {...snapshot, profile: 'Other synthetic profile', generation: snapshot.generation + 1};
+    const preferences = new Map([[snapshot.profile, {grouping: 'Mod', sort: 'action', descending: true,
+      query: 'mod:STRASSE', facets: {devices: []}}]]);
+    let response = alternate, failure = null;
+    const controller = unifiedViewer.start({mode: 'game', snapshot,
+      readPreferences: profile => preferences.get(profile),
+      onPreferences: (saved, profile) => preferences.set(profile, saved),
+      refresh: async () => { if (failure) throw failure; return response; }});
+    const restored = controller.state.group === 'Mod' && controller.state.query === 'mod:STRASSE';
+    const input = document.getElementById('query');
+    input.value = 'key:f'; input.dispatchEvent(new Event('input', {bubbles:true}));
+    const persisted = preferences.get(snapshot.profile).query === 'key:f';
+    const refresh = async () => {
+      document.getElementById('refresh').click();
+      await new Promise(resolve => setTimeout(resolve, 30));
+    };
+    await refresh();
+    const isolated = controller.state.query === '' && controller.state.group === 'Key';
+    response = {projection: snapshot, legacy: {coverage: snapshot.snapshot.coverage,
+      generatedUtc: snapshot.generatedUtc, notice: 'Legacy exporter. Full analysis unavailable.'}};
+    await refresh();
+    const legacy = document.getElementById('issuesOnly').hidden &&
+      !document.querySelector('[data-finding]') && document.getElementById('snapshotStatus').textContent.includes('Legacy exporter') &&
+      controller.state.query === 'key:f';
+    document.getElementById('reset').click();
+    document.querySelector('[data-row]').click();
+    const reducedInspector = document.getElementById('inspectorContent').textContent.includes('source layers are unavailable');
+    document.getElementById('addFilter').click();
+    document.querySelector('[data-facet="scope"]').click();
+    document.getElementById('pinScope').click();
+    document.getElementById('filterDone').click();
+    const scopePanel = document.getElementById('scopePanel');
+    const scopeTree = document.getElementById('scopeTree');
+    const pinnedBefore = !scopePanel.hidden && Boolean(scopeTree.querySelector('[data-option]'));
+    failure = Error('Selection changed'); failure.unavailable = true;
+    await refresh();
+    const cleared = !document.querySelector('[data-row]') && document.getElementById('snapshotStatus').textContent === 'Selection changed';
+    const clearedScope = scopePanel.hidden && !scopeTree.firstChild &&
+      !document.getElementById('workspace').classList.contains('pinned');
+    failure = null; response = snapshot;
+    await refresh();
+    const recovered = !document.getElementById('issuesOnly').hidden && Boolean(document.querySelector('[data-finding]'));
+    const recoveredScope = !scopePanel.hidden && Boolean(scopeTree.querySelector('[data-option]'));
+    const first = document.querySelector('[data-row]');
+    const last = Array.from(document.querySelectorAll('[data-row]')).at(-1);
+    last.click();
+    response = {...snapshot, publicationId: '1'.repeat(32)};
+    await refresh();
+    const reselected = controller.state.selected === Number(first.dataset.row);
+    return {restored, persisted, isolated, legacy, reducedInspector, pinnedBefore, cleared, clearedScope,
+      recovered, recoveredScope, reselected};
+  })()`);
+  assert.deepEqual(result, {restored: true, persisted: true, isolated: true, legacy: true,
+    reducedInspector: true, pinnedBefore: true, cleared: true, clearedScope: true, recovered: true,
+    recoveredScope: true, reselected: true}, "Game preferences and reduced/unavailable snapshot behavior");
+}
+
 test("shared browsing DOM in real Chromium across hosts and viewport sizes", { timeout: 210000 }, async context => {
   const suite = await readFile(join(__dirname, "shared-browse-dom.cjs"), "utf8");
   await withBrowser(async (cdp, profile) => {
@@ -258,9 +319,14 @@ test("shared browsing DOM in real Chromium across hosts and viewport sizes", { t
         }
         await nativeInputSmoke(cdp);
         if (mode === "mo2" && width === 1280) await desktopActionSmoke(cdp);
+        if (mode === "game" && width === 1920) await gameStateSmoke(cdp);
         assert.deepEqual(cdp.errors, [], "Uncaught browser exceptions");
         context.diagnostic(`${result.passedCount}/${result.total} checks, ${JSON.stringify(result.metrics)}`);
       });
     }
+    await context.test("packaged Magelight and synthetic preview", async () => {
+      cdp.errors.length = 0;
+      await gameAdapterSmoke(cdp, profile, waitFor);
+    });
   });
 });

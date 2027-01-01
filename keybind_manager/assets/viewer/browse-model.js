@@ -352,7 +352,7 @@ const browseModel = (() => {
     return {rows: shown, groups, facets, error: query.error, selected};
   }
 
-  return {createState, project, parseQuery};
+  return {createState, project, parseQuery, casefold, normalizeKey};
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = browseModel;

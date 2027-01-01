@@ -15,7 +15,6 @@
       <button id="saveBrowse" type="button" hidden></button>
       <span class="spacer"></span>
       <span id="readOnly" class="read-only">Read-only snapshot</span>
-      <button id="importButton" type="button" hidden>Import JSON</button>
       <button id="refresh" type="button">Refresh</button>
       <div class="popup-anchor">
         <button id="toolsButton" type="button" aria-expanded="false" aria-controls="toolsMenu">Tools <span aria-hidden="true">▾</span></button>
@@ -105,7 +104,7 @@
   </div>
   <footer class="foot">
     <div class="foot-status"><strong id="shownText" aria-live="polite"></strong><small id="coverageText"></small></div>
-    <span class="focus-hint"><kbd>↑ ↓</kbd> Navigate <kbd>Enter</kbd> Details <kbd>Esc</kbd> Back</span>
+    <span class="focus-hint"><kbd>↑ ↓</kbd> Navigate <kbd>Enter</kbd> Details <kbd>Esc</kbd> Back <span id="gameCloseHint" hidden> / Close viewer</span></span>
     <div class="footer-actions"><button type="button" id="coverage">Coverage details</button><button type="button" id="warnings">Warnings</button><button type="button" id="closeApp" hidden>Close</button></div>
   </footer>
   <div id="overlay" class="overlay" hidden>

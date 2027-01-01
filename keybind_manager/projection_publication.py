@@ -10,6 +10,12 @@ from .model import ScanResult
 EXPORT = projection.EXPORT
 
 
+def unavailable_pair(reason: str) -> tuple[dict, dict]:
+    """Invalidate both portable formats under a single publication identity."""
+    data = {"unavailable": True, "reason": reason, "publicationId": uuid4().hex}
+    return {"schema": viewer.SCHEMA, **data}, {"schema": projection.SCHEMA, **data}
+
+
 def publication_pair(
     result: ScanResult,
     profile: str,
@@ -74,5 +80,16 @@ def publish_pair(
         save=save,
         notice=notice,
     )
-    viewer.publish(root / EXPORT, current, validate=validate)
-    viewer.publish(root / viewer.EXPORT, legacy, validate=validate)
+    publish_documents(root / viewer.EXPORT, legacy, current, validate=validate)
+
+
+def publish_documents(
+    legacy_target: Path,
+    legacy: dict,
+    current: dict,
+    *,
+    validate: Callable[[], None] | None = None,
+) -> None:
+    """Commit a prepared pair, including unavailable publications, legacy file last."""
+    viewer.publish(legacy_target.with_name(Path(EXPORT).name), current, validate=validate)
+    viewer.publish(legacy_target, legacy, validate=validate)

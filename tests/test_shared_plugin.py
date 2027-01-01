@@ -70,6 +70,8 @@ class TestSharedPlugin(unittest.TestCase):
             self.assertIs(kwargs["runtime"], self.tool._shared_runtime)
             self.assertEqual(kwargs["current_profile"](), "Synthetic profile")
             self.assertEqual(kwargs["version"], plugin_tools.VERSION.canonicalString())
+            self.assertNotIn("export_browser", kwargs)
+            self.assertFalse(hasattr(self.tool, "_export_browser_snapshot"))
 
     def test_native_construction_failure_recovers_legacy(self):
         self.tool._organizer = self.organizer
@@ -102,3 +104,4 @@ class TestSharedPlugin(unittest.TestCase):
             self.assertEqual(
                 legacy.call_args.kwargs["version"], plugin_tools.VERSION.canonicalString()
             )
+            self.assertNotIn("export_browser", legacy.call_args.kwargs)

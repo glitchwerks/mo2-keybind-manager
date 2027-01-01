@@ -625,3 +625,60 @@ class TestSharedWorkflow(unittest.TestCase):
             shared.execute(self.args, self.report)
         self.assertTrue(any("publication locked" in blocker for blocker in self.report["blockers"]))
         self.assertTrue(any("INI locked" in blocker for blocker in self.report["blockers"]))
+
+    def test_shared_completion_requires_retired_tools_and_both_publication_formats(self):
+        def complete(_args, report):
+            report.update(
+                installation_restored=True,
+                publication_restored=True,
+                profile_restored=True,
+                preferences_unchanged=True,
+                saves_unchanged=True,
+                run={
+                    "preferences_reopened": True,
+                    "reopened": True,
+                    "browser_actions_absent": True,
+                    "native_hover": True,
+                    "source_open": True,
+                    "native_inspector": True,
+                    "source_location": True,
+                    "native_editors": True,
+                    "shortcut_preview": True,
+                    "published": True,
+                    "paired_publication": True,
+                    "publication_invalidated": True,
+                    "close_reopen_cycles": 3,
+                },
+            )
+            if missing is not None:
+                report["run"].pop(missing)
+
+        for index, missing in enumerate(
+            ("browser_actions_absent", "paired_publication", "publication_invalidated", None)
+        ):
+            report = self.root / f"result-{index}.json"
+            argv = [
+                "--mo2-dir",
+                str(self.args.mo2_dir),
+                "--instance-dir",
+                str(self.args.instance_dir),
+                "--overwrite",
+                str(self.args.overwrite),
+                "--save",
+                str(self.args.save),
+                "--support",
+                str(self.args.support),
+                "--renderer-cache",
+                str(self.args.renderer_cache),
+                "--profile",
+                self.args.profile,
+                "--report",
+                str(report),
+            ]
+            with (
+                self.subTest(missing=missing),
+                patch.object(workflow, "_session_lock", return_value=nullcontext()),
+                patch.object(shared, "execute", side_effect=complete),
+            ):
+                self.assertEqual(shared.main(argv), 0 if missing is None else 1)
+                self.assertEqual(json.loads(report.read_bytes())["passed"], missing is None)

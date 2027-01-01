@@ -293,29 +293,22 @@ remove that setting too.
 and are shared across profiles in the same MO2 instance. They change where
 an eligible key is checked. A context change alone cannot confirm a plugin default.
 
-## Offline browser viewer
+## Shared browsing interface
 
-After a successful scan, choose **Tools → Open in browser** to browse the
-current snapshot in your default browser, or **Tools → Export browser viewer…**
-to keep a standalone HTML file. Magelight and Skyrim are optional.
-The exported document contains its own fonts, styles, scripts and snapshot.
-It works without a network connection.
-
-The viewer uses the active profile, visibility settings and current save
-selection. It displays confirmed bindings, the profile, snapshot time,
-coverage and whether the scan used a selected save or profile-only values.
-Search by action, mod or chord, filter by context and device, or use the
-keyboard to navigate. **Import JSON…** reads a compatible local viewer JSON
-snapshot. Rescan and open or export again to capture updated bindings.
-Temporary browser documents are available until MO2 closes. Explicitly
-exported HTML files remain available until you remove them.
+The v2.0 development build uses the same browsing application in MO2 and
+Magelight. Search, filters, grouping, findings and the binding inspector use
+the shared components. The desktop host supplies native scan, save selection,
+source and settings actions. The game reads the published snapshot.
+The v1.8 external browser tools have been retired. A synthetic browser preview
+remains available for development and verification.
 
 ## Optional in-game viewer
 
 After [installation](#install), check that the mod's `Magelight/KeybindManager/`
 folder appears under Data in MO2. Press **F11** by default in Skyrim to browse by mod,
-search actions or chords, and filter by context and device. The viewer remembers
-your choices per profile when local storage is available. **Reset** shows all visible bindings.
+search actions or chords, filter by scope, keys, device, source and findings, and
+inspect published binding details. The viewer remembers browsing choices per
+profile when local storage is available. **Reset** shows all visible bindings.
 
 With the companion enabled, **Tools → Viewer key…** in Keybind Manager checks the shortcut
 against the full profile, including hidden contexts and modified chords. Type a
@@ -329,11 +322,14 @@ cannot be saved. Choose **Launcher only** to disable the shortcut.
 Saving updates Magelight settings for every profile
 using the same file. Launching `skse64_loader.exe`
 or `NolvusLauncher.exe` through MO2 refreshes
-`Overwrite/SKSE/Plugins/KeybindManager/viewer.json` with context overrides
-applied. **Refresh** in game rereads that file. Relaunch through MO2 to scan again.
+the paired `viewer.json` and `projection.json` files in
+`Overwrite/SKSE/Plugins/KeybindManager/` with context overrides applied.
+**Refresh** in game rereads the publication. Relaunch through MO2 to scan again.
+The shared viewer can also read an older exporter with reduced analysis and a
+clear legacy notice.
 
-Viewer 0.3.0 (`keybind-viewer-magelight-0.3.0.zip`) and the matching 1.8.0
-exporter support explicit save publication. Launch rescans the published save
+Explicit save publication was introduced in viewer 0.3.0 and the 1.8.0
+exporter. Launch rescans the published save
 if its file and optional co-save are still unchanged in the active profile.
 Choosing a different save or clearing the selection invalidates the published
 save snapshot. Choose **Tools → Publish profile-only snapshot to viewer** with
@@ -343,8 +339,8 @@ are excluded. Coverage reports confirmed active rows, explicit clears,
 other rows, recovered save-backed rows and unread or partial sources.
 
 Run `python tools/package_viewer.py` to build the viewer mod, a copy of the
-plugin stamped with the viewer version, and a standalone browser preview in
-`dist/`. The preview uses sample data and works without Skyrim. See the
+plugin stamped with the viewer version, and a standalone development browser
+preview in `dist/`. The preview uses synthetic data and works without Skyrim. See the
 [viewer guide](docs/design/in-game-keybind-viewer.md) for testing these builds.
 The [testing guide](docs/CONTRIBUTING.md#testing) covers the automated viewer tests.
 
@@ -443,8 +439,19 @@ unavailable, the tool keeps the legacy interface available.
 Run `python -m tools.live_shared_mo2 --help` for the temporary installed-host
 verification, using a representative profile and explicit save. It exercises
 the production tool entry with local support and restores the previous plugin,
-profile and viewer publication. Keep its reports and saved HTML local.
+profile and viewer publication. Keep the reports and publication evidence local.
 Run `node --test tests/mo2-adapter.test.cjs` to check the desktop bridge.
+
+### Shared Magelight integration (#143, #149)
+
+Run `python -m tools.live_magelight --help` for the interactive installed-host
+qualification of the exact companion package and both published snapshot files.
+It stages the candidate with MO2 closed, waits for the in-game input checks,
+then restores the original profile, publications and temporary installation.
+Use `node --test tests/viewer.test.cjs tests/shared-browse-dom.test.cjs` for
+the file-read adapter contract and packaged shared browsing behavior. Set
+`KEYBIND_PYTHON` to the project interpreter when the active `python` command is
+not the project environment.
 
 ### Offline keybind discovery (#103)
 

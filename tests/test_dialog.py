@@ -2098,62 +2098,60 @@ class TestDialog(unittest.TestCase):
             self.assertIsNone(revision)
             self.assertFalse(any(row.source.set_in is SetIn.SAVE for row in result.binds))
 
-    def test_browser_viewer_uses_current_scan_and_selected_save_independent_of_companion(self):
+    def test_classic_tools_menu_omits_external_browser_actions(self):
+        publish = unittest.mock.Mock()
+        d = self.open(publish_viewer=publish)
+        wait_for(d.publish_viewer_button.isEnabled, "profile-only publication")
+        actions = d.tools_button.menu().actions()
+        labels = {action.text() for action in actions}
+        self.assertNotIn("Open in browser", labels)
+        self.assertNotIn("Export browser viewer…", labels)
+        self.assertIn(d.publish_viewer_button, actions)
+        self.assertIn(d.contexts_button, actions)
+        d.assume_defaults.setChecked(True)
+        with unittest.mock.patch.object(QMessageBox, "information"):
+            d.publish_viewer_button.trigger()
+        publish.assert_called_once()
+        self.assertEqual(publish.call_args.kwargs, {"assume_defaults": True})
+
+    def test_legacy_assumed_defaults_publication_survives_launch_before_close(self):
         from pathlib import Path
+        from tempfile import TemporaryDirectory
 
-        from keybind_manager.model import SetIn
+        from .test_viewer import Organizer, plugin_tools
 
-        from .helpers import TempTree
-        from .test_plugin_defaults import BASE, plugin
-        from .test_save_keys import save_bytes
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        organizer = Organizer()
+        organizer.root = Path(temp.name)
+        organizer.profile = "Test profile"
+        tool = plugin_tools.KeybindManagerTool()
+        tool.init(organizer)
+        store = plugin_tools._PersistentStore(organizer, tool.name())
 
-        with TempTree({BASE: plugin(), "saves/Hero.ess": save_bytes(33)}) as root:
-            path = str(Path(root, "saves/Hero.ess"))
-            destination = Path(root, "viewer.html")
-            export = unittest.mock.Mock(return_value=destination)
-            d = self.open(
-                root=root,
-                load_order=("OBody.esp",),
-                saves=lambda: [path],
-                export_browser=export,
-            )
-            self.shown(d)
-            wait_for(d.open_browser_button.isEnabled, "profile-only browser viewer")
-            self.assertFalse(d.publish_viewer_button.isVisible())
-            with unittest.mock.patch(
-                "keybind_manager.ui.dialog.QDesktopServices.openUrl", return_value=True
-            ) as url:
-                d.open_browser_button.trigger()
-            url.assert_called_once()
-            self.assertEqual(
-                export.call_args.args, (d._full, "", d._hidden, d._hidden_mods, None, None)
-            )
-            self.choose_save(d, path)
-            self.assertFalse(d.open_browser_button.isEnabled())
-            self.assertFalse(d.export_browser_button.isEnabled())
-            wait_for(d.export_browser_button.isEnabled, "selected-save browser viewer")
-            with (
-                unittest.mock.patch(
-                    "keybind_manager.ui.dialog.QFileDialog.getSaveFileName",
-                    return_value=(str(destination), ""),
-                ),
-                unittest.mock.patch.object(QMessageBox, "information"),
-            ):
-                d.export_browser_button.trigger()
-            result, selected, _, _, revision, target = export.call_args.args
-            self.assertEqual(selected, path)
-            self.assertEqual(revision, d._scan_save_revision)
-            self.assertIsNotNone(revision)
-            self.assertEqual(target, destination)
-            self.assertTrue(any(row.source.set_in is SetIn.SAVE for row in result.binds))
-            with open(path, "ab") as file:
-                file.write(b"changed")
-            export.reset_mock()
-            with unittest.mock.patch.object(QMessageBox, "warning") as warning:
-                d.open_browser_button.trigger()
-            warning.assert_called_once()
-            self.assertIn("Rescan", warning.call_args.args[-1])
-            export.assert_not_called()
+        def publish(*args, **kwargs):
+            tool._publish_viewer_snapshot(organizer.profile, *args, **kwargs)
+
+        d = self.shown(self.open(store, publish_viewer=publish))
+        wait_for(d.publish_viewer_button.isEnabled, "profile-only publication")
+        target = organizer.root / "SKSE/Plugins/KeybindManager/projection.json"
+        with (
+            unittest.mock.patch.object(QMessageBox, "information"),
+            unittest.mock.patch("keybind_manager.vfs.OrganizerVfs", return_value=DirVfs(GOLDEN)),
+        ):
+            for assumed in (True, False):
+                with self.subTest(assumed=assumed):
+                    click(d.assume_defaults)
+                    self.assertEqual(d.assume_defaults.isChecked(), assumed)
+                    d.publish_viewer_button.trigger()
+                    published = json.loads(target.read_bytes())
+                    self.assertEqual(published["assumeDefaults"], assumed)
+                    self.assertTrue(organizer.launch("skse64_loader.exe"))
+                    refreshed = json.loads(target.read_bytes())
+                    self.assertNotEqual(refreshed["publicationId"], published["publicationId"])
+                    self.assertEqual(refreshed["assumeDefaults"], assumed)
+                    self.assertEqual(store.get("assume_defaults"), "1" if assumed else "")
+                    self.assertFalse(d._closing)
 
     def test_publish_viewer_requires_rescan_when_selected_file_changes(self):
         from pathlib import Path
@@ -2203,7 +2201,7 @@ class TestDialog(unittest.TestCase):
             path = str(Path(root, "saves/Hero.ess"))
             changed = unittest.mock.Mock()
 
-            def publish(*args):
+            def publish(*args, **kwargs):
                 Path(path).write_bytes(save_bytes(34))
                 raise ValueError("Selected save changed. Rescan first.")
 

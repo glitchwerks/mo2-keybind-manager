@@ -359,3 +359,110 @@ test('both readers accept their actual Python publications and preserve the v1.8
     fixture.cases.find(value => value.name === 'unicode-casefold').rowIds);
   assert.deepEqual(contract.readPortable(JSON.stringify(projection), viewer.validate).data, projection);
 });
+
+test('Magelight adapter installs the exact full projection in read-only mode', async () => {
+  const adapter = require('../keybind_manager/assets/viewer/magelight-adapter.js');
+  const {legacy, projection} = require('./fixtures/shared_projection.json');
+  const calls = [], paths = [];
+  const host = publicationHost(legacy, projection, paths);
+  let options;
+  const controller = {
+    setSnapshot: (...args) => calls.push(args),
+    setHostNotice() {}
+  };
+  const session = adapter.connect(host, value => { options = value; return controller; });
+  await session.ready;
+  assert.equal(options.mode, 'game');
+  assert.equal(options.actions, undefined);
+  assert.equal(options.capabilities, undefined);
+  assert.deepEqual(calls, [[projection, null]]);
+  assert.deepEqual(paths, [legacyPath, currentPath]);
+  assert.deepEqual(await options.refresh(), {projection, legacy: null});
+});
+
+test('Magelight legacy fallback preserves only available label rows and honest coverage', async () => {
+  const adapter = require('../keybind_manager/assets/viewer/magelight-adapter.js');
+  const contract = require('../keybind_manager/assets/viewer/projection-contract.js');
+  for (const legacy of [payload, saved]) {
+    const result = await adapter.readSnapshot(publicationHost(legacy));
+    assert.ok(result.legacy.notice.includes('Full projection unavailable'));
+    assert.deepEqual(result.legacy.coverage, legacy.snapshot?.coverage || null);
+    assert.equal(result.legacy.generatedUtc, legacy.generatedUtc);
+    assert.equal(result.projection.profile, legacy.profile);
+    assert.equal(result.projection.snapshot.save, legacy.snapshot?.save || '');
+    assert.equal(result.projection.rows.length, legacy.binds.length);
+    assert.equal(result.projection.rows[0].keyText, 'LCtrl + F12');
+    assert.equal(result.projection.rows[0].mod, legacy.binds[0].mod);
+    assert.deepEqual(result.projection.findings, []);
+    assert.doesNotThrow(() => contract.validateProjection(result.projection));
+  }
+  const sameLabels = {...payload, binds: [row, {...row, device: 'Gamepad'}, {...row, action: 'Other'}]};
+  const result = await adapter.readSnapshot(publicationHost(sameLabels));
+  assert.equal(result.projection.groupings.key.length, 2);
+  assert.deepEqual(result.projection.groupings.key.map(group => group.rowIds.length), [2, 1]);
+});
+
+test('Magelight failures are specific and authoritative unavailability is signaled', async () => {
+  const adapter = require('../keybind_manager/assets/viewer/magelight-adapter.js');
+  const {projection} = emptyPair();
+  for (const [reason, message] of [['selection_changed', /selection changed/], ['scan_failed', /scan failed/]]) {
+    await assert.rejects(adapter.readSnapshot(publicationHost({schema: 2, unavailable: true, reason}, projection)),
+      error => error.unavailable === true && message.test(error.message));
+  }
+  await assert.rejects(adapter.readSnapshot({files: {read: async () => {
+    throw Object.assign(Error('Missing'), {code: 'not-found'});
+  }}}), /No export found/);
+  await assert.rejects(adapter.readSnapshot({files: {read: async () => {
+    throw Object.assign(Error('Disabled'), {code: 'denied'});
+  }}}), /Allow KeybindManager file reads/);
+  await assert.rejects(adapter.readSnapshot(publicationHost('{')), /Invalid JSON/);
+  await assert.rejects(adapter.readSnapshot(publicationHost({...payload, binds: [{...row, device: 'Unknown'}]})),
+    /Incompatible legacy input device/);
+});
+
+test('Magelight adapter persists browsing choices per profile and handles optional storage', async () => {
+  const adapter = require('../keybind_manager/assets/viewer/magelight-adapter.js');
+  const {legacy, projection} = emptyPair();
+  const store = new Map();
+  const storage = {getItem: key => store.get(key), setItem: (key, value) => store.set(key, value)};
+  let options;
+  const session = adapter.connect(publicationHost(legacy, projection), value => {
+    options = value; return {setSnapshot() {}, setHostNotice() {}};
+  }, {storage});
+  await session.ready;
+  const prefs = {query: 'sprint', issues: false, grouping: 'Mod', facets: {devices: ['Mouse']}};
+  options.onPreferences(prefs, 'A');
+  assert.deepEqual(options.readPreferences('A'), prefs);
+  assert.equal(options.readPreferences('B'), null);
+  options.onPreferences({grouping: 'Key'}, 'B');
+  assert.deepEqual(options.readPreferences('A'), prefs);
+  for (const value of store.keys()) store.set(value, '{');
+  assert.equal(options.readPreferences('A'), null);
+  const denied = adapter.connect(publicationHost(legacy, projection), value => {
+    options = value; return {setSnapshot() {}, setHostNotice() {}};
+  }, {storage: {getItem() { throw Error('Denied'); }, setItem() { throw Error('Denied'); }}});
+  await denied.ready;
+  assert.equal(options.readPreferences('A'), null);
+  assert.doesNotThrow(() => options.onPreferences(prefs, 'A'));
+});
+
+test('Magelight initial and concurrent refresh requests share one file read', async () => {
+  const adapter = require('../keybind_manager/assets/viewer/magelight-adapter.js');
+  const {legacy, projection} = emptyPair();
+  const paths = [];
+  let release, options;
+  const blocked = new Promise(resolve => { release = resolve; });
+  const host = {files: {read: async path => {
+    paths.push(path);
+    if (path === legacyPath) await blocked;
+    return JSON.stringify(path === legacyPath ? legacy : projection);
+  }}};
+  const session = adapter.connect(host, value => {
+    options = value; return {setSnapshot() {}, setHostNotice() {}};
+  });
+  const refresh = options.refresh();
+  release();
+  await session.ready;
+  assert.deepEqual(await refresh, {projection, legacy: null});
+  assert.deepEqual(paths, [legacyPath, currentPath]);
+});

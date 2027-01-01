@@ -139,7 +139,7 @@ def stage_renderer_resources(
 
 def prepare_page(assets: Path, dest: Path) -> tuple[str, ...]:
     """Stage unmodified canonical scripts, stylesheet and fonts; adapt HTML only."""
-    for name in ("viewer.js", "viewer.css"):
+    for name in ("viewer.js", "viewer.css", "legacy-snapshot.js"):
         shutil.copyfile(assets / "viewer" / name, dest / name)
     (dest / "fonts").mkdir()
     for name in helper.PAGE_FILES:

@@ -24,6 +24,7 @@ FORWARDER = "python3.dll"
 PAGE_FILES = (
     "index.html",
     "viewer.css",
+    "legacy-snapshot.js",
     "viewer.js",
     "adapter.js",
     "fonts/Cinzel-Medium.ttf",

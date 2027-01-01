@@ -185,6 +185,28 @@ def publish(path, data, *, validate=None):
         staged.unlink(missing_ok=True)
 
 
+def scan_for_export(
+    vfs: Vfs,
+    profile: str,
+    overrides: object,
+    *,
+    save_path: str = "",
+    notice: str = "",
+    expected_revision: str | None = "",
+) -> tuple[ScanResult, str, str]:
+    """Capture one effective scan for both viewer formats, with safe save fallback."""
+    revision = save_revision(save_path) if save_path else None
+    if save_path and (revision is None or (expected_revision and revision != expected_revision)):
+        save_path, notice = "", SAVE_UNAVAILABLE
+    result = scan(
+        capture(vfs, include_save_sources=bool(save_path)), save_path=save_path, profile=profile
+    )
+    if save_path and (not save_readable(save_path) or save_revision(save_path) != revision):
+        save_path, notice = "", SAVE_UNAVAILABLE
+        result = scan(capture(vfs))
+    return reapply(result, load_overrides(overrides)), save_path, notice
+
+
 def export_data(
     vfs: Vfs,
     profile: str,
@@ -197,16 +219,14 @@ def export_data(
     expected_revision: str = "",
 ):
     """Rescan the current profile; fall back safely if the selected file changes."""
-    revision = save_revision(save_path) if save_path else None
-    if save_path and (revision is None or (expected_revision and revision != expected_revision)):
-        save_path, notice = "", SAVE_UNAVAILABLE
-    result = scan(
-        capture(vfs, include_save_sources=bool(save_path)), save_path=save_path, profile=profile
+    effective, save_path, notice = scan_for_export(
+        vfs,
+        profile,
+        overrides,
+        save_path=save_path,
+        notice=notice,
+        expected_revision=expected_revision,
     )
-    if save_path and (not save_readable(save_path) or save_revision(save_path) != revision):
-        save_path, notice = "", SAVE_UNAVAILABLE
-        result = scan(capture(vfs))
-    effective = reapply(result, load_overrides(overrides))
     return payload(
         effective,
         profile,

@@ -4,7 +4,7 @@
 // The portable snapshot never supplies the channel, capabilities or handles.
 const mo2Adapter = (() => {
   const actions = ["selectSave", "clearSave", "setAssumedDefaults", "setVisibility", "contextRules",
-    "scanWarnings", "coverageDetails", "publish", "openBrowser", "exportHtml", "viewerShortcut",
+    "scanWarnings", "coverageDetails", "publish", "viewerShortcut",
     "inspect", "openSource", "copyPath", "showFolder", "setContext"];
   const sourceActions = ["openSource", "copyPath", "showFolder"];
   const rowActions = ["inspect", "setContext", ...sourceActions];

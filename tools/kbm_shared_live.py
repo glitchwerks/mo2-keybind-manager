@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -159,6 +158,42 @@ def check_scan(window):
     return len(expected)
 
 
+def check_tools(window):
+    """Check the installed shared and retained native Tools menus."""
+    page = window.web.page
+    click(page, "#toolsButton")
+    require(
+        javascript(
+            page,
+            "Boolean(document.querySelector('#toolsMenu [data-action=publish]')?.getClientRects().length) "
+            "&& !document.querySelector('[data-action=openBrowser], [data-action=exportHtml]')",
+        ),
+        "Shared Tools still offers external browser actions or lacks publication",
+    )
+    click(page, "#toolsButton")
+    native_actions = window.tools_button.menu().actions()
+    require(
+        window.publish_viewer_button in native_actions
+        and all("browser" not in action.text().casefold() for action in native_actions),
+        "Native Tools still offers external browser actions or lacks publication",
+    )
+    capabilities = window._capabilities()
+    require(
+        capabilities.get("publish") is True
+        and "openBrowser" not in capabilities
+        and "exportHtml" not in capabilities,
+        "Native host still advertises an external browser operation",
+    )
+
+
+def publication_id(path):
+    try:
+        data = json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        return None
+    return data.get("publicationId") if isinstance(data, dict) else None
+
+
 def check_native_hover(parent):
     """Exercise the legacy summary control in the installed MO2 Qt version."""
     from PyQt6.QtGui import QImage, QPainter
@@ -247,25 +282,14 @@ def check_native_hover(parent):
 
 
 def check_reopen(parent, window, store, report):
-    from unittest.mock import patch
-
     from PyQt6.QtCore import QCoreApplication, QEvent
-    from PyQt6.QtGui import QDesktopServices
 
     from keybind_manager import view
     from keybind_manager.ui import dialog
 
     page = window.web.page
-    opened = []
-    with patch.object(
-        QDesktopServices,
-        "openUrl",
-        side_effect=lambda url: opened.append(url.toLocalFile()) or True,
-    ):
-        action(page, "openBrowser")
-        wait(lambda: bool(opened), "Open browser did not reach the native browser boundary", 30)
-    require(Path(opened[0]).is_file(), "Open browser did not create a standalone HTML document")
-    report["browser_action"] = True
+    check_tools(window)
+    report["browser_actions_absent"] = True
     click(page, "#groupButton")
     click(page, '[data-group="Mod"]')
     click(page, "#addFilter")
@@ -297,6 +321,7 @@ def check_reopen(parent, window, store, report):
             QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
             QCoreApplication.processEvents()
         window = open_tool(parent)
+        check_tools(window)
         wait(
             lambda: (
                 javascript(
@@ -322,9 +347,9 @@ def check_reopen(parent, window, store, report):
 
 def run(org, parent, request, report):
     from PyQt6.QtCore import QCoreApplication, Qt, QTimer
-    from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
+    from PyQt6.QtWidgets import QApplication, QMessageBox
 
-    from keybind_manager import plugin_tools, view, viewer
+    from keybind_manager import plugin_tools, projection, view, viewer
     from keybind_manager.build_info import read_build
     from keybind_manager.ui.viewer_key import ViewerKeyDialog
     from keybind_manager.vfs import profile_saves
@@ -372,6 +397,8 @@ def run(org, parent, request, report):
         page = window.web.page
         report["profile_rows"] = check_scan(window)
         require(report["profile_rows"] > 0, "No live rows")
+        check_tools(window)
+        report["browser_actions_absent"] = True
         checkpoint()
         if request.get("reopen_only"):
             window = check_reopen(parent, window, store, report)
@@ -563,19 +590,23 @@ def run(org, parent, request, report):
         report["shortcut_preview"] = True
         checkpoint()
 
-        # The production publication callback writes the configured Overwrite.
-        # The outer runner owns backup/restoration of that exact file.
+        # The production callback publishes both snapshots to configured Overwrite.
+        # The outer runner owns backup/restoration of both files.
         def dismiss_message():
             for widget in QApplication.topLevelWidgets():
                 if isinstance(widget, QMessageBox) and widget.isVisible():
                     widget.accept()
 
+        output = Path(org.overwritePath()) / viewer.EXPORT
+        projected = Path(org.overwritePath()) / projection.EXPORT
+        previous_id = publication_id(output)
         QTimer.singleShot(200, dismiss_message)
         action(page, "publish")
-        output = Path(org.overwritePath()) / viewer.EXPORT
         wait(
             lambda: (
-                output.is_file()
+                (marker := publication_id(output))
+                and marker != previous_id
+                and marker == publication_id(projected)
                 and viewer.save_choice(store.get(viewer.SAVE_CHOICES, ""), target["profile"])
                 == Path(save).name
             ),
@@ -585,40 +616,25 @@ def run(org, parent, request, report):
         data = json.loads(output.read_bytes())
         require(data["snapshot"]["mode"] == "save", "Published snapshot did not use selected save")
         report["published"] = True
-
-        destination = Path(request["report"]).with_name("keybind-viewer.html")
-
-        def choose_export():
-            for widget in QApplication.topLevelWidgets():
-                if isinstance(widget, QFileDialog) and widget.isVisible():
-                    widget.selectFile(str(destination))
-                    widget.accept()
-                    QTimer.singleShot(200, dismiss_message)
-
-        # Native file dialogs can have implementation-specific automation.
-        # Prefer the Qt file dialog in the owned test process.
-        old = QCoreApplication.testAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs)
-        QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs, True)
-        try:
-            QTimer.singleShot(200, choose_export)
-            action(page, "exportHtml")
-            wait(destination.is_file, "Native HTML export did not complete", 20)
-            encoded = re.search(
-                r'<script type="application/json" id="browserSnapshot">(.*?)</script>',
-                destination.read_text(encoding="utf-8"),
-                re.DOTALL,
-            )
-            require(encoded is not None, "Exported HTML has no snapshot")
-            exported = json.loads(encoded.group(1))
-            require(
-                exported["snapshot"]["mode"] == "save"
-                and exported["snapshot"]["coverage"]["total"] == report["saved_rows"],
-                "Exported snapshot is not the selected-save scan",
-            )
-            report["exported"] = True
-            report["exported_active_rows"] = len(exported["binds"])
-        finally:
-            QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs, old)
+        current = json.loads(projected.read_bytes())
+        require(
+            current["schema"] == 3
+            and current["publicationId"] == data["publicationId"]
+            and current["profile"] == data["profile"] == target["profile"]
+            and current["generatedUtc"] == data["generatedUtc"]
+            and current["snapshot"] == data["snapshot"]
+            and current["snapshot"]["coverage"]["total"] == report["saved_rows"]
+            and {row["id"] for row in current["rows"]} == {b.id for b in window.result.binds}
+            and current["assumeDefaults"] == window.assume_defaults.isChecked(),
+            "Published projection does not match the selected-save desktop scan",
+        )
+        report["paired_publication"] = True
+        report["published_projection_rows"] = len(current["rows"])
+        report["published_active_rows"] = len(data["binds"])
+        Path(request["report"]).with_name("published-viewer.json").write_bytes(output.read_bytes())
+        Path(request["report"]).with_name("published-projection.json").write_bytes(
+            projected.read_bytes()
+        )
         checkpoint()
 
         action(page, "clearSave")
@@ -627,6 +643,13 @@ def run(org, parent, request, report):
             "Clear-save scan did not finish",
         )
         report["cleared_rows"] = check_scan(window)
+        require(
+            json.loads(output.read_bytes())["unavailable"] is True
+            and json.loads(projected.read_bytes())["unavailable"] is True
+            and publication_id(output) == publication_id(projected),
+            "Clearing the selected save did not invalidate both snapshot formats",
+        )
+        report["publication_invalidated"] = True
         require(
             report["cleared_rows"] == report["profile_rows"],
             "Clear-save scan differs from profile baseline",
