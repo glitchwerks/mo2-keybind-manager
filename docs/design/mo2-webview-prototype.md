@@ -124,7 +124,7 @@ rejects unexpected files, unsafe links and changed or mismatched contents;
 the verified directory is published atomically. An installation update
 produces a different cache identity. This avoids repeatedly copying the
 large native runtime and avoids rehosting it in the support ZIP. See
-`tools/webview_renderer_cache.py` and its targeted tests.
+`keybind_manager/webview_renderer_cache.py` and its targeted tests.
 
 `--configure-in-plugin` tests setting the renderer executable and resource
 paths during the opt-in temporary plugin's initialization. The default
@@ -329,3 +329,32 @@ including behavior if MO2's other native web views are already initialized.
 Phase #144 must complete the v2.0 distribution, corresponding-source and
 license review and final release verification. The support ZIPs generated for
 this prototype are local qualification artifacts.
+
+## Local support for the integrated MO2 tool
+
+For #142 development and qualification, build the matching local support
+bundle as described above and keep it outside the MO2 installation. Set
+`webview_support` in Keybind Manager's MO2 plugin settings to the absolute
+extracted bundle directory containing `manifest.json`, `PyQt6/` and
+`python3.dll`. Restart MO2 so Keybind Manager can configure the renderer
+during plugin initialization. The controlled local test runner may set
+`KEYBIND_WEBVIEW_SUPPORT` instead of changing persistent plugin settings.
+`KEYBIND_WEBVIEW_CACHE` optionally selects an absolute external cache
+directory, including a previously verified prototype renderer cache. The
+default cache is the `cache/` directory beneath the extracted bundle.
+
+The plugin validates the actual embedded Python, Qt runtime and PyQt versions
+against the pinned variants and independently rehashes the required `.pyd`
+files and forwarder. It prepares or validates the content-addressed native
+renderer using only the corresponding installed MO2 Qt files and resources.
+The PyQt imports occur when opening the shared view, after the native shared
+OpenGL context is available. Missing, mismatched or unsupported local support
+leaves the legacy desktop dialog available. The `legacy_dialog` setting also
+selects that dialog explicitly during migration. Dependency fetching and
+installation remain local support preparation steps.
+
+The shared view uses an off-the-record Qt profile and a new local document
+session. Its exact packaged scripts, fonts, stylesheet and WebChannel script
+are URL-allowlisted. The native bridge receives bounded JSON requests from
+the connected desktop document. Its controller validates all privileged
+commands against the active profile, scan generation and opaque handles.

@@ -5,6 +5,12 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- Use the shared responsive browsing interface in MO2 with a matching local
+  WebView support bundle. Live scan, save selection and native host actions
+  remain available, and the v1.8 dialog is selectable for comparison (#142).
+
 ## [1.8.0] - 2026-12-31
 
 ### Added

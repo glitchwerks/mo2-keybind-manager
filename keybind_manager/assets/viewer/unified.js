@@ -23,6 +23,7 @@ window.unifiedViewer = (() => {
   const toolActions = [["publish", "Publish snapshot to game"], ["openBrowser", "Open in browser"],
     ["exportHtml", "Export standalone HTML"], ["contextRules", "Context rules"], ["viewerShortcut", "Viewer shortcut"]];
   const sortLabels = {key: "Key", mod: "Mod", action: "Action", context: "Context", source: "Source", setIn: "Set in"};
+  const persistentFacets = ["devices", "keys", "keyGroups", "sources", "setIns", "modifiers"];
 
   function element(tag, text = "", attributes = {}) {
     const node = document.createElement(tag);
@@ -77,7 +78,8 @@ window.unifiedViewer = (() => {
 
   let active = null;
 
-  function start({mode = "offline", snapshot = null, capabilities = {}, actions = {}, refresh, close} = {}) {
+  function start({mode = "offline", snapshot = null, capabilities = {}, actions = {}, refresh, close,
+    rowCapability, onPreferences} = {}) {
     if (!["mo2", "game", "offline"].includes(mode)) throw Error("Unknown viewer host");
     if (active) active.destroy();
     const $ = id => document.getElementById(id);
@@ -94,6 +96,33 @@ window.unifiedViewer = (() => {
     let rowIndex = new Map(), findingIndex = new Map();
     const can = action => (mode === "mo2" || mode === "offline" && action === "importSnapshot")
       && capabilities[action] === true && typeof actions[action] === "function";
+    const canRow = (action, row, index = 0) => can(action) &&
+      (typeof rowCapability !== "function" || rowCapability(action, row.id, index));
+
+    function preferences() {
+      return {grouping: state.group, sort: state.sort, descending: state.descending,
+        facets: Object.fromEntries(persistentFacets.map(name => [name, [...state.filters[name]]]))};
+    }
+
+    function restorePreferences(saved) {
+      if (!saved || typeof saved !== "object") return;
+      if (["Key", "Mod", "None"].includes(saved.grouping)) state.group = saved.grouping;
+      if (Object.prototype.hasOwnProperty.call(sortLabels, saved.sort)) state.sort = saved.sort;
+      if (typeof saved.descending === "boolean") state.descending = saved.descending;
+      if (saved.facets) {
+        for (const name of persistentFacets) {
+          if (Array.isArray(saved.facets[name]) && saved.facets[name].every(value => typeof value === "string")) {
+            state.filters[name] = [...new Set(saved.facets[name])];
+          }
+        }
+      }
+      collapsed.clear();
+      render();
+    }
+
+    function notifyPreferences() {
+      if (typeof onPreferences === "function") onPreferences(preferences());
+    }
 
     function on(target, type, handler) {
       target.addEventListener(type, handler);
@@ -118,7 +147,11 @@ window.unifiedViewer = (() => {
       // Row handles only identify this generation. Do not select a different
       // binding on a refreshed generation just because it has the same ID.
       const switched = !data || data.profile !== next.profile || data.snapshot.save !== next.snapshot.save;
-      if (switched) clearBrowse();
+      if (switched) {
+        const retained = mode === "mo2" && data && data.profile === next.profile ? preferences().facets : null;
+        clearBrowse();
+        if (retained) Object.assign(state.filters, retained);
+      }
       else {
         const scopeKeys = new Set(next.scopes.map(scope => JSON.stringify([scope.context, scope.mod])));
         state.filters.scope = state.filters.scope.filter(value => scopeKeys.has(value));
@@ -147,6 +180,7 @@ window.unifiedViewer = (() => {
     function reset() {
       clearBrowse();
       render();
+      notifyPreferences();
     }
 
     function setFilter(facet, value) {
@@ -158,6 +192,7 @@ window.unifiedViewer = (() => {
       else state.filters[facet] = [...previous, value];
       collapsed.clear();
       render();
+      if (persistentFacets.includes(facet)) notifyPreferences();
     }
 
     function toggleKeyGroup(value) {
@@ -177,6 +212,7 @@ window.unifiedViewer = (() => {
         state.filters.keys = Array.from(new Set([...state.filters.keys.filter(label => label !== value), ...remaining]));
         collapsed.clear();
         render();
+        notifyPreferences();
       } else setFilter("keys", value);
     }
 
@@ -186,14 +222,17 @@ window.unifiedViewer = (() => {
     }
 
     function renderIdentity() {
-      $("readOnly").hidden = mode === "mo2" && Object.keys(actions).some(can);
+      $("readOnly").hidden = mode === "mo2" && (typeof rowCapability === "function" || Object.keys(actions).some(can));
       $("refresh").textContent = mode === "mo2" ? "Rescan" : "Refresh";
-      $("refresh").disabled = busy || typeof refresh !== "function";
+      $("refresh").disabled = busy || typeof refresh !== "function" ||
+        (typeof rowCapability === "function" && capabilities.rescan !== true);
       $("closeApp").hidden = typeof close !== "function";
       $("saveBrowse").hidden = !can("selectSave");
+      $("saveBrowse").textContent = "Select save ▾";
       $("includeAssumed").hidden = !can("setAssumedDefaults");
       $("visibility").hidden = !can("setVisibility");
       $("importButton").hidden = !can("importSnapshot");
+      for (const id of ["saveBrowse", "includeAssumed", "visibility", "importButton"]) $(id).disabled = busy;
       if (!data) {
         $("profile").textContent = "No snapshot available";
         $("snapshotTime").textContent = "";
@@ -204,10 +243,15 @@ window.unifiedViewer = (() => {
       $("profile").textContent = data.profile + " · " + (info.save || "Profile only");
       const datetime = new Date(data.generatedUtc).toISOString().slice(0, 16).replace("T", " ") + " UTC";
       $("snapshotTime").textContent = datetime + (mode !== "mo2" && info.mode === "save" ? " · Loaded save unknown" : "");
-      $("saveBrowse").textContent = "Select save ▾";
       $("includeAssumed").setAttribute("aria-checked", String(data.assumeDefaults));
       $("portableSettings").textContent = mode === "mo2" ? "" :
         `${info.coverage.hidden} hidden · Assumed ${data.assumeDefaults ? "included" : "excluded"}`;
+    }
+
+    function updateNativeControls() {
+      for (const control of app.querySelectorAll("[data-action]")) control.disabled = busy;
+      $("warnings").disabled = busy && can("scanWarnings");
+      $("coverage").disabled = busy && can("coverageDetails");
     }
 
     function renderMetrics() {
@@ -334,6 +378,19 @@ window.unifiedViewer = (() => {
       return details([["Kind", source.kind], ["Set in", source.setIn], ["Origin", source.origin]]);
     }
 
+    function addSourceActions(container, row, index) {
+      if (typeof rowCapability !== "function") return;
+      const controls = element("div", "", {class: "source-actions"});
+      for (const [action, label] of [["openSource", "Open source"], ["showFolder", "Show folder"], ["copyPath", "Copy path"]]) {
+        if (canRow(action, row, index)) controls.appendChild(button(label,
+          {"data-action": action, "data-source-index": index}));
+      }
+      if (controls.childElementCount) {
+        for (const control of controls.children) control.disabled = busy;
+        container.appendChild(controls);
+      }
+    }
+
     function renderInspector() {
       const content = $("inspectorContent");
       clear(content);
@@ -376,16 +433,24 @@ window.unifiedViewer = (() => {
       content.appendChild(detailSection("Context", details([["Effective", row.contextText], ["Detected", row.detectedContext || (row.contextKnown ? row.context : "Assumed from analysis")], ["Override", row.override]])));
       const sources = element("div");
       sources.appendChild(sourceDetails(row.source));
-      for (const layer of row.layers) {
+      addSourceActions(sources, row, 0);
+      for (const [index, layer] of row.layers.entries()) {
         const description = element("div", "", {class: "layer"});
         description.appendChild(sourceDetails(layer));
+        addSourceActions(description, row, index + 1);
         sources.appendChild(description);
       }
       if (!row.layers.length) sources.appendChild(element("p", "No overridden layers.", {class: "muted"}));
       content.appendChild(detailSection("Source", sources));
       const actionsNode = $("inspectorActions");
-      for (const [action, label] of [["openSource", "Open source"], ["setContext", "Edit context"]]) {
-        if (can(action)) actionsNode.appendChild(button(label, {"data-action": action}));
+      const inspectorActions = [["inspect", "View native details"], ["setContext", "Edit context"]];
+      if (typeof rowCapability !== "function") inspectorActions.unshift(["openSource", "Open source"]);
+      for (const [action, label] of inspectorActions) {
+        if (canRow(action, row)) {
+          const control = button(label, {"data-action": action});
+          control.disabled = busy;
+          actionsNode.appendChild(control);
+        }
       }
       actionsNode.hidden = !actionsNode.childElementCount;
     }
@@ -466,7 +531,9 @@ window.unifiedViewer = (() => {
       for (const [action, label] of toolActions) {
         if (can(action)) menu.appendChild(button(label, {"data-action": action}));
       }
+      if (can("clearSave")) menu.appendChild(button("Clear selected save", {"data-action": "clearSave"}));
       menu.appendChild(button("Reset browsing", {"data-reset": "true"}));
+      updateNativeControls();
     }
 
     function render() {
@@ -488,6 +555,7 @@ window.unifiedViewer = (() => {
         renderGrouping();
         renderScope();
         renderInspector();
+        updateNativeControls();
         return;
       }
       if (!view.error) state.lastValidQuery = state.query;
@@ -509,6 +577,7 @@ window.unifiedViewer = (() => {
       $("shownText").textContent = `Showing ${view.rows.length} of ${data.rows.length} · ${coverage.hidden} hidden`;
       $("coverageText").textContent = `Coverage · ${coverage.active} active · ${coverage.saved} saved · ${coverage.unread} unread · ${coverage.partial} partial · ${coverage.skipped} skipped`;
       $("warnings").textContent = `${coverage.warnings} warnings`;
+      updateNativeControls();
     }
 
     function syncWidth() {
@@ -564,6 +633,7 @@ window.unifiedViewer = (() => {
         clearBrowse();
         // Moving to a related binding must be possible even if the old filters hid it.
         status("Cleared browsing filters to show related binding.");
+        notifyPreferences();
       }
       collapsed.clear();
       state.selected = id;
@@ -638,27 +708,42 @@ window.unifiedViewer = (() => {
       const before = revision;
       status(mode === "mo2" ? "Rescanning…" : "Refreshing…");
       renderIdentity();
+      updateNativeControls();
       try {
         const next = await refresh();
-        if (!destroyed && before === revision && setSnapshot(next)) status(data.snapshot.notice || "Snapshot refreshed.");
+        if (!destroyed && ((before === revision && setSnapshot(next)) ||
+            (next && data && next.generation === data.generation && next.profile === data.profile))) {
+          status(data.snapshot.notice || "Snapshot refreshed.");
+        }
       } catch (error) {
         if (!destroyed && before === revision) status((data ? "Showing previous snapshot. " : "") + (error.message || error), true);
       } finally {
         busy = false;
-        if (!destroyed) renderIdentity();
+        if (!destroyed) { renderIdentity(); updateNativeControls(); }
       }
     }
 
-    async function invoke(action) {
-      if (!can(action)) return;
+    async function invoke(action, sourceIndex = 0) {
+      if (!can(action) || busy) return;
       const before = revision;
       const row = rowIndex.get(state.selected);
+      busy = true;
+      renderIdentity();
+      updateNativeControls();
       try {
         const next = await actions[action]({generation: data ? data.generation : null, rowId: row ? row.id : null,
-          assumeDefaults: data ? !data.assumeDefaults : false});
-        if (next && !destroyed && before === revision) setSnapshot(next);
+          assumeDefaults: data ? !data.assumeDefaults : false, sourceIndex});
+        if (next && !destroyed && before === revision) {
+          if (typeof next.details === "string") {
+            if (!row || state.selected === row.id) openModal("Binding details", element("pre", next.details, {class: "native-details"}));
+          } else if (typeof next.notice === "string") status(next.notice);
+          else if (next.schema === 3) setSnapshot(next);
+        }
       } catch (error) {
         if (!destroyed && before === revision) status(error.message || String(error), true);
+      } finally {
+        busy = false;
+        if (!destroyed) { renderIdentity(); updateNativeControls(); }
       }
     }
 
@@ -666,6 +751,7 @@ window.unifiedViewer = (() => {
       state.descending = state.sort === column ? !state.descending : false;
       state.sort = column;
       render();
+      notifyPreferences();
     }
 
     function refocusOption(facet, value, parent, groupName = "") {
@@ -716,6 +802,7 @@ window.unifiedViewer = (() => {
         collapsed.clear();
         closePopups(true);
         render();
+        notifyPreferences();
       } else if (d.groupKey) {
         if (collapsed.has(d.groupKey)) collapsed.delete(d.groupKey); else collapsed.add(d.groupKey);
         renderRows();
@@ -725,7 +812,7 @@ window.unifiedViewer = (() => {
         if (!$("sortMenu").hidden) closePopups(true);
         sortBy(d.sort);
       } else if (d.peer) jumpPeer(Number(d.peer));
-      else if (d.action) { closePopups(true); invoke(d.action); }
+      else if (d.action) { closePopups(true); invoke(d.action, Number(d.sourceIndex || 0)); }
       else if (d.reset) { closePopups(true); reset(); }
       else {
         const popup = popups.find(([, trigger]) => trigger === control.id);
@@ -739,8 +826,8 @@ window.unifiedViewer = (() => {
           case "inspectorToggle": if (inspectorOpen) closeInspector(); else if (state.selected !== null) selectRow(state.selected, true); break;
           case "closeInspector": closeInspector(); break;
           case "refresh": reload(); break;
-          case "coverage": coverageModal(); break;
-          case "warnings": warningModal(); break;
+          case "coverage": if (can("coverageDetails")) invoke("coverageDetails"); else coverageModal(); break;
+          case "warnings": if (can("scanWarnings")) invoke("scanWarnings"); else warningModal(); break;
           case "modalDone": case "closeModal": closeModal(); break;
           case "closeApp": if (typeof close === "function") close(); break;
           case "saveBrowse": invoke("selectSave"); break;
@@ -901,7 +988,7 @@ window.unifiedViewer = (() => {
       closeModal();
       if (active === controller) active = null;
     }
-    const controller = {setSnapshot, state, render, destroy};
+    const controller = {setSnapshot, state, render, destroy, restorePreferences, setHostNotice: status};
     active = controller;
     syncWidth();
     inspectorOpen = !compact;

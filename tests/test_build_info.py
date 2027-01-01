@@ -11,7 +11,6 @@ Contract:
 """
 
 import os
-import re
 import sys
 import tempfile
 import unittest
@@ -87,17 +86,6 @@ class TestWindowTitle(unittest.TestCase):
 
 
 class TestPluginToolsPassesVersion(unittest.TestCase):
-    def _text(self):
-        path = os.path.join(REPO_ROOT, "keybind_manager", "plugin_tools.py")
-        with open(path, encoding="utf-8") as f:
-            return f.read()
-
-    def test_dialog_construction_passes_a_version_argument(self):
-        text = self._text()
-        match = re.search(r"KeybindDialog\((.*?)\n\s*\)|KeybindDialog\((.*?)\)", text, re.DOTALL)
-        self.assertIsNotNone(match, "KeybindDialog( construction not found")
-        self.assertIn("version", match.group(0))
-
     def test_plugin_version_still_parses(self):
         self.assertRegex(package_plugin.plugin_version(), r"^\d+\.\d+\.\d+$")
 

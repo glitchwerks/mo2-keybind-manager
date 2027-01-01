@@ -154,6 +154,7 @@ class KeybindDialog(QDialog):
         publish_viewer=None,
         viewer_selection_changed=None,
         export_browser=None,
+        start_scan=True,
     ):
         super().__init__(parent)
         self._editor_command = editor_command
@@ -229,7 +230,8 @@ class KeybindDialog(QDialog):
             shortcut.setEnabled(False)
         self._build_contexts_window()
         self._restore()
-        QTimer.singleShot(0, self.rescan)
+        if start_scan:
+            QTimer.singleShot(0, self.rescan)
 
     # ---- layout -------------------------------------------------------------
 
@@ -1698,7 +1700,10 @@ class KeybindDialog(QDialog):
         b = self._current()
         if b is None or not b.source.real_path:
             return
-        path = os.path.normpath(b.source.real_path)
+        self._show_source_folder(b.source)
+
+    def _show_source_folder(self, source) -> None:
+        path = os.path.normpath(source.real_path)
         if sys.platform == "win32" and os.path.exists(path):
             subprocess.Popen(["explorer", "/select,", path])  # noqa: S603,S607
         else:
@@ -1707,8 +1712,11 @@ class KeybindDialog(QDialog):
     def _copy_path(self) -> None:
         b = self._current()
         if b is not None and b.source.real_path:
-            QGuiApplication.clipboard().setText(b.source.real_path)
+            self._copy_source_path(b.source)
             self.detail.show_notice("Path copied.")
+
+    def _copy_source_path(self, source) -> None:
+        QGuiApplication.clipboard().setText(source.real_path)
 
     def _show_details(self) -> None:
         """Known limits and every mod skipped or not read, in a scrollable window."""

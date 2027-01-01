@@ -14,6 +14,14 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from keybind_manager.webview_dependencies import (
+    RENDERER_DLLS,
+    RENDERER_RESOURCES,
+)
+from keybind_manager.webview_dependencies import (
+    renderer_resource_sources as installed_resource_sources,
+)
+from keybind_manager.webview_renderer_cache import prepare_renderer_cache
 from tools import kbm_webview_probe as helper
 from tools.live_mo2 import (
     ConfigurationError,
@@ -26,32 +34,10 @@ from tools.live_mo2 import (
     _session_lock,
 )
 from tools.webview_dependencies import VARIANTS
-from tools.webview_renderer_cache import prepare_renderer_cache
 
 ROOT = Path(__file__).resolve().parents[1]
 BINDING_HASHES = VARIANTS["2.5.2"].bindings
 FORWARDER_SHA256 = VARIANTS["2.5.2"].forwarder_sha256
-# Native Qt dependency closure of the installed MO2 2.5.2 WebEngine executable.
-RENDERER_DLLS = (
-    "Qt6WebEngineCore.dll",
-    "Qt6Core.dll",
-    "Qt6Quick.dll",
-    "Qt6Gui.dll",
-    "Qt6WebChannel.dll",
-    "Qt6Qml.dll",
-    "Qt6Network.dll",
-    "Qt6Positioning.dll",
-    "Qt6QmlModels.dll",
-    "Qt6OpenGL.dll",
-)
-RENDERER_RESOURCES = (
-    "icudtl.dat",
-    "qtwebengine_resources.pak",
-    "qtwebengine_devtools_resources.pak",
-    "qtwebengine_resources_100p.pak",
-    "qtwebengine_resources_200p.pak",
-    "v8_context_snapshot.bin",
-)
 ADAPTER = """"use strict";
 const snapshotChannel = new Promise((resolve, reject) => {
   if (typeof QWebChannel === "undefined" || !window.qt?.webChannelTransport) {
@@ -128,13 +114,10 @@ def stage_renderer(install: Path, dest: Path) -> dict[str, str]:
 
 def renderer_resource_sources(install: Path, resource_names: Iterable[str]) -> dict[str, Path]:
     """Map native resource files to their paths relative to the renderer."""
-    locale = Path("translations/qtwebengine_locales")
-    files = [Path("resources") / name for name in resource_names]
-    locales = sorted((install / locale).glob("*.pak"))
-    if not locales:
-        raise ConfigurationError("Installed renderer locale packs missing")
-    files.extend(locale / path.name for path in locales)
-    return {relative.as_posix(): install / relative for relative in files}
+    try:
+        return installed_resource_sources(install, resource_names)
+    except ValueError as exc:
+        raise ConfigurationError(str(exc)) from exc
 
 
 def stage_renderer_resources(

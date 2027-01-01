@@ -27,7 +27,7 @@ class RendererCacheTest(unittest.TestCase):
 
     def test_copies_native_files_and_reuses_matching_cache(self):
         try:
-            from tools.webview_renderer_cache import prepare_renderer_cache
+            from keybind_manager.webview_renderer_cache import prepare_renderer_cache
         except ImportError:
             self.fail("Renderer cache preparation is not implemented")
 
@@ -47,7 +47,7 @@ class RendererCacheTest(unittest.TestCase):
             self.assertEqual(prepare_renderer_cache(cache, sources), (folder, manifest, True))
 
     def test_changed_source_creates_new_entry_without_overwriting_old_entry(self):
-        from tools.webview_renderer_cache import prepare_renderer_cache
+        from keybind_manager.webview_renderer_cache import prepare_renderer_cache
 
         first, manifest, _ = prepare_renderer_cache(self.cache, self.sources)
         self.assertEqual(
@@ -66,7 +66,10 @@ class RendererCacheTest(unittest.TestCase):
         )
 
     def test_corrupt_cache_is_rejected_without_rewriting_files(self):
-        from tools.webview_renderer_cache import RendererCacheError, prepare_renderer_cache
+        from keybind_manager.webview_renderer_cache import (
+            RendererCacheError,
+            prepare_renderer_cache,
+        )
 
         folder, _, _ = prepare_renderer_cache(self.cache, self.sources)
         damaged = folder / "Qt6Core.dll"
@@ -77,7 +80,10 @@ class RendererCacheTest(unittest.TestCase):
         self.assertEqual(self.source.read_bytes(), b"native runtime")
 
     def test_cache_missing_files_and_extra_entries_are_rejected(self):
-        from tools.webview_renderer_cache import RendererCacheError, prepare_renderer_cache
+        from keybind_manager.webview_renderer_cache import (
+            RendererCacheError,
+            prepare_renderer_cache,
+        )
 
         folder, _, _ = prepare_renderer_cache(self.cache, self.sources)
         extra = folder / "extra.dll"
@@ -94,7 +100,10 @@ class RendererCacheTest(unittest.TestCase):
             prepare_renderer_cache(self.cache, self.sources)
 
     def test_unsafe_relative_paths_are_rejected_before_creating_cache(self):
-        from tools.webview_renderer_cache import RendererCacheError, prepare_renderer_cache
+        from keybind_manager.webview_renderer_cache import (
+            RendererCacheError,
+            prepare_renderer_cache,
+        )
 
         for path in (
             "",
@@ -113,7 +122,10 @@ class RendererCacheTest(unittest.TestCase):
         self.assertFalse(self.cache.exists())
 
     def test_case_insensitive_collisions_and_file_directory_conflicts_are_rejected(self):
-        from tools.webview_renderer_cache import RendererCacheError, prepare_renderer_cache
+        from keybind_manager.webview_renderer_cache import (
+            RendererCacheError,
+            prepare_renderer_cache,
+        )
 
         for conflicting in (
             {"Qt.dll": self.source, "qt.dll": self.locale},
@@ -125,7 +137,10 @@ class RendererCacheTest(unittest.TestCase):
         self.assertFalse(self.cache.exists())
 
     def test_hardlinked_source_and_cached_file_are_rejected(self):
-        from tools.webview_renderer_cache import RendererCacheError, prepare_renderer_cache
+        from keybind_manager.webview_renderer_cache import (
+            RendererCacheError,
+            prepare_renderer_cache,
+        )
 
         linked = self.root / "source-copy.dll"
         real_lstat = Path.lstat
@@ -161,7 +176,10 @@ class RendererCacheTest(unittest.TestCase):
         assert_hardlink_rejected(folder / "Qt6Core.dll")
 
     def test_symlinked_source_and_cache_directory_are_rejected(self):
-        from tools.webview_renderer_cache import RendererCacheError, prepare_renderer_cache
+        from keybind_manager.webview_renderer_cache import (
+            RendererCacheError,
+            prepare_renderer_cache,
+        )
 
         linked = self.root / "linked.dll"
         try:
@@ -178,7 +196,10 @@ class RendererCacheTest(unittest.TestCase):
         self.assertEqual(list(actual.iterdir()), [])
 
     def test_source_drift_during_copy_prevents_cache_publication(self):
-        from tools.webview_renderer_cache import RendererCacheError, prepare_renderer_cache
+        from keybind_manager.webview_renderer_cache import (
+            RendererCacheError,
+            prepare_renderer_cache,
+        )
 
         copyfile = shutil.copyfile
 
@@ -187,13 +208,15 @@ class RendererCacheTest(unittest.TestCase):
             Path(source).write_bytes(b"updated while staging")
             return result
 
-        with patch("tools.webview_renderer_cache.shutil.copyfile", side_effect=change_source):
+        with patch(
+            "keybind_manager.webview_renderer_cache.shutil.copyfile", side_effect=change_source
+        ):
             with self.assertRaises(RendererCacheError):
                 prepare_renderer_cache(self.cache, self.sources)
         self.assertEqual(list(self.cache.iterdir()), [])
 
     def test_source_drift_during_cache_validation_prevents_reuse(self):
-        from tools import webview_renderer_cache
+        from keybind_manager import webview_renderer_cache
 
         original, _, _ = webview_renderer_cache.prepare_renderer_cache(self.cache, self.sources)
         verify = webview_renderer_cache._verify_layout
@@ -208,7 +231,7 @@ class RendererCacheTest(unittest.TestCase):
         self.assertEqual((original / "Qt6Core.dll").read_bytes(), b"native runtime")
 
     def test_concurrent_matching_publication_is_reused(self):
-        from tools.webview_renderer_cache import prepare_renderer_cache
+        from keybind_manager.webview_renderer_cache import prepare_renderer_cache
 
         def publish_first(stage, target):
             shutil.copytree(stage, target)

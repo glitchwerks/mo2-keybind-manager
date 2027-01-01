@@ -1,6 +1,7 @@
 """The IPluginTool entry for Keybind Manager."""
 
 import logging
+import os
 from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory
 from typing import List, Optional
@@ -23,11 +24,36 @@ class KeybindManagerTool(mobase.IPluginTool):
         self._organizer: Optional[mobase.IOrganizer] = None
         self._parent_widget = None
         self._browser_dir: TemporaryDirectory | None = None
+        self._shared_runtime = None
 
     def init(self, organizer: mobase.IOrganizer) -> bool:
         self._organizer = organizer
         organizer.onAboutToRun(self._before_run)
+        self._initialize_shared_runtime()
         return True
+
+    def _initialize_shared_runtime(self) -> None:
+        """Configure the qualified renderer before opening any tool window.
+
+        Local qualification can supply an explicit support directory without
+        changing persisted MO2 settings. Missing or mismatched support leaves
+        the existing desktop dialog available.
+        """
+        try:
+            setting = getattr(self._organizer, "pluginSetting", None)
+            support = os.environ.get("KEYBIND_WEBVIEW_SUPPORT") or (
+                setting(self.name(), "webview_support") if setting is not None else ""
+            )
+            if not support:
+                return
+            from .ui.web_runtime import initialize
+
+            cache = os.environ.get("KEYBIND_WEBVIEW_CACHE") or None
+            self._shared_runtime = initialize(support, cache_root=cache)
+        except Exception:
+            LOG.warning(
+                "Shared Keybind Manager renderer unavailable; using legacy dialog", exc_info=True
+            )
 
     def _before_run(self, executable: str) -> bool:
         """MO2 cancels launch on False. Never let the optional viewer prevent it."""
@@ -296,7 +322,17 @@ class KeybindManagerTool(mobase.IPluginTool):
                 "Command that opens a bind's file at its line, e.g. "
                 'notepad++.exe -n{line} "{path}". Empty: VS Code, else the default app.',
                 "",
-            )
+            ),
+            mobase.PluginSetting(
+                "webview_support",
+                "Absolute path to matching local WebView support bundle. Restart MO2 after changing.",
+                "",
+            ),
+            mobase.PluginSetting(
+                "legacy_dialog",
+                "Use the v1.8 Qt dialog for comparison or recovery.",
+                False,
+            ),
         ]
 
     def displayName(self) -> str:
@@ -325,9 +361,12 @@ class KeybindManagerTool(mobase.IPluginTool):
         except Exception:
             LOG.warning("Cannot locate viewer companion", exc_info=True)
             viewer_enabled = False
-        show_once(
-            profile,
-            lambda: KeybindDialog(
+        use_shared = self._shared_runtime is not None and not organizer.pluginSetting(
+            self.name(), "legacy_dialog"
+        )
+
+        def make_dialog(dialog_class, **extra):
+            return dialog_class(
                 lambda: OrganizerVfs(organizer),
                 profile,
                 _PersistentStore(organizer, self.name()),
@@ -351,8 +390,25 @@ class KeybindManagerTool(mobase.IPluginTool):
                         profile, result, save, hidden, mods, revision, target
                     )
                 ),
-            ),
-        )
+                **extra,
+            )
+
+        if use_shared:
+            try:
+                from .ui.shared_dialog import SharedKeybindDialog
+
+                show_once(
+                    (profile, "shared"),
+                    lambda: make_dialog(
+                        SharedKeybindDialog,
+                        runtime=self._shared_runtime,
+                        current_profile=organizer.profileName,
+                    ),
+                )
+                return
+            except Exception:
+                LOG.exception("Cannot open shared Keybind Manager; using legacy dialog")
+        show_once(profile, lambda: make_dialog(KeybindDialog))
 
 
 def settings_paths(organizer):

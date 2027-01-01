@@ -430,6 +430,22 @@ with Node.js 22+ and a local Chromium browser to verify the unified frontend.
 The [shared browsing verification guide](docs/design/shared-browsing.md)
 describes the portable synthetic host review and the MO2/Magelight checks.
 
+### Shared desktop integration (#142)
+
+To use the shared interface inside a supported MO2 2.5-series installation,
+prepare the matching local support bundle as described in the
+[WebView guide](docs/design/mo2-webview-prototype.md). In MO2's Keybind Manager
+plugin settings, set `webview_support` to its absolute extracted directory
+and restart MO2. Open Keybind Manager from Tools. The `legacy_dialog` setting
+selects the previous Qt dialog for comparison. If the configured runtime is
+unavailable, the tool keeps the legacy interface available.
+
+Run `python -m tools.live_shared_mo2 --help` for the temporary installed-host
+verification, using a representative profile and explicit save. It exercises
+the production tool entry with local support and restores the previous plugin,
+profile and viewer publication. Keep its reports and saved HTML local.
+Run `node --test tests/mo2-adapter.test.cjs` to check the desktop bridge.
+
 ### Offline keybind discovery (#103)
 
 Run `python -m tools.probe_cosave_records --help` to inventory all co-save

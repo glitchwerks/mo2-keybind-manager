@@ -53,7 +53,10 @@ class TestHostProjection(unittest.TestCase):
         self.assertEqual(resolved.operation, "inspect")
         self.assertEqual(resolved.request_id, "request-1")
         self.assertTrue(self.host.accepts(resolved))
-        self.assertEqual(set(self.host.capabilities), {"inspect", "openSource"})
+        self.assertEqual(
+            set(self.host.capabilities),
+            {"inspect", "openSource", "copyPath", "showFolder", "setContext"},
+        )
 
     def test_open_source_resolves_only_the_requested_winner_or_layer(self):
         handles = self.handles[7]["sourceHandles"]
