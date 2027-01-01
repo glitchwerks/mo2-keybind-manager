@@ -91,6 +91,28 @@ class TestPalette(unittest.TestCase):
         sheet = theme.stylesheet()  # a missing key would raise KeyError
         self.assertIsNone(re.search(r"\{[a-z_]+\}", sheet))
 
+    def test_native_stylesheet_parses_without_qt_warning(self):
+        from PyQt6.QtCore import qInstallMessageHandler
+        from PyQt6.QtWidgets import QDialog
+
+        app = QApplication.instance() or QApplication([])
+        dialog = QDialog()
+        dialog.setObjectName("KeybindDialog")
+        messages = []
+        previous_handler = qInstallMessageHandler(
+            lambda _kind, _context, message: messages.append(message)
+        )
+        try:
+            dialog.setStyleSheet(theme.stylesheet())
+            dialog.ensurePolished()
+            app.processEvents()
+        finally:
+            qInstallMessageHandler(previous_handler)
+        self.assertFalse(
+            [message for message in messages if "could not parse stylesheet" in message.lower()],
+            messages,
+        )
+
     def test_palette_values_are_hex_and_names_used_by_the_painters_exist(self):
         for name, value in theme.PALETTE.items():
             self.assertRegex(value, r"^#[0-9a-f]{6}$", name)

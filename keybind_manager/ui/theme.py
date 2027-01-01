@@ -166,7 +166,6 @@ QPushButton#segment:checked {{ background: {gold}; color: {ink}; }}
 QPushButton#segment:checked:hover {{ background: {gold_hi}; }}
 QPushButton#segment:checked:focus {{ border-color: {ink}; }}
 QPushButton#segment:checked:pressed {{ background: {gold_lo}; }}
-  padding: {sp_xs}px 0; }}
 QCheckBox {{ spacing: {sp_s}px; }}
 QCheckBox:disabled {{ color: {mute}; }}
 QCheckBox::indicator {{ width: {indicator}px; height: {indicator}px;
