@@ -159,13 +159,61 @@ def check_scan(window):
     return len(expected)
 
 
+def check_reopen(parent, window, store, report):
+    from keybind_manager import view
+    from keybind_manager.ui import dialog
+
+    page = window.web.page
+    click(page, "#groupButton")
+    click(page, '[data-group="Mod"]')
+    click(page, "#addFilter")
+    click(page, "#tab-devices")
+    click(page, '[data-option="devices"][data-value="Mouse"]')
+
+    def choices_persisted():
+        value = store.get("shared_browse_preferences", "{}")
+        try:
+            value = json.loads(value) if isinstance(value, str) else value
+        except ValueError:
+            return False
+        return (
+            isinstance(value, dict)
+            and value.get("grouping") == "Mod"
+            and value.get("facets", {}).get("devices") == ["Mouse"]
+        )
+
+    wait(choices_persisted, "Shared browsing preferences were not persisted", 20)
+    window.reject()
+    wait(lambda: not dialog._SHOWN, "Shared window failed to close", 20)
+    reopened = open_tool(parent)
+    wait(
+        lambda: (
+            javascript(
+                reopened.web.page,
+                "document.querySelector('#groupValue').textContent.trim() === 'Mod'",
+            )
+            and rows(reopened.web.page)
+            == {b.id for b in reopened.result.binds if view.device(b) == "Mouse"}
+        ),
+        "Shared preferences not restored on reopen",
+        20,
+    )
+    report["preferences_reopened"] = True
+    report["reopened_rows"] = check_scan(reopened)
+    require(
+        report["reopened_rows"] == report["profile_rows"],
+        "Reopen scan differs from profile baseline",
+    )
+    report["reopened"] = True
+    return reopened
+
+
 def run(org, parent, request, report):
     from PyQt6.QtCore import QCoreApplication, Qt, QTimer
     from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
     from keybind_manager import plugin_tools, view, viewer
     from keybind_manager.build_info import read_build
-    from keybind_manager.ui import dialog
     from keybind_manager.ui.viewer_key import ViewerKeyDialog
     from keybind_manager.vfs import profile_saves
 
@@ -207,6 +255,10 @@ def run(org, parent, request, report):
         report["profile_rows"] = check_scan(window)
         require(report["profile_rows"] > 0, "No live rows")
         checkpoint()
+        if request.get("reopen_only"):
+            window = check_reopen(parent, window, store, report)
+            checkpoint()
+            return
 
         mouse = {b.id for b in window.result.binds if view.device(b) == "Mouse"}
         click(page, "#addFilter")
@@ -461,42 +513,7 @@ def run(org, parent, request, report):
             report["cleared_rows"] == report["profile_rows"],
             "Clear-save scan differs from profile baseline",
         )
-        click(page, "#groupButton")
-        click(page, '[data-group="Mod"]')
-        click(page, "#addFilter")
-        click(page, "#tab-devices")
-        click(page, '[data-option="devices"][data-value="Mouse"]')
-        wait(
-            lambda: (
-                store.get("shared_browse_preferences", {}).get("grouping") == "Mod"
-                and store.get("shared_browse_preferences", {}).get("facets", {}).get("devices")
-                == ["Mouse"]
-            ),
-            "Shared browsing preferences were not persisted",
-            20,
-        )
-        window.reject()
-        wait(lambda: not dialog._SHOWN, "Shared window failed to close", 20)
-        window = open_tool(parent)
-        wait(
-            lambda: (
-                javascript(
-                    window.web.page,
-                    "document.querySelector('#groupValue').textContent.trim() === 'Mod'",
-                )
-                and rows(window.web.page)
-                == {b.id for b in window.result.binds if view.device(b) == "Mouse"}
-            ),
-            "Shared preferences not restored on reopen",
-            20,
-        )
-        report["preferences_reopened"] = True
-        report["reopened_rows"] = check_scan(window)
-        require(
-            report["reopened_rows"] == report["profile_rows"],
-            "Reopen scan differs from profile baseline",
-        )
-        report["reopened"] = True
+        window = check_reopen(parent, window, store, report)
     finally:
         if window is not None and not window._closing:
             window.reject()

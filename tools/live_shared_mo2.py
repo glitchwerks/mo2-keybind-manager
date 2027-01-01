@@ -98,6 +98,7 @@ def execute(args, report):
                         },
                         "save": str(save),
                         "overwrite": str(overwrite),
+                        "reopen_only": args.reopen_only,
                     }
                     result = live_mo2._launch(
                         exe, args.instance, args.profile, request, folder, args.timeout
@@ -142,15 +143,36 @@ def main(argv=None):
     parser.add_argument("--profile", required=True)
     parser.add_argument("--instance", default="")
     parser.add_argument("--timeout", type=float, default=600)
+    parser.add_argument(
+        "--reopen-only",
+        action="store_true",
+        help="Run only the profile scan and preference close/reopen checks",
+    )
     args = parser.parse_args(argv)
     if args.report.exists():
         parser.error("Report must be a new local path")
-    report = {"run_id": uuid4().hex, "blockers": [], "installation_restored": False}
+    report = {
+        "run_id": uuid4().hex,
+        "blockers": [],
+        "installation_restored": False,
+        "reopen_only": args.reopen_only,
+    }
     try:
         with live_mo2._session_lock():
             execute(args, report)
     except Exception as exc:
         report["blockers"].append(str(exc) or type(exc).__name__)
+    required = ("preferences_reopened", "reopened")
+    if not args.reopen_only:
+        required += (
+            "source_open",
+            "native_inspector",
+            "source_location",
+            "native_editors",
+            "shortcut_preview",
+            "published",
+            "exported",
+        )
     report["passed"] = (
         not report["blockers"]
         and all(
@@ -163,20 +185,7 @@ def main(argv=None):
                 "saves_unchanged",
             )
         )
-        and all(
-            report.get("run", {}).get(field)
-            for field in (
-                "source_open",
-                "native_inspector",
-                "source_location",
-                "native_editors",
-                "shortcut_preview",
-                "published",
-                "exported",
-                "preferences_reopened",
-                "reopened",
-            )
-        )
+        and all(report.get("run", {}).get(field) for field in required)
     )
     args.report.parent.mkdir(parents=True, exist_ok=True)
     with args.report.open("x", encoding="utf-8") as output:
