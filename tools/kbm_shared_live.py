@@ -29,6 +29,36 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
+def group_membership(groups):
+    """Compare exact group identity and membership independently of sort order."""
+    membership = {}
+    for group in groups:
+        identity = json.dumps(
+            [
+                int(value) if isinstance(value, float) and value.is_integer() else value
+                for value in group["identity"]
+            ],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        require(identity not in membership, f"Duplicate group identity: {identity}")
+        membership[identity] = sorted(int(row) for row in group["rowIds"])
+    return membership
+
+
+def check_shared_only(window):
+    """The active shared dialog must no longer construct a classic browse tree."""
+    require(hasattr(window, "web"), "Shared WebEngine host is missing")
+    leftovers = [
+        name
+        for name in ("tree", "model", "sidebar", "filter_panel", "detail", "_main_page")
+        if hasattr(window, name)
+    ]
+    require(
+        not leftovers, "Shared dialog still constructs classic widgets: " + ", ".join(leftovers)
+    )
+
+
 def wait(predicate, message, timeout=180):
     from PyQt6.QtWidgets import QApplication
 
@@ -81,28 +111,56 @@ def action(page, name):
 
 
 def rows(page):
-    return set(
-        javascript(
-            page,
-            "Array.from(document.querySelectorAll('#rows [data-row]'), r=>Number(r.dataset.row))",
+    return {
+        int(row)
+        for row in (
+            javascript(
+                page,
+                "Array.from(document.querySelectorAll('#rows [data-row]'), r=>Number(r.dataset.row))",
+            )
+            or []
         )
-        or []
-    )
+    }
 
 
 def reset(page):
     click(page, "#reset")
-    click(page, "#groupButton")
-    click(page, '[data-group="None"]')
+    set_grouping(page, "None")
+
+
+def set_grouping(page, name):
+    if javascript(
+        page, f"document.querySelector('#groupValue').textContent.trim() === {json.dumps(name)}"
+    ):
+        return
+    if javascript(page, "document.querySelector('#groupMenu').hidden"):
+        click(page, "#groupButton")
+    click(page, f"[data-group={json.dumps(name)}]")
+
+
+def registered_tool():
+    import gc
+
+    from keybind_manager.plugin_tools import KeybindManagerTool
+
+    instances = [
+        obj
+        for obj in gc.get_objects()
+        if type(obj) is KeybindManagerTool and obj._organizer is not None
+    ]
+    require(len(instances) == 1, "The registered Keybind Manager tool was not uniquely found")
+    return instances[0]
+
+
+def shown_dialogs():
+    from keybind_manager.ui import native_host
+
+    return native_host._SHOWN
 
 
 def open_tool(parent):
-    import gc
-
     from PyQt6.QtGui import QAction
 
-    from keybind_manager.plugin_tools import KeybindManagerTool
-    from keybind_manager.ui import dialog
     from keybind_manager.ui.shared_dialog import SharedKeybindDialog
 
     actions = [
@@ -110,13 +168,7 @@ def open_tool(parent):
         for a in parent.findChildren(QAction)
         if a.text().replace("&", "").strip() == "Keybind Manager" and a.isEnabled()
     ]
-    instances = [
-        obj
-        for obj in gc.get_objects()
-        if type(obj) is KeybindManagerTool and obj._organizer is not None
-    ]
-    require(len(instances) == 1, "The registered Keybind Manager tool was not uniquely found")
-    tool = instances[0]
+    tool = registered_tool()
     require(
         tool._shared_runtime is not None,
         "Shared runtime unavailable: " + (tool._shared_runtime_error or "Support not configured"),
@@ -128,12 +180,23 @@ def open_tool(parent):
         # method of the already registered Python tool, without creating a
         # second tool or reinitializing the renderer after startup.
         tool.display()
-    wait(lambda: dialog._SHOWN.get("dialog") is not None, "Tool window did not open", 15)
-    window = dialog._SHOWN["dialog"]
+    registry = shown_dialogs()
+    wait(lambda: registry.get("dialog") is not None, "Tool window did not open", 15)
+    window = registry["dialog"]
     require(
         isinstance(window, SharedKeybindDialog),
-        "Installed tool fell back to the legacy dialog: "
-        + (tool._shared_runtime_error or "Legacy route selected"),
+        "Installed tool did not use the shared dialog",
+    )
+    wait_page_ready(window)
+    return window
+
+
+def wait_page_ready(window):
+    """Wait for the real WebChannel connection and rendered host snapshot."""
+    wait(
+        lambda: window.web is not None and window.web._ready,
+        "WebEngine host did not connect",
+        30,
     )
     wait(
         lambda: window.result is not None and not window._scan_active,
@@ -147,7 +210,6 @@ def open_tool(parent):
         "Shared page did not receive live rows",
         30,
     )
-    return window
 
 
 def check_scan(window):
@@ -158,8 +220,118 @@ def check_scan(window):
     return len(expected)
 
 
+def verify_runtime(window, request, install):
+    """Recheck the native renderer and both loaded bindings against their pinned origins."""
+    from keybind_manager.ui import web_runtime
+    from keybind_manager.webview_renderer_cache import _sha256
+
+    runtime = window._runtime
+    cache = Path(request["renderer_cache"]).resolve()
+    support = Path(request["support"]).resolve()
+    version = web_runtime._installed_runtime()
+    variant = web_runtime._variant(support, version)
+    require(runtime.install == install, "Wrong native renderer installation")
+    require(
+        runtime.renderer.parent == cache and runtime.bindings.parent == cache / "bindings",
+        "Loaded renderer does not use the requested cache",
+    )
+    sources = web_runtime._binding_sources(support, variant)
+    bindings = {name: _sha256(path) for name, path in sources.items()}
+    native = web_runtime._renderer_sources(install, variant)
+    renderer = {name: _sha256(path) for name, path in native.items()}
+    for directory, hashes in ((runtime.bindings, bindings), (runtime.renderer, renderer)):
+        require(
+            all(_sha256(directory / name) == digest for name, digest in hashes.items()),
+            "Cached WebEngine files differ from their origins",
+        )
+    for module, name in (
+        (runtime.core, "QtWebEngineCore.pyd"),
+        (runtime.widgets, "QtWebEngineWidgets.pyd"),
+    ):
+        require(
+            Path(module.__file__).resolve() == runtime.bindings / name,
+            "Loaded WebEngine binding is outside the verified cache",
+        )
+    return {
+        "mo2": variant.mo2,
+        **version,
+        "renderer_cache": runtime.renderer.name,
+        "bindings_cache": runtime.bindings.name,
+        "native_file_count": len(renderer),
+        "binding_hashes": bindings,
+    }
+
+
+def check_keyboard_focus(window):
+    """Exercise the shared search shortcut and typing using Qt key events."""
+    from PyQt6.QtCore import QCoreApplication, QEvent, Qt
+    from PyQt6.QtGui import QKeyEvent
+
+    page = window.web.page
+    view = window.web.view
+    window.activateWindow()
+    view.setFocus()
+    javascript(page, "document.querySelector('#reset').focus()")
+    wait(
+        lambda: javascript(page, "document.activeElement === document.querySelector('#reset')"),
+        "Shared reset control could not receive focus",
+        15,
+    )
+    focus = view.focusProxy() or view
+
+    def key_click(key, text):
+        for kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+            event = QKeyEvent(kind, key, Qt.KeyboardModifier.NoModifier, text)
+            QCoreApplication.sendEvent(focus, event)
+
+    key_click(Qt.Key.Key_Slash, "/")
+    wait(
+        lambda: javascript(page, "document.activeElement === document.querySelector('#query')"),
+        "Shared search shortcut did not move the focus",
+        15,
+    )
+    key_click(Qt.Key.Key_Q, "q")
+    wait(
+        lambda: javascript(page, "document.querySelector('#query').value === 'q'"),
+        "Shared search did not receive Qt keyboard input",
+        15,
+    )
+    check_scan(window)
+
+
+def check_renderer_recovery(window):
+    """Exercise production recovery with a controlled failure notification."""
+    previous = window.web
+    previous_result = window.result
+    previous_session = window._session
+    expected = len(previous_result.binds)
+    previous._failure("Controlled qualification renderer failure")
+    require(
+        window.web is None
+        and window._web_unavailable
+        and window._pages.currentWidget() == window._recovery_page
+        and window.retry_btn.isVisible()
+        and window.retry_btn.isEnabled(),
+        "Renderer failure did not present the native retry control",
+    )
+    window.retry_btn.click()
+    wait(
+        lambda: (
+            window.web is not None
+            and window.web is not previous
+            and window._session != previous_session
+            and window.result is not None
+            and window.result is not previous_result
+            and not window._scan_active
+        ),
+        "Retry did not create a new renderer and rescan",
+    )
+    wait_page_ready(window)
+    require(check_scan(window) == expected, "Recovered renderer changed the visible row count")
+
+
 def check_tools(window):
-    """Check the installed shared and retained native Tools menus."""
+    """Check the installed shared Tools menu and native actions."""
     page = window.web.page
     click(page, "#toolsButton")
     require(
@@ -171,12 +343,6 @@ def check_tools(window):
         "Shared Tools still offers external browser actions or lacks publication",
     )
     click(page, "#toolsButton")
-    native_actions = window.tools_button.menu().actions()
-    require(
-        window.publish_viewer_button in native_actions
-        and all("browser" not in action.text().casefold() for action in native_actions),
-        "Native Tools still offers external browser actions or lacks publication",
-    )
     capabilities = window._capabilities()
     require(
         capabilities.get("publish") is True
@@ -184,6 +350,151 @@ def check_tools(window):
         and "exportHtml" not in capabilities,
         "Native host still advertises an external browser operation",
     )
+
+
+def _ms(start):
+    return round((time.perf_counter() - start) * 1000, 2)
+
+
+def _choices(result):
+    return {
+        "devices": "Mouse",
+        "sources": next(iter(sorted({b.source.kind for b in result.binds}))),
+        "setIns": next(iter(sorted({b.source.set_in.value for b in result.binds}))),
+    }
+
+
+def _shared_groups(page):
+    return group_membership(
+        javascript(
+            page,
+            """(() => {
+              const groups = [];
+              for (const row of document.querySelectorAll('#rows tr')) {
+                const header = row.querySelector('[data-group-key]');
+                if (header) groups.push({identity: JSON.parse(header.dataset.groupKey), rowIds: []});
+                else if (row.dataset.row && groups.length) groups.at(-1).rowIds.push(Number(row.dataset.row));
+              }
+              return groups;
+            })()""",
+        )
+    )
+
+
+def shared_browse(window, choices, timings):
+    """Read actual WebEngine grouping, facet counts and filtered DOM rows."""
+    page = window.web.page
+    reset(page)
+    evidence = {"groups": {}, "facets": {}}
+    for grouping in ("Key", "Mod"):
+        click(page, "#groupButton")
+        click(page, f'[data-group="{grouping}"]')
+        evidence["groups"][grouping] = _shared_groups(page)
+    reset(page)
+    for name, label in choices.items():
+        click(page, "#addFilter")
+        click(page, f"#tab-{name}")
+        selector = f'[data-option="{name}"]'
+        counts = javascript(
+            page,
+            f"Object.fromEntries(Array.from(document.querySelectorAll({json.dumps(selector)}), "
+            "b=>[b.dataset.value, Number(b.dataset.count)]))",
+        )
+        start = time.perf_counter()
+        click(page, f"{selector}[data-value={json.dumps(label)}]")
+        evidence["facets"][name] = {
+            "counts": {label: int(count) for label, count in counts.items()},
+            "rowIds": sorted(rows(page)),
+        }
+        timings[f"{name}_web_click_readback_ms"] = _ms(start)
+        reset(page)
+    click(page, "#issuesOnly")
+    evidence["issues"] = sorted(rows(page))
+    reset(page)
+    return evidence
+
+
+def verify_browsing(window, timings):
+    """Compare the live page's displayed groups and facets to the engine result."""
+    from keybind_manager import view
+
+    result = window.result
+    choices = _choices(result)
+    observed = shared_browse(window, choices, timings)
+    for grouping in ("Key", "Mod"):
+        expected = group_membership(
+            {"identity": list(group.identity), "rowIds": [b.id for b in group.binds]}
+            for group in view.group(result.binds, result, grouping)
+        )
+        require(observed["groups"][grouping] == expected, f"{grouping} grouping differs from scan")
+    for name, field, count in (
+        ("devices", "devices", view.device_counts),
+        ("sources", "sources", view.source_counts),
+        ("setIns", "set_ins", view.set_in_counts),
+    ):
+        facet = observed["facets"][name]
+        flt = view.Filter(**{field: frozenset({choices[name]})})
+        require(
+            facet["counts"] == dict(count(result.binds, view.Filter(), result)),
+            f"{name} facet counts differ from scan",
+        )
+        require(
+            facet["rowIds"] == sorted(b.id for b in result.binds if flt.accepts(b, result)),
+            f"{name} facet rows differ from scan",
+        )
+    flt = view.Filter(conflicts_only=True)
+    require(
+        observed["issues"] == sorted(b.id for b in result.binds if flt.accepts(b, result)),
+        "Issue rows differ from scan",
+    )
+
+
+PUBLICATION_SUCCESS = "Viewer snapshot published"
+
+
+def take_publication_message(window):
+    """Dismiss only an owned publication result, retaining its outcome and details."""
+    from PyQt6.QtWidgets import QApplication, QMessageBox
+
+    for widget in QApplication.topLevelWidgets():
+        if (
+            isinstance(widget, QMessageBox)
+            and widget.isVisible()
+            and widget.parent() is window
+            and widget.windowTitle()
+            in (PUBLICATION_SUCCESS, "Cannot publish viewer snapshot", "Save changed")
+        ):
+            result = widget.windowTitle(), widget.text()
+            widget.accept()
+            return result
+    return None
+
+
+def wait_for_publication(window, completed):
+    """Service an owned, asynchronous publication confirmation until the action completes."""
+    from PyQt6.QtCore import QTimer
+
+    messages = []
+
+    def collect():
+        result = take_publication_message(window)
+        if result is not None:
+            messages.append(result)
+
+    timer = QTimer(window)
+    timer.timeout.connect(collect)
+    timer.start(100)
+    try:
+        action(window.web.page, "publish")
+        wait(
+            lambda: messages and (messages[-1][0] != PUBLICATION_SUCCESS or completed()),
+            "Selected-save publication did not complete",
+            20,
+        )
+    finally:
+        timer.stop()
+    for title, detail in messages:
+        require(title == PUBLICATION_SUCCESS, f"{title}: {detail}")
 
 
 def publication_id(path):
@@ -194,98 +505,10 @@ def publication_id(path):
     return data.get("publicationId") if isinstance(data, dict) else None
 
 
-def check_native_hover(parent):
-    """Exercise the legacy summary control in the installed MO2 Qt version."""
-    from PyQt6.QtGui import QImage, QPainter
-    from PyQt6.QtWidgets import (
-        QApplication,
-        QDialog,
-        QPushButton,
-        QStyle,
-        QStyleOptionButton,
-        QVBoxLayout,
-    )
-
-    from keybind_manager.ui import theme
-
-    sample = QDialog(parent)
-    sample.setStyleSheet(theme.stylesheet())
-    layout = QVBoxLayout(sample)
-    pill = QPushButton("5 conflicts · 10 binds", sample)
-    pill.setObjectName("pill")
-    pill.setProperty("tone", "conflict")
-    pill.setCheckable(True)
-    pill.setMinimumWidth(200)
-    layout.addWidget(pill)
-    sample.show()
-    QApplication.processEvents()
-
-    def luminance(rgb):
-        def linear(channel):
-            value = channel / 255
-            return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
-
-        red, green, blue = map(linear, rgb)
-        return 0.2126 * red + 0.7152 * green + 0.0722 * blue
-
-    def check_fill(token, extra):
-        QApplication.processEvents()
-        option = QStyleOptionButton()
-        option.initFrom(pill)
-        option.text = pill.text()
-        option.state = QStyle.StateFlag.State_Enabled | QStyle.StateFlag.State_On | extra
-        image = QImage(pill.size(), QImage.Format.Format_ARGB32)
-        image.fill(0)
-        painter = QPainter(image)
-        try:
-            pill.style().drawControl(QStyle.ControlElement.CE_PushButton, option, painter, pill)
-        finally:
-            painter.end()
-        background = image.pixelColor(5, image.height() // 2)
-        if token is not None:
-            require(
-                background.name() == theme.PALETTE[token],
-                f"Native summary pill has incorrect {token} fill: {background.name()}",
-            )
-        foreground = min(
-            (
-                image.pixelColor(x, y).getRgb()[:3]
-                for x in range(5, image.width() - 5)
-                for y in range(5, image.height() - 5)
-            ),
-            key=luminance,
-        )
-        light, dark = sorted(
-            (luminance(background.getRgb()[:3]), luminance(foreground)), reverse=True
-        )
-        contrast = (light + 0.05) / (dark + 0.05)
-        require(
-            contrast >= 4.5,
-            f"Native summary pill contrast too low: {background.name()}, {contrast:.2f}:1",
-        )
-        return {"fill": background.name(), "contrast": round(contrast, 2)}
-
-    try:
-        # The installed MO2's QtTest extension may lack its native QtTest DLL.
-        # Set the real widget's style states directly and inspect its paint.
-        pill.setChecked(True)
-        checked = check_fill("gold", QStyle.StateFlag.State_Raised)
-        hovered = check_fill(
-            "gold_hi", QStyle.StateFlag.State_Raised | QStyle.StateFlag.State_MouseOver
-        )
-        pill.setDown(True)
-        pressed = check_fill(None, QStyle.StateFlag.State_Sunken | QStyle.StateFlag.State_MouseOver)
-        return {"checked": checked, "hovered": hovered, "pressed": pressed}
-    finally:
-        sample.close()
-        sample.deleteLater()
-
-
 def check_reopen(parent, window, store, report):
     from PyQt6.QtCore import QCoreApplication, QEvent
 
     from keybind_manager import view
-    from keybind_manager.ui import dialog
 
     page = window.web.page
     check_tools(window)
@@ -314,13 +537,15 @@ def check_reopen(parent, window, store, report):
             window.web.page.runJavaScript("document.querySelector('#closeApp').click()")
         else:
             window.close()
-        wait(lambda: not dialog._SHOWN, "Shared window failed to close", 20)
+        wait(lambda: not shown_dialogs(), "Shared window failed to close", 20)
         # This helper pumps a nested Qt loop. Explicitly dispatch pending
         # deletes so the previous page/profile retire before the next opens.
         for _ in range(3):
             QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
             QCoreApplication.processEvents()
         window = open_tool(parent)
+        if report.get("shared_only_host"):
+            check_shared_only(window)
         check_tools(window)
         wait(
             lambda: (
@@ -345,9 +570,85 @@ def check_reopen(parent, window, store, report):
     return window
 
 
+def confirm_classic_retired():
+    """Check the installed package and public tool settings after the cutover."""
+    from importlib.util import find_spec
+
+    name = "keybind_manager.ui.dialog"
+    require(find_spec(name) is None, "Classic dialog still installed")
+    settings = registered_tool().settings()
+    require(all(hasattr(setting, "key") for setting in settings), "Cannot inspect plugin settings")
+    keys = [setting.key() if callable(setting.key) else setting.key for setting in settings]
+    require("legacy_dialog" not in keys, "Classic route remains selectable")
+
+
+def check_process_preferences(parent, request, report):
+    """Write or read the real MO2 persistent store in one owned process."""
+    from keybind_manager import view
+
+    window = open_tool(parent)
+    store = window._store
+    page = window.web.page
+    phase = request["phase"]
+    report["pid"] = os.getpid()
+    try:
+        if phase == "shared-persistence-write":
+            previous_group = store.get("group_by", "Key")
+            expected = {
+                "grouping": "Mod" if previous_group != "Mod" else "Key",
+                "device": "Mouse",
+            }
+            reset(page)
+            set_grouping(page, expected["grouping"])
+            click(page, "#addFilter")
+            click(page, "#tab-devices")
+            click(page, '[data-option="devices"][data-value="Mouse"]')
+        else:
+            expected = request["expected"]
+        grouping, device = expected["grouping"], expected["device"]
+
+        def preferences_match():
+            value = store.get("shared_browse_preferences", "{}")
+            try:
+                prefs = json.loads(value) if isinstance(value, str) else value
+            except ValueError:
+                return False
+            return (
+                isinstance(prefs, dict)
+                and prefs.get("grouping") == grouping
+                and prefs.get("facets", {}).get("devices") == [device]
+                and store.get("group_by", "") == grouping
+                and store.get("device", "") == device
+            )
+
+        wait(preferences_match, "Real persistent browsing preferences do not match", 20)
+        wait(
+            lambda: (
+                javascript(
+                    page,
+                    f"document.querySelector('#groupValue').textContent.trim() === {json.dumps(grouping)}",
+                )
+                and rows(page) == {b.id for b in window.result.binds if view.device(b) == device}
+            ),
+            "Persisted preference not reflected by the rendered grouping and rows",
+            20,
+        )
+        window.close()
+        wait(lambda: not shown_dialogs(), "Persistent preference dialog did not close", 20)
+        require(preferences_match(), "Persistent browsing preference changed during close")
+        if phase == "shared-persistence-write":
+            report["expected"] = expected
+            report["preferences_written"] = True
+        else:
+            report["preferences_read"] = True
+    finally:
+        if not window._closing:
+            window.reject()
+
+
 def run(org, parent, request, report):
-    from PyQt6.QtCore import QCoreApplication, Qt, QTimer
-    from PyQt6.QtWidgets import QApplication, QMessageBox
+    from PyQt6.QtCore import QCoreApplication, Qt
+    from PyQt6.QtWidgets import QApplication
 
     from keybind_manager import plugin_tools, projection, view, viewer
     from keybind_manager.build_info import read_build
@@ -376,10 +677,15 @@ def run(org, parent, request, report):
     ]
     require(len(saves) == 1, "Selected save is unavailable in this profile")
     save = saves[0]
+    if request["phase"] in ("shared-persistence-write", "shared-persistence-read"):
+        check_process_preferences(parent, request, report)
+        return
     original_store = plugin_tools._PersistentStore
     store = OverlayStore(original_store(org, "Keybind Manager"))
     plugin_tools._PersistentStore = lambda *_: store
     window = None
+    timings = {}
+    report["timings_ms"] = timings
 
     def checkpoint():
         Path(request["report"]).with_name("progress.json").write_text(
@@ -387,40 +693,49 @@ def run(org, parent, request, report):
         )
 
     try:
-        try:
-            report["native_hover_colors"] = check_native_hover(parent)
-            report["native_hover"] = True
-        except Exception as exc:
-            report["blockers"].append(f"Native hover check: {exc}")
+        confirm_classic_retired()
+        report["classic_retired"] = True
         checkpoint()
+        start = time.perf_counter()
         window = open_tool(parent)
-        page = window.web.page
+        timings["shared_construct_open_scan_and_page_ms"] = _ms(start)
+        check_shared_only(window)
+        report["shared_only_host"] = True
         report["profile_rows"] = check_scan(window)
         require(report["profile_rows"] > 0, "No live rows")
         check_tools(window)
         report["browser_actions_absent"] = True
         checkpoint()
+        if request.get("package_qualification"):
+            report["runtime"] = verify_runtime(window, request, install)
+            report["runtime_verified"] = True
+            checkpoint()
+            check_keyboard_focus(window)
+            report["keyboard_focus"] = True
+            checkpoint()
+            check_renderer_recovery(window)
+            report["controlled_renderer_recovery"] = True
+            checkpoint()
+        page = window.web.page
         if request.get("reopen_only"):
             window = check_reopen(parent, window, store, report)
             checkpoint()
             return
 
-        mouse = {b.id for b in window.result.binds if view.device(b) == "Mouse"}
-        click(page, "#addFilter")
-        click(page, "#tab-devices")
-        click(page, '[data-option="devices"][data-value="Mouse"]')
-        wait(lambda: rows(page) == mouse, "Mouse facet differs from Python rows", 15)
-        report["mouse_rows"] = len(mouse)
+        report["mouse_rows"] = sum(view.device(b) == "Mouse" for b in window.result.binds)
+        verify_browsing(window, timings.setdefault("shared_profile", {}))
+        report["profile_browsing"] = True
         checkpoint()
-        reset(page)
 
         before = window.result
+        start = time.perf_counter()
         click(page, "#refresh")
         wait(
             lambda: window.result is not before and not window._scan_active,
             "Live rescan did not finish",
         )
         report["rescan_rows"] = check_scan(window)
+        timings["shared_rescan_and_page_readback_ms"] = _ms(start)
         require(
             report["rescan_rows"] == report["profile_rows"],
             "Profile scan count changed unexpectedly",
@@ -434,6 +749,7 @@ def run(org, parent, request, report):
         )
         browser = window._save_browser
         require(browser.select_path(save), "Could not select requested save")
+        start = time.perf_counter()
         browser.use_button.click()
         wait(
             lambda: (
@@ -444,17 +760,20 @@ def run(org, parent, request, report):
             "Selected-save scan did not finish",
         )
         report["saved_rows"] = check_scan(window)
+        timings["shared_select_save_scan_and_page_ms"] = _ms(start)
+        verify_browsing(window, timings.setdefault("shared_save", {}))
+        report["save_browsing"] = True
         checkpoint()
 
-        before = window.assume_defaults.isChecked()
+        before = window.assumes_defaults
         action(page, "setAssumedDefaults")
         wait(
-            lambda: window.assume_defaults.isChecked() != before,
+            lambda: window.assumes_defaults != before,
             "Assumed-default action did not reach Python",
         )
         report["assumed_rows"] = check_scan(window)
         action(page, "setAssumedDefaults")
-        wait(lambda: window.assume_defaults.isChecked() == before, "Assumed-default restore failed")
+        wait(lambda: window.assumes_defaults == before, "Assumed-default restore failed")
         checkpoint()
 
         source = next(
@@ -592,17 +911,11 @@ def run(org, parent, request, report):
 
         # The production callback publishes both snapshots to configured Overwrite.
         # The outer runner owns backup/restoration of both files.
-        def dismiss_message():
-            for widget in QApplication.topLevelWidgets():
-                if isinstance(widget, QMessageBox) and widget.isVisible():
-                    widget.accept()
-
         output = Path(org.overwritePath()) / viewer.EXPORT
         projected = Path(org.overwritePath()) / projection.EXPORT
         previous_id = publication_id(output)
-        QTimer.singleShot(200, dismiss_message)
-        action(page, "publish")
-        wait(
+        wait_for_publication(
+            window,
             lambda: (
                 (marker := publication_id(output))
                 and marker != previous_id
@@ -610,8 +923,6 @@ def run(org, parent, request, report):
                 and viewer.save_choice(store.get(viewer.SAVE_CHOICES, ""), target["profile"])
                 == Path(save).name
             ),
-            "Selected-save publication did not complete",
-            20,
         )
         data = json.loads(output.read_bytes())
         require(data["snapshot"]["mode"] == "save", "Published snapshot did not use selected save")
@@ -625,7 +936,7 @@ def run(org, parent, request, report):
             and current["snapshot"] == data["snapshot"]
             and current["snapshot"]["coverage"]["total"] == report["saved_rows"]
             and {row["id"] for row in current["rows"]} == {b.id for b in window.result.binds}
-            and current["assumeDefaults"] == window.assume_defaults.isChecked(),
+            and current["assumeDefaults"] == window.assumes_defaults,
             "Published projection does not match the selected-save desktop scan",
         )
         report["paired_publication"] = True

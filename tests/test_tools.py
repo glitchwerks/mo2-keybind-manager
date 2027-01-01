@@ -65,8 +65,22 @@ class TestPackage(unittest.TestCase):
             "rules/frameworks.json",
             "opener.py",
             "LICENSE",
+            "ui/native_host.py",
+            "ui/shared_dialog.py",
+            "assets/viewer/unified.html",
+            "assets/viewer/unified.js",
+            "assets/viewer/legacy-snapshot.js",
         ):
             self.assertIn(f"keybind_manager/{required}", names)
+        for retired in (
+            "ui/dialog.py",
+            "ui/bind_model.py",
+            "ui/source_filters.py",
+            "assets/viewer/index.html",
+            "assets/viewer/viewer.css",
+            "assets/viewer/viewer.js",
+        ):
+            self.assertNotIn(f"keybind_manager/{retired}", names)
         self.assertFalse(any("__pycache__" in n or n.endswith(".pyc") for n in names))
 
 

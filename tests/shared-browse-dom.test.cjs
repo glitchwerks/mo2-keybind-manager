@@ -160,6 +160,33 @@ async function clickControl(cdp, selector) {
 }
 
 async function nativeInputSmoke(cdp) {
+  const selector = '#metrics [data-finding="conflicts"]';
+  await clickControl(cdp, selector);
+  // Selection rebuilds the metrics, so move the pointer onto the replacement control.
+  const point = await cdp.evaluate(`(() => {
+    const bounds = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+    return {x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2};
+  })()`);
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 });
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+  await waitFor(() => cdp.evaluate(`document.querySelector(${JSON.stringify(selector)}).matches(":hover")`),
+    "Pointer must hover selected finding");
+  const contrast = await cdp.evaluate(`(() => {
+    const button = document.querySelector(${JSON.stringify(selector)});
+    const style = getComputedStyle(button);
+    const luminance = css => css.match(/\\d+/g).slice(0, 3).map(Number).map(value => {
+      const c = value / 255;
+      return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+    }).reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
+    const fg = luminance(style.color), bg = luminance(style.backgroundColor);
+    return { selected: button.getAttribute("aria-pressed"), hovered: button.matches(":hover"),
+      ratio: (Math.max(fg, bg) + .05) / (Math.min(fg, bg) + .05),
+      fits: button.scrollWidth <= button.clientWidth + 1 };
+  })()`);
+  assert.equal(contrast.selected, "true");
+  assert.ok(contrast.hovered && contrast.fits && contrast.ratio >= 4.5,
+    `Checked finding hover is unreadable or clipped: ${JSON.stringify(contrast)}`);
+  await clickControl(cdp, selector);
   await clickControl(cdp, "#query");
   assert.equal(await cdp.evaluate("document.activeElement.id"), "query", "Pointer click did not focus search");
   await cdp.send("Input.insertText", { text: "mod:STRASSE" });

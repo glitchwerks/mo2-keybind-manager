@@ -224,6 +224,15 @@
         const scope = JSON.stringify(["Gameplay", "Alias"]);
         await choose("scope", scope);
         await expectIds([22, 23, 24], "Gameplay / Alias with global bindings");
+        if (visible($("#pinScope"))) {
+          await click("#pinScope");
+          await closeFilters();
+          requireCondition(visible($("#scopePanel")), "Pinned scope disappeared");
+          await expectIds([22, 23, 24], "Pinned scope preserves selection");
+          await click("#unpinScope");
+          requireCondition(!visible($("#scopePanel")), "Unpin did not close the scope tree");
+          await expectIds([22, 23, 24], "Unpin preserves selection");
+        }
         await closeFilters();
         await click(chip("scope", scope));
         await expectIds(ALL_IDS, "Remove scope");
@@ -287,6 +296,17 @@
       });
       await check("Findings filter and related binding inspector", async () => {
         await reset();
+        const totals = summaryText();
+        for (const [category, rows] of Object.entries(initial.summary.rowIds)) {
+          const selector = '#metrics [data-finding="' + category + '"]';
+          await click(selector);
+          await expectIds(rows, category + " category");
+          requireCondition(get(selector).getAttribute("aria-pressed") === "true",
+            category + " category lost its selected state");
+          requireCondition(summaryText() === totals, category + " changed authoritative totals");
+          await click(selector);
+          await expectIds(ALL_IDS, "Clear " + category);
+        }
         await click('#metrics [data-finding="conflicts"]');
         await expectIds([1, 2, 4, 5, 7, 10, 14, 15, 19], "Conflicts category");
         await click('#rows [data-row="1"]');
@@ -541,17 +561,21 @@
       });
       await check("Refresh failure keeps stale data; retry replaces snapshot", async () => {
         await reset();
+        await choose("devices", "Mouse");
+        await closeFilters();
+        await expectIds([4, 7, 19], "Mouse before refresh");
         refreshFailure = "Synthetic refresh failure";
         const before = text(get("#snapshotInfo"));
         await click("#refresh");
         await waitFor(() => visible($("#snapshotStatus")) && text(get("#snapshotStatus")).includes(refreshFailure), "Refresh error is not visible");
-        await expectIds(ALL_IDS, "Last successful snapshot retained");
+        await expectIds([4, 7, 19], "Failed refresh keeps filtered rows");
         requireCondition(text(get("#snapshotInfo")) === before, "Failed refresh replaced displayed snapshot identity");
         refreshFailure = null;
         await click("#refresh");
         await waitFor(() => refreshed && (!visible($("#snapshotStatus")) || !text(get("#snapshotStatus")).includes("Synthetic refresh failure")) &&
           text(get("#snapshotInfo")) !== before, "Successful retry did not replace stale timestamp and clear error");
-        await expectIds(ALL_IDS, "Successful refresh");
+        await expectIds([4, 7, 19], "Successful refresh keeps active filters");
+        await reset();
       });
       // Leave the page mounted on the original snapshot so the returned live review remains useful.
       await check("Invalid startup clears prior content and recovers", async () => {

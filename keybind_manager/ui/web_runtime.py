@@ -153,8 +153,8 @@ def _import_bindings(install: Path, bindings: Path) -> tuple[ModuleType, ModuleT
 def initialize(support: Path | str, cache_root: Path | str | None = None) -> Runtime:
     """Validate provisioned bindings and configure native renderer paths at plugin init.
 
-    No network or installation mutation is performed. Failures are recoverable by
-    leaving the legacy Qt route available. Do not initialize an unknown Qt version.
+    No network or installation mutation is performed. Recover from initialization
+    failures by correcting local support configuration and restarting MO2.
     """
     from PyQt6.QtCore import QCoreApplication
 

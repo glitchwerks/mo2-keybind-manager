@@ -38,8 +38,8 @@ class KeybindManagerTool(mobase.IPluginTool):
         """Configure the qualified renderer before opening any tool window.
 
         Local qualification can supply an explicit support directory without
-        changing persisted MO2 settings. Missing or mismatched support leaves
-        the existing desktop dialog available.
+        changing persisted MO2 settings. Missing or mismatched support is
+        reported when opening the tool.
         """
         web_diagnostics.configure_for_application()
         web_diagnostics.record("runtime.initializing")
@@ -60,7 +60,7 @@ class KeybindManagerTool(mobase.IPluginTool):
             self._shared_runtime_error = f"{type(exc).__name__}: {exc}"
             web_diagnostics.record_exception("runtime.initialization_failed", exc)
             LOG.warning(
-                "Shared Keybind Manager renderer unavailable; using legacy dialog: %s",
+                "Keybind Manager renderer unavailable: %s",
                 self._shared_runtime_error,
             )
 
@@ -330,11 +330,6 @@ class KeybindManagerTool(mobase.IPluginTool):
                 "Absolute path to matching local WebView support bundle. Restart MO2 after changing.",
                 "",
             ),
-            mobase.PluginSetting(
-                "legacy_dialog",
-                "Use the v1.8 Qt dialog for comparison or recovery.",
-                False,
-            ),
         ]
 
     def displayName(self) -> str:
@@ -352,26 +347,27 @@ class KeybindManagerTool(mobase.IPluginTool):
     def display(self):
         if not self._organizer:
             return
-        from .ui.dialog import KeybindDialog, show_once
+        organizer = self._organizer
+        if self._shared_runtime is None:
+            web_diagnostics.record("dialog.runtime_unavailable")
+            self._show_runtime_error()
+            return
+        from .ui.native_host import show_once
         from .vfs import OrganizerVfs, profile_saves
         from .viewer import MANIFEST
 
-        organizer = self._organizer
         profile = organizer.profileName()
         try:
             viewer_enabled = bool(organizer.getFileOrigins(MANIFEST))
         except Exception:
             LOG.warning("Cannot locate viewer companion", exc_info=True)
             viewer_enabled = False
-        use_shared = self._shared_runtime is not None and not organizer.pluginSetting(
-            self.name(), "legacy_dialog"
-        )
-        web_diagnostics.record(
-            "dialog.route", shared=use_shared, runtime_available=self._shared_runtime is not None
-        )
+        web_diagnostics.record("dialog.route", shared=True, runtime_available=True)
 
-        def make_dialog(dialog_class, **extra):
-            return dialog_class(
+        def make_dialog():
+            from .ui.shared_dialog import SharedKeybindDialog
+
+            return SharedKeybindDialog(
                 lambda: OrganizerVfs(organizer),
                 profile,
                 _PersistentStore(organizer, self.name()),
@@ -398,33 +394,31 @@ class KeybindManagerTool(mobase.IPluginTool):
                     else None
                 ),
                 viewer_selection_changed=lambda save: self._viewer_selection_changed(profile, save),
-                **extra,
+                runtime=self._shared_runtime,
+                current_profile=organizer.profileName,
             )
 
-        if use_shared:
-            try:
-                from .ui.shared_dialog import SharedKeybindDialog
+        try:
+            web_diagnostics.record("dialog.shared_opening")
+            show_once((profile, "shared"), make_dialog)
+            web_diagnostics.record("dialog.shared_opened")
+        except Exception as exc:
+            self._shared_runtime_error = f"{type(exc).__name__}: {exc}"
+            web_diagnostics.record_exception("dialog.shared_open_failed", exc)
+            LOG.error("Cannot open Keybind Manager: %s", self._shared_runtime_error)
+            self._show_runtime_error()
 
-                web_diagnostics.record("dialog.shared_opening")
-                show_once(
-                    (profile, "shared"),
-                    lambda: make_dialog(
-                        SharedKeybindDialog,
-                        runtime=self._shared_runtime,
-                        current_profile=organizer.profileName,
-                    ),
-                )
-                web_diagnostics.record("dialog.shared_opened")
-                return
-            except Exception as exc:
-                self._shared_runtime_error = f"{type(exc).__name__}: {exc}"
-                web_diagnostics.record_exception("dialog.shared_open_failed", exc)
-                LOG.error(
-                    "Cannot open shared Keybind Manager; using legacy dialog: %s",
-                    self._shared_runtime_error,
-                )
-        web_diagnostics.record("dialog.legacy_opening")
-        show_once(profile, lambda: make_dialog(KeybindDialog))
+    def _show_runtime_error(self):
+        from PyQt6.QtWidgets import QMessageBox
+
+        message = (
+            "The Keybind Manager viewer could not start. Check the webview_support "
+            "setting in the MO2 plugin settings, use the matching local WebView "
+            "support bundle for this MO2 version and restart MO2."
+        )
+        if self._shared_runtime_error:
+            message += f"\n\n{self._shared_runtime_error}"
+        QMessageBox.warning(self._parent_widget, "Keybind Manager", message)
 
 
 def settings_paths(organizer):

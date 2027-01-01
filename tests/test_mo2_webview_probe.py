@@ -77,11 +77,16 @@ class ProbeTest(unittest.TestCase):
             page = Path(tmp)
             names = runner.prepare_page(runner.ROOT / "keybind_manager/assets", page)
             self.assertEqual(set(names), set(helper.PAGE_FILES))
-            for name in ("viewer.js", "viewer.css", "legacy-snapshot.js"):
+            for name in ("viewer.js", "viewer.css"):
+                self.assertFalse((runner.ROOT / "keybind_manager/assets/viewer" / name).exists())
                 self.assertEqual(
                     (page / name).read_bytes(),
-                    (runner.ROOT / "keybind_manager/assets/viewer" / name).read_bytes(),
+                    (runner.ROOT / "tools/fixtures/legacy-viewer" / name).read_bytes(),
                 )
+            self.assertEqual(
+                (page / "legacy-snapshot.js").read_bytes(),
+                (runner.ROOT / "keybind_manager/assets/viewer/legacy-snapshot.js").read_bytes(),
+            )
             html = (page / "index.html").read_text(encoding="utf-8")
             self.assertIn("Content-Security-Policy", html)
             self.assertLess(html.index("qtwebchannel/qwebchannel.js"), html.index("adapter.js"))

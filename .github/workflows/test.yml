@@ -51,21 +51,15 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           REQUIRE_QT: "1"
         run: python -m unittest discover -s tests -t . -v
-      - name: Publish offscreen UI release evidence
-        if: ${{ !cancelled() && strategy.job-index == 0 }}
-        run: python -m tools.release_checks
       - uses: actions/setup-node@v6
         if: strategy.job-index == 0
         with:
           node-version: "22"
-      - name: Test the Magelight viewer
-        if: strategy.job-index == 0
-        run: node --test tests/viewer.test.cjs
-      - name: Test shared browsing behavior
-        if: strategy.job-index == 0
-        run: node --test tests/browse-model.test.cjs tests/mo2-adapter.test.cjs
-      - name: Test shared browsing components in Chromium
-        if: strategy.job-index == 0
+      - name: Publish shared UI release evidence
+        if: ${{ !cancelled() && strategy.job-index == 0 }}
         env:
           KEYBIND_CHROME: /usr/bin/google-chrome
-        run: node --test tests/shared-browse-dom.test.cjs
+        run: python -m tools.release_checks
+      - name: Test host adapters and legacy export compatibility
+        if: strategy.job-index == 0
+        run: node --test tests/mo2-adapter.test.cjs tests/viewer.test.cjs

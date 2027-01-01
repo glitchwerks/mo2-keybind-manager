@@ -15,7 +15,7 @@ except ImportError:
         raise
     QApplication = None
 
-from .test_dialog import GOLDEN, MemoryStore, wait_for
+from .native_test_helpers import GOLDEN, MemoryStore, wait_for
 
 if QApplication is not None:
     from keybind_manager.projection_host import HostRequestError
@@ -76,6 +76,8 @@ class TestSharedDialog(unittest.TestCase):
         self.assertEqual(len(env["handles"]), len(dialog.result.binds))
         self.assertIs(dialog._pages.currentWidget(), dialog.web)
         self.assertNotIn("rowHandle", str(env["snapshot"]))
+        for name in ("tree", "model", "sidebar", "filter_panel", "detail", "_main_page"):
+            self.assertFalse(hasattr(dialog, name), name)
 
     def test_shared_tools_omit_external_browser_actions_and_keep_publication(self):
         publish = Mock()
@@ -215,7 +217,7 @@ class TestSharedDialog(unittest.TestCase):
                     reopened.web.messages[-1]["preferences"]["facets"]["modifiers"], []
                 )
 
-    def test_renderer_fallback_transfers_and_preserves_shared_preferences(self):
+    def test_renderer_retry_preserves_shared_preferences_and_revokes_old_host(self):
         store = MemoryStore({"group_by": "Key", "device": "Keyboard"})
         dialog = self.open(store)
         env = dialog.web.messages[-1]
@@ -235,19 +237,23 @@ class TestSharedDialog(unittest.TestCase):
         )
         dialog.web.dispatch(self.request(env, "saveBrowsePreferences", preferences=prefs))
 
-        dialog._web_failed("Synthetic renderer failure")
-        for warning in dialog.findChildren(QMessageBox):
-            warning.reject()
-        self.assertIs(dialog._pages.currentWidget(), dialog._main_page)
-        self.assertEqual(dialog.grouping.currentText(), "Mod")
-        self.assertEqual(dialog.devices, {"Mouse"})
-        self.assertEqual(dialog.key_filter, {"E"})
-        self.assertEqual(dialog.modifiers, {"shift"})
-        self.assertEqual(dialog.sources, {source})
-        self.assertEqual(dialog.set_ins, {set_in})
-        self.assertEqual(dialog.key_groups, {group})
-        self.assertEqual(dialog._sort_col, "set_in")
-        self.assertTrue(dialog._descending)
+        old = dialog.web
+        old.failed.emit("Synthetic renderer failure")
+        self.assertIs(dialog._pages.currentWidget(), dialog._recovery_page)
+        self.assertIn("Synthetic renderer failure", dialog.recovery_status.text())
+        self.assertTrue(old.closed)
+        self.assertIsNone(dialog.web)
+        self.assertTrue(dialog.retry_btn.isEnabled())
+        self.assertEqual(store.data["group_by"], "Mod")
+        dialog.retry_btn.click()
+        wait_for(lambda: dialog.web is not None and not dialog._scan_active, "fresh shared host")
+        self.assertIsNot(dialog.web, old)
+        recovered = dialog.web.messages[-1]
+        self.assertIs(dialog._pages.currentWidget(), dialog.web)
+        self.assertNotEqual(recovered["stamp"]["session"], env["stamp"]["session"])
+        self.assertEqual(recovered["preferences"], prefs)
+        with self.assertRaises(HostRequestError):
+            old.dispatch({"operation": "bootstrap", "requestId": "obsolete"})
         dialog.reject()
 
         self.assertEqual(store.data["group_by"], "Mod")
@@ -297,7 +303,9 @@ class TestSharedDialog(unittest.TestCase):
         )
 
     def test_initial_scan_failure_is_recoverable(self):
-        with patch("keybind_manager.ui.dialog.capture", side_effect=OSError("fixture unavailable")):
+        with patch(
+            "keybind_manager.ui.native_host.capture", side_effect=OSError("fixture unavailable")
+        ):
             dialog = self.open()
         first = dialog.web.messages[-1]
         self.assertIsNone(first["snapshot"])
@@ -307,28 +315,25 @@ class TestSharedDialog(unittest.TestCase):
         wait_for(lambda: dialog.web.replies, "initial scan retry")
         self.assertTrue(dialog.web.replies[-1][1]["snapshot"]["rows"])
 
-    def test_initial_scan_failure_remains_recoverable_after_renderer_fallback(self):
-        with patch("keybind_manager.ui.dialog.capture", side_effect=OSError("fixture unavailable")):
+    def test_initial_scan_failure_remains_recoverable_after_renderer_failure(self):
+        with patch(
+            "keybind_manager.ui.native_host.capture", side_effect=OSError("fixture unavailable")
+        ):
             dialog = self.open()
 
-        dialog._web_failed("Synthetic renderer failure")
-        for warning in dialog.findChildren(QMessageBox):
-            warning.reject()
-        self.assertIs(dialog._pages.currentWidget(), dialog._initial_page)
-        self.assertIn("fixture unavailable", dialog.initial_status.text())
-        self.assertTrue(dialog.initial_progress.isHidden())
-        self.assertFalse(dialog.retry_btn.isHidden())
+        dialog.web.failed.emit("Synthetic renderer failure")
+        self.assertIs(dialog._pages.currentWidget(), dialog._recovery_page)
+        self.assertIn("fixture unavailable", dialog._status)
         self.assertTrue(dialog.retry_btn.isEnabled())
 
         dialog.retry_btn.click()
-        self.assertTrue(dialog.retry_btn.isHidden())
-        self.assertFalse(dialog.initial_progress.isHidden())
-        wait_for(lambda: not dialog._scan_active, "classic initial scan retry")
-        self.assertIs(dialog._pages.currentWidget(), dialog._main_page)
+        wait_for(lambda: not dialog._scan_active, "shared initial scan retry")
+        self.assertIs(dialog._pages.currentWidget(), dialog.web)
+        self.assertTrue(dialog.web.messages[-1]["snapshot"]["rows"])
         self.assertTrue(dialog.result.binds)
 
-    def test_renderer_fallback_during_initial_scan_keeps_progress_until_results(self):
-        from keybind_manager.ui.dialog import capture
+    def test_renderer_failure_during_scan_waits_for_worker_before_retry(self):
+        from keybind_manager.ui.native_host import capture
 
         dialog = SharedKeybindDialog(
             lambda: DirVfs(GOLDEN),
@@ -342,25 +347,67 @@ class TestSharedDialog(unittest.TestCase):
         self.addCleanup(dialog.reject)
 
         def capture_with_fallback(*args, **kwargs):
-            dialog._web_failed("Synthetic renderer failure")
-            for warning in dialog.findChildren(QMessageBox):
-                warning.reject()
-            self.assertIs(dialog._pages.currentWidget(), dialog._initial_page)
-            self.assertEqual(dialog.initial_status.text(), "Scanning…")
-            self.assertFalse(dialog.initial_progress.isHidden())
-            self.assertTrue(dialog.retry_btn.isHidden())
+            dialog.web.failed.emit("Synthetic renderer failure")
+            self.assertIs(dialog._pages.currentWidget(), dialog._recovery_page)
+            self.assertIn("scan", dialog.recovery_status.text().lower())
+            self.assertFalse(dialog.retry_btn.isEnabled())
             return capture(*args, **kwargs)
 
-        with patch("keybind_manager.ui.dialog.capture", side_effect=capture_with_fallback):
-            wait_for(lambda: dialog._full is not None and not dialog._scan_active, "classic scan")
-        self.assertIs(dialog._pages.currentWidget(), dialog._main_page)
+        with patch("keybind_manager.ui.native_host.capture", side_effect=capture_with_fallback):
+            wait_for(lambda: dialog._full is not None and not dialog._scan_active, "host scan")
+        self.assertIs(dialog._pages.currentWidget(), dialog._recovery_page)
+        self.assertTrue(dialog.retry_btn.isEnabled())
+        dialog.retry_btn.click()
+        wait_for(lambda: not dialog._scan_active, "renderer retry scan")
+        self.assertIs(dialog._pages.currentWidget(), dialog.web)
+        self.assertTrue(dialog.web.messages[-1]["snapshot"]["rows"])
         self.assertTrue(dialog.result.binds)
+
+    def test_renderer_retry_construction_failure_can_be_retried_or_closed(self):
+        dialog = self.open()
+        old = dialog.web
+        old.failed.emit("Synthetic renderer failure")
+
+        def incomplete(runtime, dispatch, parent):
+            FakeWebHost(runtime, dispatch, parent)
+            raise RuntimeError("Cannot load")
+
+        with patch.object(dialog, "_web_host_factory", side_effect=incomplete):
+            dialog.retry_btn.click()
+        self.assertIsNone(dialog.web)
+        self.assertIs(dialog._pages.currentWidget(), dialog._recovery_page)
+        self.assertIn("Cannot load", dialog.recovery_status.text())
+        self.assertTrue(dialog.retry_btn.isEnabled())
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.assertEqual(dialog.findChildren(FakeWebHost), [])
+        dialog.retry_btn.click()
+        wait_for(lambda: not dialog._scan_active, "second retry")
+        self.assertIs(dialog._pages.currentWidget(), dialog.web)
+        dialog.web.failed.emit("Another failure")
+        dialog.close_btn.click()
+        self.assertTrue(dialog._closing)
+
+    def test_renderer_failure_cancels_pending_save_request_and_rechecks_profile(self):
+        dialog = self.open(saves=lambda: [])
+        old = dialog.web
+        initial = old.messages[-1]
+        old.dispatch(self.request(initial, "selectSave", "pending-save"))
+        self.assertIsNotNone(dialog._save_browser)
+        old.failed.emit("Synthetic renderer failure")
+        self.assertIsNone(dialog._pending)
+        self.assertIsNone(dialog._save_browser)
+        self.assertEqual(old.replies, [])
+        self.profile = "Changed profile"
+        with patch.object(dialog, "_web_host_factory") as factory:
+            dialog.retry_btn.click()
+        factory.assert_not_called()
+        self.assertTrue(dialog._closing)
 
     def test_profile_switch_prevents_vfs_capture_even_after_reentrant_events(self):
         dialog = self.open()
         env = dialog.web.messages[-1]
         with patch(
-            "keybind_manager.ui.dialog.QGuiApplication.processEvents",
+            "keybind_manager.ui.native_host.QGuiApplication.processEvents",
             side_effect=lambda: setattr(self, "profile", "Other profile"),
         ):
             dialog.web.dispatch(self.request(env, "rescan"))

@@ -1,8 +1,10 @@
 """Release evidence must distinguish execution, coverage and live sign-off."""
 
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+from subprocess import CompletedProcess
+from unittest.mock import patch
 
 from tools import release_checks as checks
 
@@ -36,11 +38,11 @@ class TestReport(unittest.TestCase):
                 self.assertIn("| 27 | " + ("skip" if outcome else "not run"), report)
 
     def test_failure_cannot_mask_a_gap_in_full_coverage(self):
-        other = "test_key_column_fits_long_chords_and_codes_even_after_filtering"
+        other = "shared_browse_chromium"
         for outcome in (None, ("skip", "no display")):
             with self.subTest(outcome=outcome):
                 results = {name: ("pass", "") for name in checks.TESTS}
-                results["test_release_rendered_key_cells"] = ("fail", "clipped")
+                results["shared_browse_model"] = ("fail", "clipped")
                 if outcome is None:
                     del results[other]
                 else:
@@ -49,7 +51,7 @@ class TestReport(unittest.TestCase):
                 self.assertFalse(ok)
                 self.assertIn("| 05 | fail |", report)
                 self.assertIn("| 06 | fail |", report)
-                self.assertIn("15/17 covered, 15/17 passed", report)
+                self.assertIn("11/17 covered, 11/17 passed", report)
 
     def test_failure_counts_as_covered_and_blocks_signoff(self):
         results = {name: ("pass", "") for name in checks.TESTS}
@@ -71,7 +73,7 @@ class TestReport(unittest.TestCase):
 
     def test_clipped_cells_block_both_affected_checks_and_summary(self):
         results = {name: ("pass", "") for name in checks.TESTS}
-        results["test_release_rendered_key_cells"] = ("fail", "F11 clipped")
+        results["shared_browse_chromium"] = ("fail", "F11 clipped")
         report, ok = checks.report("1", "abc", results)
         self.assertFalse(ok)
         self.assertIn("| 05 | fail |", report)
@@ -81,7 +83,7 @@ class TestReport(unittest.TestCase):
 
     def test_unified_ui_failure_blocks_additional_feature_checks(self):
         results = {name: ("pass", "") for name in checks.TESTS}
-        results["test_clear_filters_keeps_visibility_grouping_and_assumptions"] = (
+        results["test_native_visibility_keyboard_restore_and_round_trip"] = (
             "fail",
             "Clear changed analysis visibility",
         )
@@ -126,3 +128,33 @@ class TestReport(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(results["test_example"], ("skip", "host theme missing"))
         self.assertNotIn("test_missing", results)
+
+
+class TestBrowserEvidence(unittest.TestCase):
+    def test_completed_node_suite_requires_executed_tests_and_no_skips(self):
+        prefix = "# tests 8\n# pass 8\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n"
+        for output, returncode, expected in (
+            (prefix, 0, "pass"),
+            (prefix.replace("# skipped 0", "# skipped 1"), 0, "skip"),
+            (prefix.replace("# cancelled 0", "# cancelled 1"), 0, "skip"),
+            (prefix.replace("# tests 8", "# tests 0"), 0, "fail"),
+            ("", 0, "fail"),
+            (prefix, 1, "fail"),
+        ):
+            with (
+                self.subTest(expected=expected, returncode=returncode),
+                patch(
+                    "tools.release_checks.subprocess.run",
+                    return_value=CompletedProcess([], returncode, stdout=output, stderr=""),
+                ),
+            ):
+                with redirect_stdout(StringIO()):
+                    outcome, ok = checks.run_browser("tests/shared-browse-dom.test.cjs")
+                self.assertEqual(outcome[0], expected)
+                self.assertEqual(ok, expected == "pass")
+
+    def test_unavailable_node_is_not_checked_as_pass(self):
+        with patch("tools.release_checks.subprocess.run", side_effect=FileNotFoundError("node")):
+            outcome, ok = checks.run_browser("tests/shared-browse-dom.test.cjs")
+        self.assertEqual(outcome[0], "not run")
+        self.assertFalse(ok)

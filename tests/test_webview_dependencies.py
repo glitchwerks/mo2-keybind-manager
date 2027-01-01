@@ -3,13 +3,17 @@
 import hashlib
 import io
 import json
+import sys
 import tarfile
 import tempfile
 import unittest
 import zipfile
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import urlsplit
 
+from tools import webview_dependencies
 from tools.webview_dependencies import VARIANTS, build_bundle
 
 
@@ -131,3 +135,92 @@ class WebViewDependenciesTest(unittest.TestCase):
         self.archive = self.root / "second.zip"
         self.build()
         self.assertEqual(self.archive.read_bytes(), first)
+
+    def vendor_inputs(self):
+        return {
+            self.variant.wheel_url: self.wheel.read_bytes(),
+            self.variant.python_zip_url: self.python.read_bytes(),
+            self.variant.sdist_url: self.sdist.read_bytes(),
+        }
+
+    def cached_inputs(self):
+        cache = self.root / "vendor-cache"
+        cache.mkdir()
+        for url, data in self.vendor_inputs().items():
+            (cache / Path(urlsplit(url).path).name).write_bytes(data)
+        return cache
+
+    def run_cli(self, *args):
+        arguments = [
+            "webview_dependencies",
+            "--mo2-version",
+            self.variant.mo2,
+            "--output",
+            str(self.bundle),
+            *map(str, args),
+        ]
+        with (
+            patch.object(sys, "argv", arguments),
+            patch.dict(webview_dependencies.VARIANTS, {self.variant.mo2: self.variant}),
+        ):
+            webview_dependencies.main()
+
+    def test_offline_preparation_uses_verified_cached_inputs(self):
+        cache = self.cached_inputs()
+        with patch("urllib.request.build_opener") as opener:
+            self.run_cli("--vendor-cache", cache, "--offline", "--archive-output", self.archive)
+        opener.assert_not_called()
+        self.assertEqual((self.bundle / "python3.dll").read_bytes(), b"forwarder")
+        self.assertTrue(self.archive.is_file())
+
+    def test_offline_missing_input_does_not_download(self):
+        cache = self.cached_inputs()
+        (cache / Path(urlsplit(self.variant.wheel_url).path).name).unlink()
+        with patch("urllib.request.build_opener") as opener:
+            with self.assertRaisesRegex(FileNotFoundError, "cache"):
+                self.run_cli("--vendor-cache", cache, "--offline")
+        opener.assert_not_called()
+        self.assertFalse(self.bundle.exists())
+
+    def test_bad_cached_input_is_not_replaced_online(self):
+        cache = self.cached_inputs()
+        wheel = cache / Path(urlsplit(self.variant.wheel_url).path).name
+        wheel.write_bytes(b"incorrect")
+        with patch("urllib.request.build_opener") as opener:
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                self.run_cli("--vendor-cache", cache)
+        opener.assert_not_called()
+        self.assertEqual(wheel.read_bytes(), b"incorrect")
+        self.assertFalse(self.bundle.exists())
+
+    def test_online_preparation_downloads_only_pinned_urls(self):
+        cache = self.root / "vendor-cache"
+        payload = self.vendor_inputs()
+        requested = []
+
+        def response(url, **kwargs):
+            requested.append(url)
+            return io.BytesIO(payload[url])
+
+        with patch("urllib.request.build_opener") as opener:
+            opener.return_value.open.side_effect = response
+            self.run_cli("--vendor-cache", cache)
+        self.assertCountEqual(requested, payload)
+        for url, data in payload.items():
+            self.assertEqual((cache / Path(urlsplit(url).path).name).read_bytes(), data)
+        self.assertEqual((self.bundle / "python3.dll").read_bytes(), b"forwarder")
+
+    def test_wrong_download_hash_never_publishes_cache_file(self):
+        cache = self.root / "vendor-cache"
+        with patch("urllib.request.build_opener") as opener:
+            opener.return_value.open.return_value = io.BytesIO(b"wrong")
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                self.run_cli("--vendor-cache", cache)
+        self.assertEqual(list(cache.iterdir()), [])
+        self.assertFalse(self.bundle.exists())
+
+    def test_explicit_input_flags_and_vendor_cache_are_mutually_exclusive(self):
+        with self.assertRaises(SystemExit) as error:
+            self.run_cli("--wheel", self.wheel, "--vendor-cache", self.root / "cache")
+        self.assertEqual(error.exception.code, 2)
+        self.assertFalse(self.bundle.exists())

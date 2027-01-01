@@ -27,13 +27,12 @@ more compact key-group rows.
 1. Press **Ctrl+F** and enter `key:d` for D with any modifiers, or
    `key:d modifier:none` for D alone. Try `action:"open map"` or use
    **Add filter → [Keys](docs/design/key-filtering.md#keys)** to browse.
-   Press **Enter** to commit a valid query to a removable filter chip.
+   Valid queries apply as you type and show a removable filter chip.
 2. Use **Add filter → Scope** to pick a context or mod. Global rows can still
    appear because they can conflict with that mod. Select a summary count or
    add a Device, Source or Set in filter to narrow further. Check one or more
    devices to include their bindings. With no devices checked, all rows are eligible.
-   Active filter chips let you inspect
-   or remove each choice. **Clear filters** restores the visible results.
+   Active filter chips let you remove each choice. **Reset** restores the visible results.
 3. Open **Visibility** to hide contexts or mods and recalculate conflicts.
    Browsing filters leave summary counts intact.
 4. Select a row to compare its winning source and any overridden copies.
@@ -61,7 +60,10 @@ them to one key table, and shows where the same key is claimed twice.
 
 ## Install
 
-Requires Mod Organizer 2.5 or later (PyQt6). Download the ZIPs you need from
+The current development branch uses the shared WebView and requires a matching
+local support bundle for MO2 2.5.0 or 2.5.2. [Prepare and configure the bundle](docs/webview-support-setup.md)
+before opening the development build. The published v1.8.0 release uses MO2
+2.5 or later (PyQt6). Download the ZIPs you need from
 [Releases](https://github.com/glitchwerks/mo2-keybind-manager/releases).
 
 1. **MO2 plugin** — Close MO2 and extract `keybind-manager-1.8.0.zip` into
@@ -92,15 +94,13 @@ save to check supported MCM controls and Extended Hotkey System assignments.
 
 ## Browsing contexts
 
-In **Add filter → Scope**, right-click the tree and choose **Expand All** to
-see each context's mods, including Global. **Collapse All** leaves the
-context names visible.
-Use the arrow beside a context to change it individually. Your filters,
-selection and hidden contexts stay in place. Rescanning keeps the tree as
-you left it until you close the dialog.
+In **Add filter → Scope**, toggle contexts and their indented mods, including
+Global. Multiple choices include all matching bindings. Choose **All** to
+clear the selection. Rescanning the same profile and save retains the available
+scope choices.
 
-Choose **Pin scope** to keep the tree beside the table. **Ctrl+B** toggles
-this pane. The same scope choices apply in both positions.
+On wide layouts, choose **Pin scope** to keep the scope list beside the table.
+The same scope choices apply in both positions.
 
 **Visibility → Mods** lists each mod once. Clear its checkbox to hide its bindings
 from the table, search, Keys picker and scope tree across all contexts.
@@ -109,10 +109,10 @@ mod in visible contexts. With the mod focused, **Space** or **X** toggles it.
 **Visibility → Contexts** lets you do the same for an entire context.
 Use **Restore all** to include all hidden contexts and mods again.
 
-MO2 remembers hidden mods. Hover over the footer count to see their names.
-Changing visibility keeps your browsing filters. If you hide the last
-selected mod, the tree returns to **All**. The viewer shortcut check still
-uses the full scan, and mod visibility leaves the in-game export unchanged.
+MO2 remembers hidden mods. Reopen **Visibility** to see or restore them.
+Changing visibility keeps your other browsing filters. If you hide the last
+selected mod, Scope returns to **All**. The viewer shortcut check uses the
+full scan, and the launch export applies saved mod and context visibility.
 
 In the binding table, **Group by Key** shows the base key once per header, with
 a device icon and binding count. Each binding row shows its
@@ -123,9 +123,7 @@ the inspector shows the selected binding's complete chord and code.
 **Group by Mod** and **None** show complete chords and codes in every row.
 
 Click a group header to collapse or expand its rows, or focus it and use
-**Space**, **Enter** or the left and right arrow keys. Right-click the table
-for **Expand All** and **Collapse All**. The dialog remembers which groups
-are collapsed across filters, sorting and rescans until you close it.
+**Space** or **Enter**. Filter changes and new scan generations reopen the groups.
 Collapsing a group leaves its bindings in the totals and conflict checks.
 Jumping to a binding from the details pane opens its group automatically.
 
@@ -283,11 +281,11 @@ Other filters stay in effect, so the table may show fewer rows than the total.
 
 ## Setting a context yourself
 
-Use the inspector for a single binding. Open **Tools → Context rules…** (**Ctrl+M**)
-for a mod-wide default that includes new bindings. Individual choices take
-precedence. **Use detected** in the pane removes the individual choice, so
-a mod-wide setting can still apply. Choose **Detected** on the mod row to
-remove that setting too.
+Use the inspector's **Edit context** for a single binding. Open
+**Tools → Context rules** for a mod-wide default that includes new bindings.
+Individual choices take precedence. **Use detected/mod setting** removes the
+individual choice, so a mod-wide setting can still apply. Choose **Detected**
+on the mod row to remove that setting too.
 
 [Context overrides](docs/design/context-overrides.md) take effect immediately
 and are shared across profiles in the same MO2 instance. They change where
@@ -429,12 +427,14 @@ describes the portable synthetic host review and the MO2/Magelight checks.
 ### Shared desktop integration (#142)
 
 To use the shared interface inside a supported MO2 2.5-series installation,
-prepare the matching local support bundle as described in the
-[WebView guide](docs/design/mo2-webview-prototype.md). In MO2's Keybind Manager
-plugin settings, set `webview_support` to its absolute extracted directory
-and restart MO2. Open Keybind Manager from Tools. The `legacy_dialog` setting
-selects the previous Qt dialog for comparison. If the configured runtime is
-unavailable, the tool keeps the legacy interface available.
+follow the [local support setup guide](docs/webview-support-setup.md). Build the
+source-only preparation ZIP with `python -m tools.package_support`, or run the
+preparation tool from the checkout. Its `--vendor-cache` mode downloads the
+exact pinned upstream archives and `--offline` uses existing verified inputs.
+In MO2's Keybind Manager plugin settings, set `webview_support` to the absolute
+prepared directory and restart MO2. Open Keybind Manager from Tools. The shared viewer is the
+desktop interface. If support is unavailable, Keybind Manager reports the
+configuration problem. A renderer failure after opening offers Retry and Close.
 
 Run `python -m tools.live_shared_mo2 --help` for the temporary installed-host
 verification, using a representative profile and explicit save. It exercises
@@ -452,6 +452,16 @@ Use `node --test tests/viewer.test.cjs tests/shared-browse-dom.test.cjs` for
 the file-read adapter contract and packaged shared browsing behavior. Set
 `KEYBIND_PYTHON` to the project interpreter when the active `python` command is
 not the project environment.
+
+### v2.0 cutover qualification (#144)
+
+Run `python -m tools.cutover_baseline --output dist/cutover-baseline.json`
+with Node.js available. The report compares the frozen v1.8 parity corpus
+against the Python analysis and shared JavaScript browse model, measures
+specific synthetic scan, projection and browse operations, and records
+publication sizes. Use a new output file for each run. The report is a
+synthetic baseline; installed-host renderer and physical input measurements
+are tracked separately in #144.
 
 ### Offline keybind discovery (#103)
 
@@ -475,9 +485,10 @@ the commands, evidence limits and private diagnostic reports.
 
 ### Testing dialog interactions
 
-Run `REQUIRE_QT=1 QT_QPA_PLATFORM=offscreen python -m unittest tests.test_dialog -v`
+Run `REQUIRE_QT=1 QT_QPA_PLATFORM=offscreen python -m unittest tests.test_native_controls tests.test_shared_dialog -v`
 in Bash to exercise the dialog against synthetic profiles without launching MO2.
-The same tests run under normal test discovery.
+The same tests run under normal test discovery. Shared browsing interactions run
+in `tests/shared-browse-dom.test.cjs` against the canonical renderer.
 
 For shortcuts, start with focus on another control and check where focus lands.
 Use PyQt6 `QTest` to type and click visible widgets. Check the resulting rows,
@@ -490,25 +501,24 @@ manager launches at the OS boundary.
 
 ### Release UI checks
 
-From the repository root with PyQt6 installed, run `python -m tools.release_checks`.
-The [runner](tools/release_checks.py) requires offscreen Qt and uses temporary
-synthetic profiles. It writes `dist/ui-release.md` and publishes the same
-Markdown in the first Python job's GitHub Actions summary. It does not
-launch MO2 or Skyrim, edit a real profile or post to GitHub.
+From the repository root with PyQt6, Node.js and Chromium installed, run
+`python -m tools.release_checks`. The [runner](tools/release_checks.py) uses
+offscreen Qt native controls and the shared browser suites with synthetic
+profiles. It writes `dist/ui-release.md` for the GitHub Actions summary.
 
 The report maps [#79](https://github.com/glitchwerks/mo2-keybind-manager/issues/79)
 to named tests. A scenario may cover multiple IDs. Each ID requires all
 its scenarios to pass. Missing, skipped and failed scripts make the command
 fail. A failed assertion counts as exercised. Missing and skipped checks
-do not. Checks 05 and 06 require complete key cells at 1280 px with the
-sidebar open and collapsed, and at 1800 px with the sidebar open (#81).
+do not. Checks 05 and 06 verify complete key cells and the responsive layout
+with the inspector expanded and collapsed (#81).
 Check 12 also verifies the rendered gap between mod names and checkboxes
 at 140 px and 290 px list widths (#85). The Python 3.11 CI job uses
 PyQt6 and Qt 6.7.1 to reproduce the MO2 layout. The other jobs use current
 PyQt6 releases.
 Additional 1.4 checks cover the context tree and viewer shortcut picker.
 Additional #113 checks cover the unified filter chooser, pinned scope,
-visibility, Clear filters and the inspector.
+visibility, Reset and the inspector.
 
 Before each release, [review UI automation candidates](docs/CONTRIBUTING.md#review-ui-automation-candidates).
 Compare new interactions and manual test results with existing coverage,
@@ -516,66 +526,37 @@ then record the outcome in the release tracker or PR.
 
 ### Live MO2 release checks
 
-Run the installed-plugin checks from a Windows terminal with MO2 closed:
+Run the installed-plugin checks from a Windows terminal with MO2 closed and
+the qualified support bundle available:
 
 ```bash
-python -m tools.live_mo2 --mo2-dir "C:/Modding/MO2" \
-  --instance-dir "C:/Modding/MO2" --profile "Test" --no-save
+python -m tools.live_shared_mo2 --mo2-dir "C:/Modding/MO2" \
+  --instance-dir "C:/Modding/MO2" --profile "Test" \
+  --overwrite "C:/Modding/MO2/overwrite" --save "C:/Modding/Saves/Test.ess" \
+  --support "C:/Modding/WebViewSupport" --renderer-cache "C:/Modding/WebViewCache" \
+  --report dist/live-shared-ui.json --classic-retired
 ```
 
 Use `--instance` for a named instance and `--instance-dir` for its actual
-base directory. For saved-key coverage, replace `--no-save` with
-`--save "ExactSaveName.ess"` (or an absolute save path). If the profiles
-directory is customized, pass `--profiles-dir`. The command requires a
-pre-existing profile, one explicit save mode and a closed MO2 session.
+base directory. The command requires a pre-existing profile and exact local
+save path, and checks both profile-only and save-aware results.
 
-The [runner](tools/live_mo2.py) temporarily installs the candidate plugin and
-helper, starts MO2 with the requested profile, runs the live checks and
-restarts MO2 to compare persisted settings and viewer configuration.
-It then restores the previous installation and selected profile, including
-after failed checks. Startup checks are enabled by a request unique to the
-launched process. An existing MO2 session blocks the command.
+The [runner](tools/live_shared_mo2.py) temporarily installs the candidate and
+starts the actual shared tool in the requested profile. It exercises the
+rendered results, native actions, publication and reopened dialog state,
+then restores the installation, settings, profile and publication. An existing
+MO2 session blocks the command.
 
-The final JSON report is written to a new file under `dist/`, or the path
-supplied with `--report`. The runner uses these exit codes.
+Pass `--plugin-zip` with the built candidate ZIP to verify and install the
+exact archive. Use `--restart-persistence` with that option on an isolated
+portable MO2 installation to check stored browsing preferences across two
+additional process launches and restore the starting INI.
 
-| Code | Outcome |
-| --- | --- |
-| `0` | All required checks and cleanup passed |
-| `1` | Live check, requested save coverage, restart verification or cleanup failed |
-| `2` | Invalid arguments or configuration |
-| `3` | Missing, unreadable or mismatched live evidence |
-| `4` | MO2 launch timed out |
-
-`--timeout` sets the maximum seconds per launch (default 600). Review any
-conditional test skips and keep the report private. If cleanup is blocked,
-the report identifies the backup directory for recovery and retains the
-original failure alongside any cleanup errors.
-
-The [manual helper](tools/kbm_live_checks.py) can also be used for interactive
-troubleshooting:
-
-1. Close MO2. Copy [kbm_live_checks.py](tools/kbm_live_checks.py) into the
-   intended MO2 installation's `plugins` folder beside `keybind_manager`.
-   The helper is for local testing and stays outside the release ZIP.
-2. Start MO2, select the test profile and close any open Keybind Manager
-   dialog. Choose **Tools → Keybind Manager live checks**. Confirm the
-   instance base directory, profile, version and build. For an unstamped ZIP,
-   verify the installed release separately. Decline if anything differs.
-3. Optionally choose a save with a supported plugin default and an overlap.
-   Wait for the result. The tool scans the active profile with a private
-   copy of the dialog settings. It checks category counts, rescans with
-   filters active and exercises available conflict owners and saved keys.
-   It never edits mods, saves or the viewer shortcut.
-4. Review `logs/kbm-live-*.json` under the confirmed instance base directory.
-   The helper creates the `logs` folder if needed. Keep the report private.
-   It includes the profile name, counts, skips and blockers. The tool
-   compares MO2 settings and reopens the dialog with a fresh copy even
-   after a failed run when the target and settings are still unchanged.
-   Treat missing evidence, any blocker or `restored: false` as unresolved.
-5. Close MO2, remove the temporary helper and reopen MO2. Follow the
-   [release evidence checklist](docs/CONTRIBUTING.md#check-release-evidence)
-   for manual checks and sign-off.
+The report and supporting evidence are written to the requested local output.
+`--timeout` sets the maximum seconds per launch (default 600). Review blockers
+and restoration results, and keep the evidence private. Follow the
+[release evidence checklist](docs/CONTRIBUTING.md#check-release-evidence)
+for interactive host checks and sign-off.
 
 ### Fixtures and packaging
 

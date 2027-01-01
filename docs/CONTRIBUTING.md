@@ -170,7 +170,7 @@ Follow the surrounding code's naming and formatting.
   record and how a save or explicit clear affects the same control. For
   [behavior handlers](../README.md#adding-a-mod-behavior-handler), test
   detection, missing data and the effect on existing rows.
-- In the [shared viewer](../keybind_manager/assets/viewer/viewer.js), use
+- In the [shared viewer](../keybind_manager/assets/viewer/unified.js), use
   `camelCase` for functions and variables. Keep filtering and key matching
   testable in Node without a running game.
 
@@ -282,7 +282,8 @@ Versions follow [SemVer](https://semver.org/spec/v2.0.0.html).
 3. After it merges, check out the merge commit on `main`. Run `git tag vX.Y.Z` then `git push origin vX.Y.Z`.
 4. From the tagged commit, run `python tools/package_plugin.py` to build `dist/keybind-manager-X.Y.Z.zip`. This plugin already includes the exporter.
 5. When shipping the optional viewer, run `python tools/package_viewer.py` to build `dist/keybind-viewer-magelight-<version>.zip`. The viewer has its own version in the [manifest](../Magelight/KeybindManager/manifest.json). The script also creates a stamped exporter ZIP and a browser preview for [local testing](design/in-game-keybind-viewer.md).
-6. Create a GitHub Release for the tag. Use that version's changelog section as the notes. Attach the plugin ZIP and, if applicable, the Magelight viewer ZIP. See [v1.3.0](https://github.com/glitchwerks/mo2-keybind-manager/releases/tag/v1.3.0) for an example.
+6. From the tagged commit, run `python -m tools.package_support` to build `dist/keybind-manager-support-X.Y.Z.zip`. This source-only preparation tool uses pinned vendor inputs and local MO2 runtime files. Attach the source tool ZIP. Keep generated vendor support ZIPs and renderer caches local.
+7. Create a GitHub Release for the tag. Use that version's changelog section as the notes. Attach the plugin ZIP, support preparation tool ZIP and, if applicable, the Magelight viewer ZIP. See [v1.3.0](https://github.com/glitchwerks/mo2-keybind-manager/releases/tag/v1.3.0) for an example of release notes.
 
 Use the same process for patch releases from `main`.
 
@@ -295,14 +296,25 @@ Investigate missing coverage, failures, skips and layout blockers before
 sign-off. Count a shared scenario against each dependent ID only when it
 completed successfully.
 
+Extract the source-only support preparation ZIP into an isolated folder and
+prepare the matched local support for official MO2 2.5.0 and 2.5.2. Verify the
+upstream SHA-256 inputs, the retained vendor source and license notices, and
+that the distributed source ZIP contains only the expected source, instructions
+and project license. Exercise actual installed candidate ZIPs with a newly
+prepared renderer cache and its reuse. Keep the prepared runtime artifacts and
+cache outside the release payload.
+
 Run the [live MO2 workflow](../README.md#live-mo2-release-checks) against
 the release candidate on the intended profile. The local command deploys
 the plugin, launches MO2, selects the configured save, exercises the
-installed dialog, verifies settings across a restart and restores the
-previous installation. Check its exit status and report, including cleanup
-and restart verification. The interactive helper is also available for
-troubleshooting. Use MO2 directly or Computer Use to inspect warning
-details and cover any skipped profile cases. Record only
+installed dialog, verifies restored browsing preferences across repeated dialog
+reopens within the same MO2 process using an isolated settings overlay, and
+restores the previous installation. Check its exit status and report, including
+cleanup and reopen verification. For actual MO2 process-restart persistence,
+use `--plugin-zip` and `--restart-persistence` on an isolated portable installation.
+The additional two launches check the real stored preferences across processes
+and restore the starting INI. Use MO2 directly or Computer Use to inspect
+warning details and cover any skipped profile cases. Record only
 [sanitized results](#sanitizing-github-content) on GitHub. Keep the local report
 out of Git and CI.
 
@@ -326,7 +338,8 @@ summarize the verification outcome on GitHub.
 ### Review UI automation candidates
 
 For every release, including patches, compare the changes since the previous
-tag and the current release checklist with the [existing dialog tests](../tests/test_dialog.py).
+tag and the current release checklist with the [native dialog tests](../tests/test_native_controls.py)
+and [shared browsing tests](../tests/shared-browse-dom.test.cjs).
 Look for new or changed controls, regressions found during testing, repeated
 manual steps, and checks that failed or were skipped. Revisit earlier deferrals.
 Use [#79](https://github.com/glitchwerks/mo2-keybind-manager/issues/79) as a
