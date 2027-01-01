@@ -223,10 +223,11 @@ class TestToolbarHeights(unittest.TestCase):
         dialog.show()
         self.app.processEvents()
 
-        def check_fill(token):
+        def check_fill(*tokens):
             self.app.processEvents()
             image = pill.grab().toImage()
-            self.assertEqual(image.pixelColor(5, image.height() // 2).name(), theme.PALETTE[token])
+            background = image.pixelColor(5, image.height() // 2)
+            self.assertIn(background.name(), [theme.PALETTE[token] for token in tokens])
             # Inspect the actual painted label, excluding the border and focus ring.
             darkest = min(
                 (
@@ -236,7 +237,7 @@ class TestToolbarHeights(unittest.TestCase):
                 ),
                 key=luminance,
             )
-            self.assertGreaterEqual(contrast(darkest, rgb(token)), MIN_CONTRAST)
+            self.assertGreaterEqual(contrast(darkest, background.getRgb()[:3]), MIN_CONTRAST)
 
         QTest.mouseMove(pill)
         QTest.mouseClick(pill, Qt.MouseButton.LeftButton)
@@ -248,7 +249,9 @@ class TestToolbarHeights(unittest.TestCase):
         check_fill("gold_hi")
         QTest.mousePress(pill, Qt.MouseButton.LeftButton)
         try:
-            check_fill("gold_lo")
+            self.assertTrue(pill.isDown())
+            # Qt 6.7 can retain the checked hover fill during a press.
+            check_fill("gold_lo", "gold_hi")
         finally:
             QTest.mouseRelease(pill, Qt.MouseButton.LeftButton)
 
