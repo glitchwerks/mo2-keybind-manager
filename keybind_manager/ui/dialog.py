@@ -373,7 +373,7 @@ class KeybindDialog(QDialog):
             "Assumed conflicts and overlaps are separate from confirmed counts."
         )
         self.assume_defaults.setChecked(self._store.get("assume_defaults", "") == "1")
-        self.assume_defaults.toggled.connect(self._apply_contexts)
+        self.assume_defaults.toggled.connect(self._assumed_defaults_changed)
         analysis_lay.addWidget(self.assume_defaults)
         self.visibility_button = QPushButton("Visibility")
         self.visibility_button.setAccessibleName("Analysis visibility")
@@ -1197,6 +1197,11 @@ class KeybindDialog(QDialog):
         """Hide exactly these contexts (others shown)."""
         self._hidden = set(hidden)
         self._store.set("hidden_contexts", "\n".join(sorted(self._hidden)))
+        self._apply_contexts()
+
+    def _assumed_defaults_changed(self, checked: bool) -> None:
+        """Keep launch-time publication aligned with the current analysis choice."""
+        self._store.set("assume_defaults", "1" if checked else "")
         self._apply_contexts()
 
     def _apply_contexts(self) -> None:

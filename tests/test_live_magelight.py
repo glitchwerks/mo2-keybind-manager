@@ -127,6 +127,22 @@ class TestMagelightLive(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "did not refresh"):
             check_launch(self.folder, paths)
         for path, first in zip(paths, (legacy, current), strict=True):
+            stale = {**first, "publicationId": "fresh", "generatedUtc": "2000-01-01T00:00:00Z"}
+            path.write_text(json.dumps(stale), encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "did not refresh"):
+            check_launch(self.folder, paths)
+        for path, first in zip(paths, (legacy, current), strict=True):
             fresh = {**first, "publicationId": "fresh", "generatedUtc": "2027-12-31T00:00:00Z"}
             path.write_text(json.dumps(fresh), encoding="utf-8")
+        self.assertTrue(check_launch(self.folder, paths)["passed"])
+
+    def test_launch_accepts_coherent_publication_refreshed_in_same_second(self):
+        legacy, current = self.pair()
+        (self.folder / "ready.json").write_text(json.dumps({"passed": True}), encoding="utf-8")
+        paths = []
+        for name, first in (("legacy", legacy), ("projection", current)):
+            (self.folder / f"published-{name}.json").write_text(json.dumps(first), encoding="utf-8")
+            path = self.folder / f"current-{name}.json"
+            path.write_text(json.dumps({**first, "publicationId": "fresh"}), encoding="utf-8")
+            paths.append(path)
         self.assertTrue(check_launch(self.folder, paths)["passed"])

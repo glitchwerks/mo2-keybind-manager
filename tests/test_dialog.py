@@ -2114,6 +2114,44 @@ class TestDialog(unittest.TestCase):
         publish.assert_called_once()
         self.assertEqual(publish.call_args.kwargs, {"assume_defaults": True})
 
+    def test_legacy_assumed_defaults_publication_survives_launch_before_close(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from .test_viewer import Organizer, plugin_tools
+
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        organizer = Organizer()
+        organizer.root = Path(temp.name)
+        organizer.profile = "Test profile"
+        tool = plugin_tools.KeybindManagerTool()
+        tool.init(organizer)
+        store = plugin_tools._PersistentStore(organizer, tool.name())
+
+        def publish(*args, **kwargs):
+            tool._publish_viewer_snapshot(organizer.profile, *args, **kwargs)
+
+        d = self.shown(self.open(store, publish_viewer=publish))
+        target = organizer.root / "SKSE/Plugins/KeybindManager/projection.json"
+        with (
+            unittest.mock.patch.object(QMessageBox, "information"),
+            unittest.mock.patch("keybind_manager.vfs.OrganizerVfs", return_value=DirVfs(GOLDEN)),
+        ):
+            for assumed in (True, False):
+                with self.subTest(assumed=assumed):
+                    click(d.assume_defaults)
+                    self.assertEqual(d.assume_defaults.isChecked(), assumed)
+                    d.publish_viewer_button.trigger()
+                    published = json.loads(target.read_bytes())
+                    self.assertEqual(published["assumeDefaults"], assumed)
+                    self.assertTrue(organizer.launch("skse64_loader.exe"))
+                    refreshed = json.loads(target.read_bytes())
+                    self.assertNotEqual(refreshed["publicationId"], published["publicationId"])
+                    self.assertEqual(refreshed["assumeDefaults"], assumed)
+                    self.assertEqual(store.get("assume_defaults"), "1" if assumed else "")
+                    self.assertFalse(d._closing)
+
     def test_publish_viewer_requires_rescan_when_selected_file_changes(self):
         from pathlib import Path
 

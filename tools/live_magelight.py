@@ -205,7 +205,7 @@ def check_launch(folder, paths):
             "Launch snapshot differs from explicit selected-save publication",
         )
     require(
-        current[0]["generatedUtc"] > first[0]["generatedUtc"]
+        current[0]["generatedUtc"] >= first[0]["generatedUtc"]
         and current[0]["publicationId"] != first[0]["publicationId"],
         "Launch callback did not refresh publication",
     )
