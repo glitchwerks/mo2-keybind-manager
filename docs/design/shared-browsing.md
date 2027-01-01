@@ -47,7 +47,7 @@ the report. Capture the report, viewport and screenshot locally.
 | --- | --- |
 | MO2 Qt WebEngine | Use the isolated release installations qualified in [#139](mo2-webview-prototype.md). Load the review in an actual QWebEngineView, execute the shared suite at 1280×860 and 720×860, check layout, focus with Qt key events, console and renderer stability, close and reopen. |
 | Magelight | Stage the game review as an isolated test viewer through MO2. Run at native game resolution. Check the common report, scaled layout, consistent dark selection controls and visible focus. Manually exercise mouse, keyboard and controller, including launcher open/close and return to gameplay. Restore the temporary viewer and verify save files and settings. |
-| Offline | Test the same read-only browsing and responsive components in Chromium; file import, publication refresh and package parity are completed in phase #143. |
+| Development browser preview | Test the same read-only browsing and responsive components in Chromium with synthetic data; #143 verifies package parity and #149 retires user-facing browser export actions. |
 
 Record actual device-input checks separately from DOM-generated events. A
 passing shared scenario report confirms renderer and component behavior.

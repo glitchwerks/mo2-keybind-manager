@@ -7,6 +7,9 @@ Press **F11** by default to look up an action or key combination in Skyrim. The 
 The 1.8.0 MO2 plugin includes the schema 2 save-aware exporter for viewer 0.3.0.
 The earlier 1.7.0 plugin and viewer 0.2.0 supported profile-only exports.
 See [installation](../../README.md#install) and #53.
+The v2.0 development companion uses the shared production browsing assets
+and prefers the matched schema 3 publication. A legacy exporter remains
+readable with reduced capabilities and an explicit notice (#143).
 
 1. Install **Magelight UI 1.12.0 or newer** with its runtime requirements for your game. For Skyrim SE 1.5.97, use SKSE64 and the SE Address Library. See [host requirements](https://github.com/Severause/MagelightUI#requirements) and [file reads](https://github.com/Severause/MagelightUI/blob/main/docs/MANIFEST.md#reading-files) (fetched 2026-12-20).
 2. Close MO2 and extract **keybind-manager-1.8.0.zip** into its plugins directory. Restart MO2 and confirm the plugin version in the dialog. The plugin serves the profiles in that instance (#69, `keybind_manager/plugin_tools.py:L183-L245`).
@@ -41,48 +44,38 @@ creates three files in `dist/` (`tools/package_viewer.py:L16-L68`,
 
 ## Controls
 
-Viewer search uses words and chords such as `ctrl+k`. It matches all terms
-against mod, action, context or key labels. The MO2 [query grammar](key-filtering.md#query-examples)
-is specific to the desktop dialog (`keybind_manager/assets/viewer/viewer.js:L22-L53`).
+The shared viewer uses the same [query grammar](key-filtering.md#query-examples),
+filters, grouping and inspector as the desktop application. Native desktop
+operations are unavailable in game. The shared projection exposes visible
+bindings, including inactive entries, with published findings and safe source
+descriptions.
 
 | To | Keyboard | Controller |
 | --- | --- | --- |
-| Search mods, actions, contexts or chords such as `ctrl+k` | / or Ctrl+F, then Enter to return to mods | Use the filters for text-free browsing |
-| Move between mods, bindings, context, device and Reset | Left / Right | D-pad left / right |
-| Select a mod, scroll the bindings or change a filter | Up / Down | D-pad up / down |
-| Open or close the context list, or activate Reset | Enter | A |
+| Search mods, actions, contexts or chords | / or Ctrl+F, then Down to return to bindings | Use the filters for text-free browsing |
+| Move between filters, bindings and inspector | Left / Right | D-pad left / right |
+| Navigate rows, group headings and inspector details | Up / Down | D-pad up / down |
+| Activate a focused control or open the inspector | Enter | A |
 | Close the viewer | Esc | B |
 
-The viewer remembers search text, mod, context and device per profile name if local storage is available. **Reset** clears them. The controller column describes Magelight’s key mapping. Physical input and return to gameplay still need in-game verification (`keybind_manager/assets/viewer/viewer.js`, [Magelight manifest](https://github.com/Severause/MagelightUI/blob/main/docs/MANIFEST.md), fetched 2026-12-20).
+The viewer remembers search, grouping, sorting and filter choices per profile
+when local storage is available. **Reset** clears search and filters. The
+controller column describes Magelight's key mapping. Physical input and
+return to gameplay are part of installed-host qualification.
 
-## Offline browser viewer
+## Synthetic developer preview
 
-The standalone viewer (#108) uses the same HTML, CSS, JavaScript, fonts and
-snapshot schema as the Magelight viewer. The canonical assets are packaged
-with the MO2 plugin from [assets/viewer](../../keybind_manager/assets/viewer/);
-the companion build copies them to the manifest's Magelight resource paths.
-The preview uses the standalone export with synthetic data.
-
-Tools actions **Open in browser** and **Export browser viewer…** use the
-latest successful dialog scan, applying its current visibility settings and
-selected save. They validate the profile and save revision before writing.
-Open creates a temporary document available during the MO2 session; Export
-creates an HTML file at the chosen location. The browser receives embedded
-JSON and inline resources with a local-only content security policy. The
-document can also read a selected local JSON file through **Import JSON…**.
-Invalid imports clear the displayed bindings and display an error. The
-snapshot is read-only and can be refreshed from the current embedded or
-imported data.
-
-For verification, open the profile-only and selected-save scans with the
-Magelight companion disabled. Compare representative active assignments,
-coverage, visibility and filters with MO2, close the dialog, and confirm a
-saved HTML file still works without network access. Import valid, malformed
-and unsupported snapshots. Confirm invalid files show a clear message.
+The companion build copies the shared assets from
+[assets/viewer](../../keybind_manager/assets/viewer/). The development preview
+embeds those resources and a synthetic projection, with a local-only content
+security policy. It exercises the shared browsing interface without network
+access or game files. Phase #149 retires the MO2 actions that create external
+browser documents from live scans. The browser preview remains a development
+and verification artifact.
 
 ## Design and validation
 
 - **UI choice.** Magelight provides a searchable HTML panel with host-managed input and file access. The earlier UIExtensions design used nested lists. The Prisma UI option required a custom bridge. The viewer ships without a custom DLL or Papyrus scripts (#36, `Magelight/KeybindManager/manifest.json:L1-L21`).
-- **Launch scan.** The [MO2 launch callback](https://www.modorganizer.org/python-plugins-doc/autoapi/mobase/index.html#mobase.IOrganizer.onAboutToRun) (fetched 2026-12-20) checks the executable and active companion before scanning. This adds startup time and keeps profile switches independent of opening the dialog. MO2 applies saved overrides, omits hidden contexts and mods and writes **Overwrite → SKSE → Plugins → KeybindManager → viewer.json**. Scan failure produces an unavailable marker when the launch profile and companion are still active. A selection change clears the dialog profile's published save choice. It writes an unavailable marker only when that profile remains active and the companion is enabled. Output write failure can leave stale data. Both launch and publication use the production scanner's results (`keybind_manager/plugin_tools.py`, `keybind_manager/viewer.py`).
-- **Data.** Schema 2 includes profile, UTC time, snapshot mode/caption/notice, aggregate coverage and confirmed active rows containing mod, action, context, device, ordered key labels, source kind and winning provenance. Coverage counts active, unbound and other visible rows, recovered save-backed rows (including clears), hidden rows, unread and partial sources, skipped items and warnings. Source paths, unconfirmed assignments and conflict details remain in MO2. Schema 1 remains readable as a legacy profile-only snapshot. The manifest requests read access only to the export folder (`keybind_manager/viewer.py`, `Magelight/KeybindManager/manifest.json`).
+- **Launch scan.** The [MO2 launch callback](https://www.modorganizer.org/python-plugins-doc/autoapi/mobase/index.html#mobase.IOrganizer.onAboutToRun) (fetched 2026-12-20) checks the executable and active companion before scanning. MO2 applies saved overrides, omits hidden contexts and mods and writes paired `projection.json` and `viewer.json` publications. The schema 2 file is the commit marker. A scan failure or selection change writes an unavailable marker when the profile and companion are still active. See the [projection contract](shared-ui-projection.md).
+- **Data.** The portable schema 3 projection carries visible rows, findings, coverage, profile/save identity and safe source details. Physical paths and native actions remain in MO2. Schema 1/2 remains readable with reduced capabilities. The manifest requests file reads only from the export folder (`keybind_manager/projection.py`, `Magelight/KeybindManager/manifest.json`).
 - **In-game check.** For this build, compare published supported save bindings and profile-only bindings against MO2, hide an overridden context and mod, reopen with filters set and switch profiles without opening the dialog. Verify clear/change invalidation and fallback for unavailable saves. Check shortcut reassignment, controller navigation, closing with other overlays present and startup time. If the panel stays closed, check Magelight.log for a rejected manifest or duplicate shortcut (#36, [host troubleshooting](https://github.com/Severause/MagelightUI/blob/main/docs/TROUBLESHOOTING.md), fetched 2026-12-20).

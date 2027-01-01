@@ -71,15 +71,15 @@ and replaces one file (`keybind_manager/viewer.py:L124-L188`).
 | New file missing, malformed or marker differs | New | Valid committed legacy snapshot with explicit reduced-capability notice |
 | Missing or invalid legacy commit marker file | New | Report unavailable; do not trust an orphaned projection |
 | Exporter downgraded to v1.8 | New | Legacy snapshot; stale projection is ineligible |
-| Standalone schema 3 import | New | Validate the imported read-only projection independently |
+| Synthetic browser preview | New | Validate the embedded synthetic projection independently |
 
 The new reader checks the pair's marker, profile, generation timestamp and
 coverage before choosing schema 3. If writing the new file succeeds and the
 legacy write fails, the previous legacy snapshot remains the committed
 representation. A previous projection cannot be reused under a new legacy
-marker. The production launch refresh and explicit failure publication remain
-host integration work (#142 and #143). The v1.8 production reader and writer
-continue to use their current schema 2 path during phase #140.
+marker. Phase #143 integrates the paired publication into launch refresh and
+explicit save publication. Phase #149 retires MO2's external browser tools.
+The schema 2 commit marker keeps the v1.8 companion compatible during migration.
 
 ## Parity corpus and verification
 

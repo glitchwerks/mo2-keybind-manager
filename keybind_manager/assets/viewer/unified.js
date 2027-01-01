@@ -20,8 +20,8 @@ window.unifiedViewer = (() => {
   const coverageLabels = {total: "Total visible bindings", active: "Active bindings", unbound: "Unbound entries",
     other: "Other inactive entries", saved: "From selected save", hidden: "Hidden entries", unread: "Mods unread",
     partial: "Partial mods", skipped: "Skipped library binds", warnings: "Warnings"};
-  const toolActions = [["publish", "Publish snapshot to game"], ["openBrowser", "Open in browser"],
-    ["exportHtml", "Export standalone HTML"], ["contextRules", "Context rules"], ["viewerShortcut", "Viewer shortcut"]];
+  const toolActions = [["publish", "Publish snapshot to game"], ["contextRules", "Context rules"],
+    ["viewerShortcut", "Viewer shortcut"]];
   const sortLabels = {key: "Key", mod: "Mod", action: "Action", context: "Context", source: "Source", setIn: "Set in"};
   const persistentFacets = ["devices", "keys", "keyGroups", "sources", "setIns", "modifiers"];
 
@@ -78,8 +78,8 @@ window.unifiedViewer = (() => {
 
   let active = null;
 
-  function start({mode = "offline", snapshot = null, capabilities = {}, actions = {}, refresh, close,
-    rowCapability, onPreferences} = {}) {
+  function start({mode = "offline", snapshot = null, legacy = null, capabilities = {}, actions = {}, refresh, close,
+    rowCapability, readPreferences, onPreferences} = {}) {
     if (!["mo2", "game", "offline"].includes(mode)) throw Error("Unknown viewer host");
     if (active) active.destroy();
     const $ = id => document.getElementById(id);
@@ -91,37 +91,54 @@ window.unifiedViewer = (() => {
     const popups = [["filterPanel", "addFilter"], ["groupMenu", "groupButton"], ["sortMenu", "sortButton"],
       ["toolsMenu", "toolsButton"], ["searchHelp", "help"]];
     const listeners = [];
-    let data = null, view = null, tab = "scope", pinned = false, inspectorOpen = false;
+    let data = null, legacyInfo = null, view = null, tab = "scope", pinned = false, inspectorOpen = false;
     let modalReturn = null, compact = false, busy = false, destroyed = false, revision = 0;
     let rowIndex = new Map(), findingIndex = new Map();
-    const can = action => (mode === "mo2" || mode === "offline" && action === "importSnapshot")
-      && capabilities[action] === true && typeof actions[action] === "function";
+    const can = action => mode === "mo2" && capabilities[action] === true && typeof actions[action] === "function";
     const canRow = (action, row, index = 0) => can(action) &&
       (typeof rowCapability !== "function" || rowCapability(action, row.id, index));
 
+    const preferenceFacets = mode === "game" ? [...persistentFacets, "scope", "findings"] : persistentFacets;
+
     function preferences() {
-      return {grouping: state.group, sort: state.sort, descending: state.descending,
-        facets: Object.fromEntries(persistentFacets.map(name => [name, [...state.filters[name]]]))};
+      const saved = {grouping: state.group, sort: state.sort, descending: state.descending,
+        facets: Object.fromEntries(preferenceFacets.map(name => [name, [...state.filters[name]]]))};
+      if (mode === "game") Object.assign(saved, {query: state.query, issues: state.issues});
+      return saved;
     }
 
-    function restorePreferences(saved) {
+    function applyPreferences(saved) {
       if (!saved || typeof saved !== "object") return;
       if (["Key", "Mod", "None"].includes(saved.grouping)) state.group = saved.grouping;
       if (Object.prototype.hasOwnProperty.call(sortLabels, saved.sort)) state.sort = saved.sort;
       if (typeof saved.descending === "boolean") state.descending = saved.descending;
       if (saved.facets) {
-        for (const name of persistentFacets) {
+        for (const name of preferenceFacets) {
           if (Array.isArray(saved.facets[name]) && saved.facets[name].every(value => typeof value === "string")) {
             state.filters[name] = [...new Set(saved.facets[name])];
           }
         }
       }
+      if (mode === "game") {
+        if (typeof saved.query === "string") state.query = saved.query;
+        if (typeof saved.issues === "boolean") state.issues = saved.issues;
+      }
+      if (legacyInfo) {
+        state.filters.findings = [];
+        state.issues = false;
+      }
+    }
+
+    function restorePreferences(saved) {
+      applyPreferences(saved);
       collapsed.clear();
       render();
     }
 
     function notifyPreferences() {
-      if (typeof onPreferences === "function") onPreferences(preferences());
+      if (typeof onPreferences === "function" && (mode !== "game" || data)) {
+        onPreferences(preferences(), data ? data.profile : null);
+      }
     }
 
     function on(target, type, handler) {
@@ -136,7 +153,11 @@ window.unifiedViewer = (() => {
       node.dataset.error = String(error);
     }
 
-    function setSnapshot(snapshotValue) {
+    function snapshotNotice() {
+      return [legacyInfo && legacyInfo.notice, data && data.snapshot.notice].filter(Boolean).join(" ");
+    }
+
+    function setSnapshot(snapshotValue, reduced = null) {
       let next;
       try {
         next = projectionContract.validateProjection(snapshotValue);
@@ -146,17 +167,24 @@ window.unifiedViewer = (() => {
       }
       // Row handles only identify this generation. Do not select a different
       // binding on a refreshed generation just because it has the same ID.
-      const switched = !data || data.profile !== next.profile || data.snapshot.save !== next.snapshot.save;
+      const switched = !data || data.profile !== next.profile || data.snapshot.save !== next.snapshot.save ||
+        Boolean(legacyInfo) !== Boolean(reduced);
+      legacyInfo = mode === "game" ? reduced : null;
       if (switched) {
         const retained = mode === "mo2" && data && data.profile === next.profile ? preferences().facets : null;
         clearBrowse();
         if (retained) Object.assign(state.filters, retained);
+        if (mode === "game") {
+          state.group = "Key";
+          state.sort = "key";
+          state.descending = false;
+          if (typeof readPreferences === "function") applyPreferences(readPreferences(next.profile));
+        }
       }
-      else {
-        const scopeKeys = new Set(next.scopes.map(scope => JSON.stringify([scope.context, scope.mod])));
-        state.filters.scope = state.filters.scope.filter(value => scopeKeys.has(value));
-      }
-      if (switched || data.generation !== next.generation) {
+      const scopeKeys = new Set(next.scopes.map(scope => JSON.stringify([scope.context, scope.mod])));
+      state.filters.scope = state.filters.scope.filter(value => scopeKeys.has(value));
+      if (legacyInfo && tab === "findings") tab = "scope";
+      if (switched || data.generation !== next.generation || data.publicationId !== next.publicationId) {
         state.selected = null;
         collapsed.clear();
       }
@@ -164,9 +192,20 @@ window.unifiedViewer = (() => {
       rowIndex = new Map(next.rows.map(row => [row.id, row]));
       findingIndex = new Map(next.findings.map(finding => [finding.id, finding]));
       revision++;
-      status(next.snapshot.notice);
+      status(snapshotNotice());
       render();
       return true;
+    }
+
+    function clearSnapshot() {
+      clearBrowse();
+      state.selected = null;
+      data = null;
+      legacyInfo = null;
+      rowIndex.clear();
+      findingIndex.clear();
+      revision++;
+      render();
     }
 
     function clearBrowse() {
@@ -192,7 +231,7 @@ window.unifiedViewer = (() => {
       else state.filters[facet] = [...previous, value];
       collapsed.clear();
       render();
-      if (persistentFacets.includes(facet)) notifyPreferences();
+      if (preferenceFacets.includes(facet)) notifyPreferences();
     }
 
     function toggleKeyGroup(value) {
@@ -231,8 +270,9 @@ window.unifiedViewer = (() => {
       $("saveBrowse").textContent = "Select save ▾";
       $("includeAssumed").hidden = !can("setAssumedDefaults");
       $("visibility").hidden = !can("setVisibility");
-      $("importButton").hidden = !can("importSnapshot");
-      for (const id of ["saveBrowse", "includeAssumed", "visibility", "importButton"]) $(id).disabled = busy;
+      $("issuesOnly").hidden = Boolean(legacyInfo);
+      $("gameCloseHint").hidden = mode !== "game" || typeof close === "function";
+      for (const id of ["saveBrowse", "includeAssumed", "visibility"]) $(id).disabled = busy;
       if (!data) {
         $("profile").textContent = "No snapshot available";
         $("snapshotTime").textContent = "";
@@ -241,11 +281,12 @@ window.unifiedViewer = (() => {
       }
       const info = data.snapshot;
       $("profile").textContent = data.profile + " · " + (info.save || "Profile only");
-      const datetime = new Date(data.generatedUtc).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+      const generated = legacyInfo ? legacyInfo.generatedUtc : data.generatedUtc;
+      const datetime = generated ? new Date(generated).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "Time unavailable";
       $("snapshotTime").textContent = datetime + (mode !== "mo2" && info.mode === "save" ? " · Loaded save unknown" : "");
       $("includeAssumed").setAttribute("aria-checked", String(data.assumeDefaults));
-      $("portableSettings").textContent = mode === "mo2" ? "" :
-        `${info.coverage.hidden} hidden · Assumed ${data.assumeDefaults ? "included" : "excluded"}`;
+      $("portableSettings").textContent = mode === "mo2" ? "" : legacyInfo ?
+        "Legacy analysis unavailable" : `${info.coverage.hidden} hidden · Assumed ${data.assumeDefaults ? "included" : "excluded"}`;
     }
 
     function updateNativeControls() {
@@ -258,6 +299,10 @@ window.unifiedViewer = (() => {
       const metrics = $("metrics");
       clear(metrics);
       if (!data) return;
+      if (legacyInfo) {
+        metrics.appendChild(element("span", `${data.rows.length} published active binds`, {class: "metric info"}));
+        return;
+      }
       const c = data.summary.counts;
       metrics.appendChild(element("span", `${c.binds} binds`, {class: "metric info"}));
       const definitions = [
@@ -339,9 +384,9 @@ window.unifiedViewer = (() => {
         for (const row of group.rows) {
           const tr = element("tr", "", {class: "bind-row", "data-row": row.id,
             "aria-selected": row.id === selected, tabindex: row.id === selected ? 0 : -1,
-            "aria-label": `${row.keyText}, ${row.mod}, ${row.action}, ${row.contextText}, ${row.status}`});
+            "aria-label": `${row.keyText}, ${row.mod}, ${row.action}, ${row.contextText}${legacyInfo ? "" : ", " + row.status}`});
           const key = element("td");
-          const keyCell = element("div", "", {class: "key-cell", title: row.keyText + " · " + row.status});
+          const keyCell = element("div", "", {class: "key-cell", title: row.keyText + (legacyInfo ? "" : " · " + row.status)});
           keyCell.appendChild(mark(row.severity, row));
           keyCell.appendChild(keycaps(row, state.group !== "Key"));
           key.appendChild(keyCell);
@@ -411,6 +456,13 @@ window.unifiedViewer = (() => {
       heading.appendChild(element("p", row.mod));
       title.appendChild(heading);
       content.appendChild(title);
+      if (legacyInfo) {
+        content.appendChild(detailSection("Binding", details([["Key", row.keyText], ["Device", row.device],
+          ["Modifier", row.modifierLabels.join(" + ") || "None"], ["Context", row.contextText],
+          ["Source", row.source.kind], ["Set in", row.setInText]])));
+        content.appendChild(element("p", "Legacy export. Findings, binding status and source layers are unavailable.", {class: "muted"}));
+        return;
+      }
       content.appendChild(detailSection("Binding", details([["Key", row.keyText], ["Device", row.device],
         ["Modifier", row.modifierLabels.join(" + ") || "None"], ["Status", row.status], ["Source state", row.setInText]])));
       const findings = element("div");
@@ -482,6 +534,7 @@ window.unifiedViewer = (() => {
       const bar = $("filterTabs");
       clear(bar);
       for (const [name, label] of tabs) {
+        if (legacyInfo && name === "findings") continue;
         bar.appendChild(button(label, {role: "tab", "data-facet": name, "aria-selected": name === tab,
           "aria-controls": "filterOptions", id: "tab-" + name}));
       }
@@ -573,10 +626,11 @@ window.unifiedViewer = (() => {
         renderFilterOptions();
         positionFilter();
       }
-      const coverage = data.snapshot.coverage;
-      $("shownText").textContent = `Showing ${view.rows.length} of ${data.rows.length} · ${coverage.hidden} hidden`;
-      $("coverageText").textContent = `Coverage · ${coverage.active} active · ${coverage.saved} saved · ${coverage.unread} unread · ${coverage.partial} partial · ${coverage.skipped} skipped`;
-      $("warnings").textContent = `${coverage.warnings} warnings`;
+      const coverage = legacyInfo ? legacyInfo.coverage : data.snapshot.coverage;
+      $("shownText").textContent = `Showing ${view.rows.length} of ${data.rows.length}` +
+        (legacyInfo ? " published active binds" : ` · ${coverage.hidden} hidden`);
+      $("coverageText").textContent = coverage ? `Coverage · ${coverage.active}/${coverage.total} active · ${coverage.saved} saved · ${coverage.unread} unread · ${coverage.partial} partial · ${coverage.skipped} skipped` : "Coverage details unavailable";
+      $("warnings").textContent = coverage ? `${coverage.warnings} warnings` : "Warnings unavailable";
       updateNativeControls();
     }
 
@@ -686,11 +740,13 @@ window.unifiedViewer = (() => {
 
     function coverageModal() {
       if (!data) return;
+      const coverage = legacyInfo ? legacyInfo.coverage : data.snapshot.coverage;
+      if (!coverage) { openModal("Coverage details", element("p", "Coverage details unavailable for this legacy export.")); return; }
       const content = element("div", "", {class: "coverage-grid"});
       for (const [name, label] of Object.entries(coverageLabels)) {
         const item = element("div", "", {class: "coverage-item"});
         item.appendChild(element("span", label));
-        item.appendChild(element("strong", data.snapshot.coverage[name]));
+        item.appendChild(element("strong", coverage[name]));
         content.appendChild(item);
       }
       openModal("Coverage details", content);
@@ -698,7 +754,9 @@ window.unifiedViewer = (() => {
 
     function warningModal() {
       if (!data) return;
-      const warnings = data.snapshot.coverage.warnings;
+      const coverage = legacyInfo ? legacyInfo.coverage : data.snapshot.coverage;
+      if (!coverage) { openModal("Scan warnings", element("p", "Warning details unavailable for this legacy export.")); return; }
+      const warnings = coverage.warnings;
       openModal("Scan warnings", element("p", warnings ? `${warnings} warnings reported by this snapshot. Inspect the host scan for details.` : "No scan warnings."));
     }
 
@@ -710,13 +768,19 @@ window.unifiedViewer = (() => {
       renderIdentity();
       updateNativeControls();
       try {
-        const next = await refresh();
-        if (!destroyed && ((before === revision && setSnapshot(next)) ||
-            (next && data && next.generation === data.generation && next.profile === data.profile))) {
-          status(data.snapshot.notice || "Snapshot refreshed.");
+        const response = await refresh();
+        const wrapped = mode === "game" && response && response.projection;
+        const next = wrapped || response;
+        if (!destroyed && ((before === revision && setSnapshot(next, wrapped ? response.legacy : null)) ||
+            (before !== revision && next && data && next.generation === data.generation &&
+              next.profile === data.profile && next.publicationId === data.publicationId))) {
+          status(snapshotNotice() || "Snapshot refreshed.");
         }
       } catch (error) {
-        if (!destroyed && before === revision) status((data ? "Showing previous snapshot. " : "") + (error.message || error), true);
+        if (!destroyed && before === revision) {
+          if (mode === "game" && error.unavailable === true) clearSnapshot();
+          status((data ? "Showing previous snapshot. " : "") + (error.message || error), true);
+        }
       } finally {
         busy = false;
         if (!destroyed) { renderIdentity(); updateNativeControls(); }
@@ -793,8 +857,8 @@ window.unifiedViewer = (() => {
         const match = Array.from($("metrics").querySelectorAll("[data-finding]")).find(item => item.dataset.finding === d.finding);
         if (match) match.focus();
       } else if (d.removeFacet) {
-        if (d.removeFacet === "query") { state.query = ""; state.lastValidQuery = ""; render(); }
-        else if (d.removeFacet === "issues") { state.issues = false; render(); }
+        if (d.removeFacet === "query") { state.query = ""; state.lastValidQuery = ""; render(); if (mode === "game") notifyPreferences(); }
+        else if (d.removeFacet === "issues") { state.issues = false; render(); if (mode === "game") notifyPreferences(); }
         else setFilter(d.removeFacet, d.value);
         $("addFilter").focus();
       } else if (d.group) {
@@ -821,7 +885,7 @@ window.unifiedViewer = (() => {
           case "closeFilter": case "filterDone": case "closeHelp": closePopups(true); break;
           case "pinScope": pinned = !pinned; renderScope(); renderFilterOptions(); break;
           case "unpinScope": pinned = false; renderScope(); $("addFilter").focus(); break;
-          case "issuesOnly": state.issues = !state.issues; collapsed.clear(); render(); break;
+          case "issuesOnly": state.issues = !state.issues; collapsed.clear(); render(); if (mode === "game") notifyPreferences(); break;
           case "reset": reset(); break;
           case "inspectorToggle": if (inspectorOpen) closeInspector(); else if (state.selected !== null) selectRow(state.selected, true); break;
           case "closeInspector": closeInspector(); break;
@@ -833,7 +897,6 @@ window.unifiedViewer = (() => {
           case "saveBrowse": invoke("selectSave"); break;
           case "visibility": invoke("setVisibility"); break;
           case "includeAssumed": invoke("setAssumedDefaults"); break;
-          case "importButton": invoke("importSnapshot"); break;
         }
       }
       if (!clickedInsidePopup && !popups.some(([, trigger]) => trigger === control.id)) closePopups();
@@ -843,6 +906,7 @@ window.unifiedViewer = (() => {
       state.query = event.target.value;
       collapsed.clear();
       render();
+      if (mode === "game") notifyPreferences();
     });
 
     // Embedded renderers can differ in their :focus-visible heuristics.
@@ -871,11 +935,10 @@ window.unifiedViewer = (() => {
       const target = event.target;
       if (document.activeElement !== $("inspectorContent")) delete $("inspectorContent").dataset.scrollFocus;
       if (event.key === "Escape") {
-        event.preventDefault();
-        if (!$("overlay").hidden) closeModal();
-        else if (closePopups(true)) return;
-        else if (inspectorOpen) closeInspector();
-        else if (typeof close === "function") close();
+        if (!$("overlay").hidden) { event.preventDefault(); closeModal(); }
+        else if (closePopups(true)) event.preventDefault();
+        else if (inspectorOpen) { event.preventDefault(); closeInspector(); }
+        else if (typeof close === "function") { event.preventDefault(); close(); }
         return;
       }
       // Magelight maps controller buttons to keyboard events. Enter/Space must
@@ -993,7 +1056,7 @@ window.unifiedViewer = (() => {
     syncWidth();
     inspectorOpen = !compact;
     if (snapshot) {
-      if (!setSnapshot(snapshot)) render();
+      if (!setSnapshot(snapshot, legacy)) render();
     } else { status("No snapshot available.", true); render(); }
     if (mode === "game") focusBinding();
     return controller;
