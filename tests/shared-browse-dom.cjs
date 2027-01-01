@@ -298,6 +298,14 @@
           const content = get("#inspectorContent");
           const originalHeight = content.style.maxHeight;
           const scrollFailures = [];
+          const record = (condition, message) => { if (!condition) scrollFailures.push(message); };
+          const focusedRegion = () => document.activeElement === content;
+          const peerControl = () => get('[data-peer="1"]');
+          const peerInViewport = () => {
+            const bounds = content.getBoundingClientRect();
+            const peerBounds = peerControl().getBoundingClientRect();
+            return peerBounds.top >= bounds.top - 1 && peerBounds.bottom <= bounds.bottom + 1;
+          };
           try {
             // Force the same real overflowing inspector at every host viewport without changing its content.
             content.style.maxHeight = "120px";
@@ -309,35 +317,67 @@
             const beforeDown = content.scrollTop;
             requireCondition(beforeDown < totalScroll, "Peer focus left no trailing inspector content to scroll");
             key(document.activeElement, "ArrowDown");
-            try {
-              await waitFor(() => content.scrollTop > beforeDown, "ArrowDown on the last peer could not scroll trailing inspector content");
-              requireCondition(document.activeElement.dataset.peer === "1", "Scrolling past the peer lost its keyboard focus");
-            } catch (error) {
-              scrollFailures.push(String(error.message || error));
+            await waitFor(() => content.scrollTop > beforeDown, "ArrowDown on the last peer could not scroll trailing inspector content");
+            record(focusedRegion(), "Scrolling past the last peer did not transfer focus to the inspector scroll region");
+            record(content.tabIndex === 0 && content.getAttribute("role") === "region" &&
+              Boolean(content.getAttribute("aria-label")), "Inspector scroll region lacks accessible keyboard focus");
+            const outline = getComputedStyle(content);
+            record(outline.outlineStyle !== "none" && Number.parseFloat(outline.outlineWidth) > 0,
+              `Focused scroll region has no visible outline (${outline.outlineStyle} ${outline.outlineWidth})`);
+            for (let i = 0; i < 40 && content.scrollTop < totalScroll - 1; i++) key(document.activeElement, "ArrowDown");
+            record(content.scrollTop >= totalScroll - 1, "Repeated ArrowDown could not scroll to the bottom");
+            requireCondition(peerControl().getBoundingClientRect().bottom <= content.getBoundingClientRect().top + 1,
+              "Fixture did not put its last peer out of view");
+            key(document.activeElement, "Enter");
+            await delay(35);
+            const selected = get('#rows [data-row="10"]').getAttribute("aria-selected") === "true";
+            record(selected && visible($("#inspector")) && text(get("#inspector")).includes("Toggle POV"),
+              "Enter while reading trailing content activated a hidden peer");
+            if (!selected) {
+              await click('#rows [data-row="10"]');
+              await inspector();
             }
-            key(document.activeElement, "ArrowUp");
-            await waitFor(() => document.activeElement.id === "closeInspector", "ArrowUp did not return from the peer to Collapse");
-            content.scrollTop = totalScroll;
-            const beforeUp = content.scrollTop;
-            key(document.activeElement, "ArrowUp");
-            try {
-              await waitFor(() => content.scrollTop < beforeUp, "ArrowUp on Collapse could not scroll inspector content upward");
-              requireCondition(document.activeElement.id === "closeInspector", "Scrolling upward lost Collapse focus");
-            } catch (error) {
-              scrollFailures.push(String(error.message || error));
+            const bottom = content.scrollHeight - content.clientHeight;
+            content.scrollTop = bottom;
+            if (focusedRegion()) {
+              key(document.activeElement, "ArrowUp");
+              record(content.scrollTop < bottom && focusedRegion(), "ArrowUp did not continue scrolling within the focused region");
+              const expected = peerInViewport() ? peerControl() : get("#closeInspector");
+              key(document.activeElement, "ArrowRight");
+              record(document.activeElement === expected, "ArrowRight did not return to a visible inspector control");
+              record(getComputedStyle(content).outlineStyle === "none" || Number.parseFloat(getComputedStyle(content).outlineWidth) === 0,
+                "Scroll region retained its focus ring after focus returned to a control");
             }
+            get("#closeInspector").focus();
+            content.scrollTop = bottom;
+            key(document.activeElement, "ArrowUp");
+            record(content.scrollTop < bottom && focusedRegion(), "ArrowUp on Collapse did not transfer focus and scroll upward");
+            if (focusedRegion()) {
+              content.scrollTop += peerControl().getBoundingClientRect().top - content.getBoundingClientRect().top - 6;
+              requireCondition(peerInViewport(), "Fixture could not position its peer within the scroll region");
+              key(document.activeElement, "ArrowRight");
+              record(document.activeElement === peerControl(), "ArrowRight did not focus the visible peer");
+              key(document.activeElement, "ArrowUp");
+              record(document.activeElement.id === "closeInspector", "ArrowUp did not return from peer to Collapse");
+              content.scrollTop = bottom;
+              key(document.activeElement, "ArrowUp");
+              record(focusedRegion(), "Inspector scroll region could not be reentered from Collapse");
+            }
+            key(document.activeElement, "ArrowLeft");
+            await waitFor(() => !visible($("#inspector")) && document.activeElement.dataset.row === "10", "ArrowLeft did not close the inspector and restore row focus");
+            key(document.activeElement, "Enter");
+            await inspector();
+            get("#closeInspector").focus();
+            content.scrollTop = content.scrollHeight - content.clientHeight;
+            key(document.activeElement, "ArrowUp");
+            record(focusedRegion(), "Scroll region could not be entered before Escape");
+            key(document.activeElement, "Escape");
+            await waitFor(() => !visible($("#inspector")) && document.activeElement.dataset.row === "10", "Escape did not close the inspector and restore row focus");
+            requireCondition(closed === 0, "Inspector navigation closed the viewer");
           } finally {
             content.style.maxHeight = originalHeight;
             content.scrollTop = 0;
           }
-          key(document.activeElement, "ArrowLeft");
-          await waitFor(() => !visible($("#inspector")) && document.activeElement.dataset.row === "10", "ArrowLeft did not close the inspector and restore row focus");
-          key(document.activeElement, "Enter");
-          await inspector();
-          get("#closeInspector").focus();
-          key(document.activeElement, "Escape");
-          await waitFor(() => !visible($("#inspector")) && document.activeElement.dataset.row === "10", "Escape did not close the inspector and restore row focus");
-          requireCondition(closed === 0, "Inspector navigation closed the viewer");
           requireCondition(!scrollFailures.length, scrollFailures.join("; "));
         }
         await reset();

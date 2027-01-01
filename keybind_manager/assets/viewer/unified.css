@@ -233,6 +233,7 @@ h1 {
 .empty { padding: 2rem .7rem; text-align: center; color: var(--muted); }
 .inspector { border-left: 1px solid var(--line); }
 .inspector-content { flex: 1; overflow: auto; padding: .75rem .85rem; }
+#inspectorContent:focus, #inspectorContent[data-scroll-focus="true"] { outline: 2px solid var(--gold); outline-offset: -2px; }
 .inspector-title { display: flex; align-items: flex-start; gap: .65rem; padding-bottom: .55rem; }
 .inspector-title h3 { margin: 0; font-size: 1.13rem; font-weight: 500; overflow-wrap: anywhere; }
 .inspector-title p { margin: .12rem 0 0; font-size: .88rem; color: var(--muted); overflow-wrap: anywhere; }

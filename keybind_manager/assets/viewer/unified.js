@@ -554,6 +554,7 @@ window.unifiedViewer = (() => {
 
     function closeInspector() {
       inspectorOpen = false;
+      delete $("inspectorContent").dataset.scrollFocus;
       renderInspector();
       (visibleRows().find(row => Number(row.dataset.row) === state.selected) || $("inspectorToggle")).focus();
     }
@@ -675,6 +676,7 @@ window.unifiedViewer = (() => {
     }
 
     on(app, "click", event => {
+      if (document.activeElement !== $("inspectorContent")) delete $("inspectorContent").dataset.scrollFocus;
       const control = event.target.closest("button");
       const row = event.target.closest("[data-row]");
       if (row && !control) {
@@ -756,6 +758,11 @@ window.unifiedViewer = (() => {
       render();
     });
 
+    // Embedded renderers can differ in their :focus-visible heuristics.
+    // Keep reading-mode focus explicit for a visible controller focus ring.
+    on($("inspectorContent"), "focus", () => { $("inspectorContent").dataset.scrollFocus = "true"; });
+    on($("inspectorContent"), "blur", () => { delete $("inspectorContent").dataset.scrollFocus; });
+
     function visibleControls(parent) {
       return Array.from(parent.querySelectorAll("button:not([disabled]), input:not([disabled])"))
         .filter(node => node.getClientRects().length);
@@ -775,6 +782,7 @@ window.unifiedViewer = (() => {
     on(document, "keydown", event => {
       if (event.defaultPrevented) return;
       const target = event.target;
+      if (document.activeElement !== $("inspectorContent")) delete $("inspectorContent").dataset.scrollFocus;
       if (event.key === "Escape") {
         event.preventDefault();
         if (!$("overlay").hidden) closeModal();
@@ -859,12 +867,25 @@ window.unifiedViewer = (() => {
           const controls = visibleControls($("inspector"));
           const direction = event.key === "ArrowUp" ? -1 : 1;
           const next = controls.indexOf(target) + direction;
+          const content = $("inspectorContent");
+          const vertical = ["ArrowUp", "ArrowDown"].includes(event.key);
           // Once focus reaches a vertical boundary, scroll the details so a
-          // controller can read content before or beyond the peer controls.
-          if (["ArrowUp", "ArrowDown"].includes(event.key) && (next < 0 || next >= controls.length)) {
-            const content = $("inspectorContent");
-            content.scrollTop += direction * Math.max(1, content.clientHeight / 3);
-          } else focusNextControl(controls, target, direction);
+          // controller can read content without activating a hidden peer.
+          if (target === content && event.key === "ArrowRight") {
+            const viewport = content.getBoundingClientRect();
+            const visiblePeer = visibleControls(content).find(control => {
+              const bounds = control.getBoundingClientRect();
+              return bounds.top >= viewport.top && bounds.bottom <= viewport.bottom;
+            });
+            delete content.dataset.scrollFocus;
+            (visiblePeer || $("closeInspector")).focus();
+          } else if (vertical && (target === content || next < 0 || next >= controls.length)
+              && content.scrollHeight > content.clientHeight) {
+            const previous = content.scrollTop;
+            if (target !== content) content.focus();
+            if (document.activeElement === content) content.dataset.scrollFocus = "true";
+            content.scrollTop = previous + direction * Math.max(1, content.clientHeight / 3);
+          } else if (target !== content) focusNextControl(controls, target, direction);
         } else { event.preventDefault(); focusBinding(); }
       } else if ((event.key === "/" || event.ctrlKey && event.key === "f") && target.tagName !== "INPUT") {
         event.preventDefault(); $("query").focus();
@@ -875,6 +896,7 @@ window.unifiedViewer = (() => {
     function destroy() {
       destroyed = true;
       for (const remove of listeners) remove();
+      delete $("inspectorContent").dataset.scrollFocus;
       closePopups();
       closeModal();
       if (active === controller) active = null;
