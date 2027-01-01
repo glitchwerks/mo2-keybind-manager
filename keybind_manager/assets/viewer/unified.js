@@ -40,12 +40,12 @@ window.unifiedViewer = (() => {
     while (node.firstChild) node.removeChild(node.firstChild);
   }
 
-  function describeSeverity(value, row) {
-    return severity[value] || ["·", row ? row.status : "", "muted"];
+  function describeSeverity(value, fallbackLabel = "") {
+    return severity[value] || ["·", fallbackLabel, "muted"];
   }
 
-  function mark(value, row) {
-    const [symbol, label, css] = describeSeverity(value, row);
+  function mark(value, fallbackLabel) {
+    const [symbol, label, css] = describeSeverity(value, fallbackLabel);
     return element("span", symbol, {class: "status-icon " + css, title: label, "aria-label": label});
   }
 
@@ -396,7 +396,7 @@ window.unifiedViewer = (() => {
             "aria-label": `${row.keyText}, ${row.mod}, ${row.action}, ${row.contextText}${legacyInfo ? "" : ", " + row.status}`});
           const key = element("td");
           const keyCell = element("div", "", {class: "key-cell", title: row.keyText + (legacyInfo ? "" : " · " + row.status)});
-          keyCell.appendChild(mark(row.severity, row));
+          keyCell.appendChild(mark(row.severity, legacyInfo ? "Status unavailable" : row.status));
           keyCell.appendChild(keycaps(row, state.group !== "Key"));
           key.appendChild(keyCell);
           tr.appendChild(key);
@@ -583,9 +583,11 @@ window.unifiedViewer = (() => {
     }
 
     function renderScope() {
-      $("scopePanel").hidden = !pinned || compact;
-      $("workspace").classList.toggle("pinned", pinned && !compact);
-      if (pinned && !compact && view) scopeOptions($("scopeTree"));
+      const visible = Boolean(view) && pinned && !compact;
+      $("scopePanel").hidden = !visible;
+      $("workspace").classList.toggle("pinned", visible);
+      if (!view) clear($("scopeTree"));
+      else if (visible) scopeOptions($("scopeTree"));
     }
 
     function renderTools() {

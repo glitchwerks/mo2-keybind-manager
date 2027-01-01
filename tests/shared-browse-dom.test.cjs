@@ -251,22 +251,34 @@ async function gameStateSmoke(cdp) {
     document.getElementById('reset').click();
     document.querySelector('[data-row]').click();
     const reducedInspector = document.getElementById('inspectorContent').textContent.includes('source layers are unavailable');
+    document.getElementById('addFilter').click();
+    document.querySelector('[data-facet="scope"]').click();
+    document.getElementById('pinScope').click();
+    document.getElementById('filterDone').click();
+    const scopePanel = document.getElementById('scopePanel');
+    const scopeTree = document.getElementById('scopeTree');
+    const pinnedBefore = !scopePanel.hidden && Boolean(scopeTree.querySelector('[data-option]'));
     failure = Error('Selection changed'); failure.unavailable = true;
     await refresh();
     const cleared = !document.querySelector('[data-row]') && document.getElementById('snapshotStatus').textContent === 'Selection changed';
+    const clearedScope = scopePanel.hidden && !scopeTree.firstChild &&
+      !document.getElementById('workspace').classList.contains('pinned');
     failure = null; response = snapshot;
     await refresh();
     const recovered = !document.getElementById('issuesOnly').hidden && Boolean(document.querySelector('[data-finding]'));
+    const recoveredScope = !scopePanel.hidden && Boolean(scopeTree.querySelector('[data-option]'));
     const first = document.querySelector('[data-row]');
     const last = Array.from(document.querySelectorAll('[data-row]')).at(-1);
     last.click();
     response = {...snapshot, publicationId: '1'.repeat(32)};
     await refresh();
     const reselected = controller.state.selected === Number(first.dataset.row);
-    return {restored, persisted, isolated, legacy, reducedInspector, cleared, recovered, reselected};
+    return {restored, persisted, isolated, legacy, reducedInspector, pinnedBefore, cleared, clearedScope,
+      recovered, recoveredScope, reselected};
   })()`);
   assert.deepEqual(result, {restored: true, persisted: true, isolated: true, legacy: true,
-    reducedInspector: true, cleared: true, recovered: true, reselected: true}, "Game preferences and reduced/unavailable snapshot behavior");
+    reducedInspector: true, pinnedBefore: true, cleared: true, clearedScope: true, recovered: true,
+    recoveredScope: true, reselected: true}, "Game preferences and reduced/unavailable snapshot behavior");
 }
 
 test("shared browsing DOM in real Chromium across hosts and viewport sizes", { timeout: 210000 }, async context => {

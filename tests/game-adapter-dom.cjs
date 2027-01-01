@@ -47,6 +47,13 @@ async function gameAdapterSmoke(cdp, profile, waitFor) {
   const entry = pathToFileURL(join(folder, "Magelight", "KeybindManager", "index.html")).href;
   await cdp.send("Page.navigate", {url: entry});
   await waitFor(() => cdp.evaluate(`location.href === ${JSON.stringify(entry)} && document.querySelectorAll('[data-row]').length === ${fixture.projection.rows.length}`), "packaged game projection");
+  const statusRow = fixture.projection.rows.find(row => !row.severity);
+  assert.ok(statusRow);
+  const fullStatus = await cdp.evaluate(`(() => {
+    const marker = document.querySelector('[data-row="${statusRow.id}"] .status-icon');
+    return [marker.title, marker.getAttribute('aria-label')];
+  })()`);
+  assert.deepEqual(fullStatus, [statusRow.status, statusRow.status]);
   const first = await cdp.evaluate(`({mode: document.getElementById('app').dataset.host,
     profile: document.getElementById('profile').textContent,
     time: document.getElementById('snapshotTime').textContent,
@@ -97,11 +104,14 @@ async function gameAdapterSmoke(cdp, profile, waitFor) {
     metrics: !document.querySelector('[data-finding]') && document.getElementById('issuesOnly').hidden,
     coverage: document.getElementById('coverageText').textContent,
     inspector: document.getElementById('inspectorContent').textContent,
-    profile: document.getElementById('profile').textContent})`);
+    profile: document.getElementById('profile').textContent,
+    honestStatus: [...document.querySelectorAll('[data-row] .status-icon')].every(marker =>
+      marker.title === 'Status unavailable' && marker.getAttribute('aria-label') === 'Status unavailable')})`);
   assert.equal(reduced.metrics, true);
   assert.match(reduced.coverage, /23\/27 active/);
   assert.match(reduced.inspector, /source layers are unavailable/i);
   assert.match(reduced.profile, /Example\.ess/);
+  assert.equal(reduced.honestStatus, true, "Legacy status markers must report unavailable status");
   await refresh("mockPublication.legacy = {...mockPublication.legacy, schema: 1}; delete mockPublication.legacy.snapshot",
     `document.getElementById('coverageText').textContent === 'Coverage details unavailable' &&
     document.getElementById('profile').textContent.includes('Profile only')`, "schema 1 coverage unavailable");
