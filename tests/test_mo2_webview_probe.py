@@ -77,7 +77,7 @@ class ProbeTest(unittest.TestCase):
             page = Path(tmp)
             names = runner.prepare_page(runner.ROOT / "keybind_manager/assets", page)
             self.assertEqual(set(names), set(helper.PAGE_FILES))
-            for name in ("viewer.js", "viewer.css"):
+            for name in ("viewer.js", "viewer.css", "legacy-snapshot.js"):
                 self.assertEqual(
                     (page / name).read_bytes(),
                     (runner.ROOT / "keybind_manager/assets/viewer" / name).read_bytes(),
@@ -86,6 +86,7 @@ class ProbeTest(unittest.TestCase):
             self.assertIn("Content-Security-Policy", html)
             self.assertLess(html.index("qtwebchannel/qwebchannel.js"), html.index("adapter.js"))
             self.assertLess(html.index("adapter.js"), html.index("viewer.js"))
+            self.assertLess(html.index("legacy-snapshot.js"), html.index("viewer.js"))
 
     def test_snapshot_uses_production_scanner(self):
         data = runner.synthetic_payload()
