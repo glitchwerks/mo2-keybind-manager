@@ -293,6 +293,55 @@ class TestSharedDialog(unittest.TestCase):
         wait_for(lambda: dialog.web.replies, "initial scan retry")
         self.assertTrue(dialog.web.replies[-1][1]["snapshot"]["rows"])
 
+    def test_initial_scan_failure_remains_recoverable_after_renderer_fallback(self):
+        with patch("keybind_manager.ui.dialog.capture", side_effect=OSError("fixture unavailable")):
+            dialog = self.open()
+
+        dialog._web_failed("Synthetic renderer failure")
+        for warning in dialog.findChildren(QMessageBox):
+            warning.reject()
+        self.assertIs(dialog._pages.currentWidget(), dialog._initial_page)
+        self.assertIn("fixture unavailable", dialog.initial_status.text())
+        self.assertTrue(dialog.initial_progress.isHidden())
+        self.assertFalse(dialog.retry_btn.isHidden())
+        self.assertTrue(dialog.retry_btn.isEnabled())
+
+        dialog.retry_btn.click()
+        self.assertTrue(dialog.retry_btn.isHidden())
+        self.assertFalse(dialog.initial_progress.isHidden())
+        wait_for(lambda: not dialog._scan_active, "classic initial scan retry")
+        self.assertIs(dialog._pages.currentWidget(), dialog._main_page)
+        self.assertTrue(dialog.result.binds)
+
+    def test_renderer_fallback_during_initial_scan_keeps_progress_until_results(self):
+        from keybind_manager.ui.dialog import capture
+
+        dialog = SharedKeybindDialog(
+            lambda: DirVfs(GOLDEN),
+            "Test profile",
+            MemoryStore(),
+            runtime=object(),
+            current_profile=lambda: "Test profile",
+            web_host_factory=FakeWebHost,
+        )
+        self.addCleanup(dialog.deleteLater)
+        self.addCleanup(dialog.reject)
+
+        def capture_with_fallback(*args, **kwargs):
+            dialog._web_failed("Synthetic renderer failure")
+            for warning in dialog.findChildren(QMessageBox):
+                warning.reject()
+            self.assertIs(dialog._pages.currentWidget(), dialog._initial_page)
+            self.assertEqual(dialog.initial_status.text(), "Scanning…")
+            self.assertFalse(dialog.initial_progress.isHidden())
+            self.assertTrue(dialog.retry_btn.isHidden())
+            return capture(*args, **kwargs)
+
+        with patch("keybind_manager.ui.dialog.capture", side_effect=capture_with_fallback):
+            wait_for(lambda: dialog._full is not None and not dialog._scan_active, "classic scan")
+        self.assertIs(dialog._pages.currentWidget(), dialog._main_page)
+        self.assertTrue(dialog.result.binds)
+
     def test_profile_switch_prevents_vfs_capture_even_after_reentrant_events(self):
         dialog = self.open()
         env = dialog.web.messages[-1]

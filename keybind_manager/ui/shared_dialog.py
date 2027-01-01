@@ -374,6 +374,13 @@ class SharedKeybindDialog(KeybindDialog):
         self._pending = None
         self._restore_classic_browse_preferences()
         self._pages.setCurrentWidget(self._main_page if self._full else self._initial_page)
+        if self._full is None and self._status:
+            # The native initial page was hidden when the scan status changed.
+            self.initial_status.setText(self._status)
+            failed = self._status != "Scanning…"
+            self.initial_progress.setVisible(not failed)
+            self.retry_btn.setVisible(failed)
+            self.retry_btn.setEnabled(not self._scan_active)
         self.web.shutdown()
         for shortcut in self._main_shortcuts:
             shortcut.setEnabled(self._full is not None)
