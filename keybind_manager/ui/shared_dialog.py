@@ -38,20 +38,43 @@ _FACETS = {
     "modifiers": "modifiers",
 }
 _SORTS = ("key", "mod", "action", "context", "source", "setIn")
+_GROUPINGS = ("Key", "Mod", "Action", "Context", "Source", "Set in", "None")
 _STAMP_FIELDS = {"session", "profile", "saveRevision", "generation"}
 _REQUEST_FIELDS = _STAMP_FIELDS | {"operation", "requestId"}
 
 
+def _valid_columns(columns: object) -> bool:
+    return (
+        isinstance(columns, list)
+        and len(columns) == len(_SORTS)
+        and all(isinstance(column, str) for column in columns)
+        and set(columns) == set(_SORTS)
+    )
+
+
+def _valid_inspector_width(width: object) -> bool:
+    return type(width) in (int, float) and 120 <= width <= 4096
+
+
 def _validate_preferences(value: object) -> dict:
     """Accept only the bounded read-only browse state exposed by the shared UI."""
-    if not isinstance(value, dict) or set(value) != {"grouping", "sort", "descending", "facets"}:
+    required = {"grouping", "sort", "descending", "facets"}
+    if (
+        not isinstance(value, dict)
+        or not required <= value.keys()
+        or not value.keys() <= required | {"columns", "inspectorWidth"}
+    ):
         raise HostRequestError("Invalid browsing preferences")
     if (
-        value["grouping"] not in view.GROUPINGS
+        value["grouping"] not in _GROUPINGS
         or value["sort"] not in _SORTS
         or type(value["descending"]) is not bool
     ):
         raise HostRequestError("Invalid browsing preferences")
+    if "columns" in value and not _valid_columns(value["columns"]):
+        raise HostRequestError("Invalid browsing columns")
+    if "inspectorWidth" in value and not _valid_inspector_width(value["inspectorWidth"]):
+        raise HostRequestError("Invalid inspector width")
     facets = value["facets"]
     if not isinstance(facets, dict) or set(facets) != set(_FACETS):
         raise HostRequestError("Invalid browsing facets")
@@ -198,14 +221,26 @@ class SharedKeybindDialog(NativeHostDialog):
         """Migrate durable v1.8 browse choices with an idempotent shared preference record."""
         saved = self._store.get("shared_browse_preferences", None)
         try:
-            prefs = _validate_preferences(json.loads(saved) if isinstance(saved, str) else saved)
+            record = json.loads(saved) if isinstance(saved, str) else saved
+            if isinstance(record, dict):
+                # Recover each optional stored layout field independently.
+                # Untrusted host requests still require the full strict validation.
+                record = record.copy()
+                if "columns" in record and not _valid_columns(record["columns"]):
+                    del record["columns"]
+                if "inspectorWidth" in record and not _valid_inspector_width(
+                    record["inspectorWidth"]
+                ):
+                    del record["inspectorWidth"]
+            prefs = _validate_preferences(record)
         except (HostRequestError, ValueError):
             prefs = {"sort": "key", "descending": False}
+        prefs.setdefault("columns", list(_SORTS))
         # Read the durable keys used by v1.8, including changes after a rollback.
         grouping = self._store.get("group_by", "Key")
         modifiers = {name.casefold() for name in self._store_names("modifiers")}
         prefs.update(
-            grouping=grouping if grouping in view.GROUPINGS else "Key",
+            grouping=grouping if grouping in _GROUPINGS else "Key",
             facets={
                 "devices": sorted(set(self._store_names("device")) & set(view.DEVICES)),
                 "keys": sorted(set(self._store.get("key_filter", None) or ())),

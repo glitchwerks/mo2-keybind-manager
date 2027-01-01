@@ -10,6 +10,22 @@ See the [projection contract](shared-ui-projection.md) for the identity and
 redaction rules, and the [migration sequence](unified-ui-v2.md) for the
 subsequent host integrations in #142 and #143.
 
+## Table layout and grouping
+
+The wide table supports reordering columns with a pointer or with Alt+Left
+and Alt+Right on a focused column header (#154). The inspector divider supports
+pointer dragging and arrow keys to change its width (#155). Both choices are
+stored with the host's browsing preferences. Collapsing or opening the
+inspector keeps the chosen width. The compact layout uses the Key and Binding
+columns and an overlay inspector.
+
+Group by offers Key, Mod, Action, Context, Source, Set in and None (#158).
+Grouping and sorting operate on the displayed binding values regardless of
+the displayed column order. Key groups retain their specialized chord
+presentation. The findings summary and Add filter → Findings provide the
+issue selection controls (#156), while Binds and Sources are informational
+totals next to one another (#157).
+
 ## Shared automated verification
 
 Run these commands from the checkout with Node.js 22+ and Chrome/Chromium.
@@ -51,6 +67,12 @@ the report. Capture the report, viewport and screenshot locally.
 
 Record actual device-input checks separately from DOM-generated events. A
 passing shared scenario report confirms renderer and component behavior.
+On wide layouts in the synthetic review, reorder columns and resize the
+inspector with actual input, then collapse and reopen the inspector to check
+that its width is retained. Verify each grouping field and confirm the Binds
+and Sources totals have no selection action. Check layout preferences across
+viewer close and reopen in the packaged MO2 or Magelight viewer, where the
+host provides persistent preference storage.
 Real host actions, lifecycle and input capture are additional acceptance
 checks for #142 and #143. Preserve local reports without publishing private
 instance paths, screenshots or save details.

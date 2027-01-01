@@ -248,18 +248,222 @@ async function desktopActionSmoke(cdp) {
   assert.equal(result.notice, "Warnings reviewed.", "Native action notice displayed");
 }
 
+async function columnDragSmoke(cdp, mode) {
+  const defaultOrder = ["key", "mod", "action", "context", "source", "setIn"];
+  const expectedOrder = ["key", "action", "context", "mod", "source", "setIn"];
+  await cdp.evaluate(`(() => {
+    const snapshot = ${JSON.stringify(fixture.projection)};
+    window.tablePreferences = null;
+    window.tableController = unifiedViewer.start({mode: ${JSON.stringify(mode)}, snapshot,
+      onPreferences: value => { window.tablePreferences = value; }});
+    document.querySelector('#rows [data-row="1"]').click();
+  })()`);
+  const order = () => cdp.evaluate(`Array.from(document.querySelectorAll('thead th'), th =>
+    th.querySelector('[data-sort]').dataset.sort)`);
+  assert.deepEqual(await order(), defaultOrder);
+  const drag = await cdp.evaluate(`(() => {
+    const from = document.querySelector('th[data-column="mod"] button');
+    const to = document.querySelector('th[data-column="context"]');
+    if (!from || !to) return null;
+    const start = from.getBoundingClientRect(), end = to.getBoundingClientRect();
+    const source = {x: start.left + start.width / 2, y: start.top + start.height / 2};
+    const target = {x: end.right - 5, y: end.top + end.height / 2};
+    return from.contains(document.elementFromPoint(source.x, source.y)) &&
+      to.contains(document.elementFromPoint(target.x, target.y)) ? {source, target} : null;
+  })()`);
+  assert.ok(drag, "Table header button is a visible drag source");
+  await cdp.evaluate(`(() => {
+    window.nativeHeaderDrags = 0;
+    document.addEventListener('dragstart', event => {
+      window.nativeHeaderDrags++;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+  })()`);
+  // Ultralight cannot initiate native HTML drag and drop. Only send mouse input,
+  // suppress any native dragstart in Chromium, and require the viewer to reorder.
+  try {
+    await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", ...drag.source});
+    await cdp.send("Input.dispatchMouseEvent", {type: "mousePressed", button: "left", clickCount: 1, ...drag.source});
+    for (const distance of [3, 12, 25]) {
+      await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", button: "left", buttons: 1,
+        x: drag.source.x + distance, y: drag.source.y});
+    }
+    await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", button: "left", buttons: 1, ...drag.target});
+  } finally {
+    await cdp.send("Input.dispatchMouseEvent", {type: "mouseReleased", button: "left", clickCount: 1, ...drag.target});
+  }
+  assert.deepEqual(await order(), expectedOrder, `${mode}: pointer-only header drag reorders columns without native drag events`);
+  assert.equal(await cdp.evaluate("nativeHeaderDrags"), 0, "Column reordering never starts a native HTML drag");
+  assert.equal(await cdp.evaluate("tableController.state.sort"), "key", "Dragging a header does not trigger sorting");
+  assert.equal(await cdp.evaluate("Object.hasOwn(tablePreferences, 'inspectorWidth')"), false,
+    "Reordering columns does not lock the responsive default inspector width");
+  const outsideDrag = await cdp.evaluate(`(() => {
+    const source = document.querySelector('th[data-column="mod"] button').getBoundingClientRect();
+    const target = document.querySelector('th[data-column="action"]').getBoundingClientRect();
+    const outside = document.querySelector('#query').getBoundingClientRect();
+    const center = bounds => ({x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2});
+    return {source: center(source), target: center(target), outside: center(outside)};
+  })()`);
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", ...outsideDrag.source});
+  await cdp.send("Input.dispatchMouseEvent", {type: "mousePressed", button: "left", clickCount: 1, ...outsideDrag.source});
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", button: "left", buttons: 1, ...outsideDrag.target});
+  assert.ok(await cdp.evaluate("document.querySelector('thead .drop-before, thead .drop-after') !== null"),
+    "A pointer drag highlights a valid drop target before release");
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", button: "left", buttons: 1, ...outsideDrag.outside});
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseReleased", button: "left", clickCount: 1, ...outsideDrag.outside});
+  assert.deepEqual(await order(), expectedOrder, "Releasing outside the header row cancels the reorder");
+  assert.equal(await cdp.evaluate("tableController.state.sort"), "key", "A cancelled drag does not sort");
+  assert.equal(await cdp.evaluate("document.querySelectorAll('thead .dragging, thead .drop-before, thead .drop-after').length"), 0,
+    "A cancelled drag clears all drag decoration");
+  await cdp.evaluate(`document.addEventListener('pointerdown', event => {
+    window.headerPointer = event.pointerId;
+  }, {capture: true, once: true})`);
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", ...outsideDrag.source});
+  await cdp.send("Input.dispatchMouseEvent", {type: "mousePressed", button: "left", clickCount: 1, ...outsideDrag.source});
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", button: "left", buttons: 1, ...outsideDrag.target});
+  await cdp.evaluate(`document.querySelector('th[data-column="mod"] button').dispatchEvent(
+    new PointerEvent('pointercancel', {bubbles: true, pointerId: headerPointer, pointerType: 'mouse', isPrimary: true}))`);
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseReleased", button: "left", clickCount: 1, ...outsideDrag.target});
+  assert.deepEqual(await order(), expectedOrder, "A cancelled pointer gesture cannot reorder on release");
+  assert.equal(await cdp.evaluate("tableController.state.sort"), "key", "Pointer cancellation does not sort");
+  assert.equal(await cdp.evaluate("document.querySelectorAll('thead .dragging, thead .drop-before, thead .drop-after').length"), 0,
+    "Pointer cancellation clears drag decoration");
+  await cdp.evaluate("document.querySelector('thead [data-sort=mod]').focus()");
+  for (const [key, expected] of [
+    ["ArrowLeft", ["key", "action", "mod", "context", "source", "setIn"]],
+    ["ArrowRight", expectedOrder]
+  ]) {
+    await cdp.send("Input.dispatchKeyEvent", {type: "rawKeyDown", key, modifiers: 1});
+    await cdp.send("Input.dispatchKeyEvent", {type: "keyUp", key, modifiers: 1});
+    assert.deepEqual(await order(), expected, "Alt+Arrow reorders the focused header");
+    assert.equal(await cdp.evaluate("document.activeElement.dataset.sort"), "mod", "Reordering retains focus");
+  }
+  const row = await cdp.evaluate(`Array.from(document.querySelectorAll('#rows [data-row="1"] td'), cell =>
+    cell.dataset.column === 'key' ? cell.dataset.column : cell.title)`);
+  const first = fixture.projection.rows.find(row => row.id === 1);
+  assert.deepEqual(row, ["key", first.action, first.contextText, first.mod, first.source.kind, first.setInText],
+    "Binding cell values move with their headers");
+  await clickControl(cdp, 'thead [data-sort="action"]');
+  assert.equal(await cdp.evaluate('tableController.state.sort'), "action", "Header button still sorts");
+  return {defaultOrder, expectedOrder, order};
+}
+
+async function tableUsabilitySmoke(cdp) {
+  const {defaultOrder, expectedOrder, order} = await columnDragSmoke(cdp, "mo2");
+  const width = () => cdp.evaluate('document.querySelector("#inspector").getBoundingClientRect().width');
+  const beforeWidth = await width();
+  const grip = await cdp.evaluate(`(() => {
+    const divider = document.querySelector('#inspectorDivider');
+    if (!divider) return null;
+    const bounds = divider.getBoundingClientRect();
+    const point = {x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2};
+    return bounds.width && bounds.height && divider.contains(document.elementFromPoint(point.x, point.y)) ? point : null;
+  })()`);
+  assert.ok(grip, "Resizable inspector exposes a visible divider");
+  await cdp.evaluate(`document.querySelector('#inspectorDivider').addEventListener('pointerdown',
+    event => { window.resizePointer = event.pointerId; }, {once: true})`);
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", ...grip});
+  await cdp.send("Input.dispatchMouseEvent", {type: "mousePressed", button: "left", buttons: 1, clickCount: 1, ...grip});
+  assert.ok(await cdp.evaluate("document.querySelector('#inspectorDivider').hasPointerCapture(window.resizePointer)"),
+    "Pressing the visible inspector divider captures the pointer");
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", button: "left", buttons: 1, x: grip.x - 50, y: grip.y});
+  assert.ok(await cdp.evaluate("document.querySelector('#inspectorDivider').hasPointerCapture(window.resizePointer)"),
+    "Active resize captures the pointer even outside the divider");
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseReleased", button: "left", clickCount: 1, x: grip.x - 50, y: grip.y});
+  const resized = await width();
+  assert.ok(resized > beforeWidth + 25, `Dragging the divider should widen the inspector (${beforeWidth} -> ${resized})`);
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", x: grip.x - 100, y: grip.y});
+  assert.ok(Math.abs(await width() - resized) < 2, "Moving the released pointer does not keep resizing");
+  await clickControl(cdp, "#closeInspector");
+  assert.equal(await width(), 0, "Collapsing the inspector hides the pane");
+  await clickControl(cdp, "#inspectorToggle");
+  assert.ok(Math.abs(await width() - resized) < 2, "Reopening the inspector restores its previous width");
+  await cdp.evaluate("document.querySelector('#inspectorDivider').focus()");
+  for (const [key, expected] of [["ArrowLeft", resized + 16], ["ArrowRight", resized]]) {
+    await cdp.send("Input.dispatchKeyEvent", {type: "rawKeyDown", key});
+    await cdp.send("Input.dispatchKeyEvent", {type: "keyUp", key});
+    assert.ok(Math.abs(await width() - expected) < 2, "Arrow keys resize focused inspector divider");
+  }
+  const saved = await cdp.evaluate("tablePreferences");
+  assert.deepEqual(saved.columns, expectedOrder);
+  assert.ok(Math.abs(saved.inspectorWidth - resized) < 2, "Inspector width is saved");
+  const reopened = await cdp.evaluate(`(() => {
+    const restored = unifiedViewer.start({mode: 'mo2', snapshot: ${JSON.stringify(fixture.projection)}});
+    restored.restorePreferences(tablePreferences);
+    document.querySelector('#rows [data-row="1"]').click();
+    return document.querySelector('#inspector').getBoundingClientRect().width;
+  })()`);
+  assert.deepEqual(await order(), expectedOrder, "Column order survives reopening");
+  assert.ok(Math.abs(reopened - resized) < 2, "Inspector width survives reopening");
+  await cdp.send("Emulation.setDeviceMetricsOverride", {width: 720, height: 860, deviceScaleFactor: 1, mobile: false});
+  try {
+    await waitFor(() => cdp.evaluate("document.getElementById('app').classList.contains('is-compact')"), "compact layout after narrowing");
+    assert.deepEqual(await order(), defaultOrder, "Compact layout presents fixed columns");
+    assert.equal(await cdp.evaluate("document.getElementById('inspectorDivider').getClientRects().length"), 0,
+      "Responsive compact inspector has no divider");
+  } finally {
+    await cdp.send("Emulation.setDeviceMetricsOverride", {width: 1280, height: 860, deviceScaleFactor: 1, mobile: false});
+  }
+  await waitFor(() => cdp.evaluate("!document.getElementById('app').classList.contains('is-compact')"), "wide layout after expanding");
+  assert.deepEqual(await order(), expectedOrder, "Wide layout restores the chosen column order");
+  if (await width() === 0) await clickControl(cdp, "#inspectorToggle");
+  assert.ok(Math.abs(await width() - resized) < 2, "Wide layout restores the chosen inspector width");
+}
+
+async function inspectorProfileSwitchSmoke(cdp) {
+  const snapshot = fixture.projection;
+  const alternate = {...snapshot, profile: "Other synthetic resize profile", generation: snapshot.generation + 1};
+  await cdp.evaluate(`(() => {
+    const snapshot = ${JSON.stringify(snapshot)}, alternate = ${JSON.stringify(alternate)};
+    window.resizePreferences = new Map([[snapshot.profile, {inspectorWidth: 360}],
+      [alternate.profile, {inspectorWidth: 500}]]);
+    unifiedViewer.start({mode: 'game', snapshot,
+      readPreferences: profile => resizePreferences.get(profile),
+      onPreferences: (saved, profile) => resizePreferences.set(profile, saved),
+      refresh: () => new Promise(resolve => { window.finishProfileRefresh = () => resolve(alternate); })});
+    document.getElementById('refresh').click();
+  })()`);
+  const width = () => cdp.evaluate(`document.getElementById('inspector').getBoundingClientRect().width`);
+  const grip = await cdp.evaluate(`(() => {
+    const bounds = document.getElementById('inspectorDivider').getBoundingClientRect();
+    return {x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2};
+  })()`);
+  assert.ok(Math.abs(await width() - 360) < 2, "Starting profile restores its inspector width");
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", ...grip});
+  await cdp.send("Input.dispatchMouseEvent", {type: "mousePressed", button: "left", clickCount: 1, ...grip});
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", button: "left", buttons: 1, x: grip.x - 40, y: grip.y});
+  const previousWidth = await width();
+  assert.ok(Math.abs(previousWidth - 400) < 2, "Divider drag changes the original profile width");
+  await cdp.evaluate("finishProfileRefresh()");
+  await waitFor(async () => Math.abs(await width() - 500) < 2, "refresh loads the new profile width");
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", button: "left", buttons: 1, x: grip.x - 80, y: grip.y});
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseReleased", button: "left", clickCount: 1, x: grip.x - 80, y: grip.y});
+  const saved = await cdp.evaluate(`({old: resizePreferences.get(${JSON.stringify(snapshot.profile)}).inspectorWidth,
+    current: resizePreferences.get(${JSON.stringify(alternate.profile)}).inspectorWidth})`);
+  assert.ok(Math.abs(await width() - 500) < 2, "Old drag cannot resize the newly loaded profile");
+  assert.equal(saved.current, 500, "Old drag cannot overwrite the new profile's saved width");
+  assert.ok(Math.abs(saved.old - previousWidth) < 2, "Profile switch saves the old drag width to the original profile");
+  assert.equal(await cdp.evaluate("document.getElementById('workspace').classList.contains('resizing')"), false,
+    "Profile switch ends the active inspector drag");
+}
+
 async function gameStateSmoke(cdp) {
   const result = await cdp.evaluate(`(async () => {
     const snapshot = ${JSON.stringify(fixture.projection)};
     const alternate = {...snapshot, profile: 'Other synthetic profile', generation: snapshot.generation + 1};
+    const columns = ['mod', 'action', 'key', 'context', 'setIn', 'source'];
     const preferences = new Map([[snapshot.profile, {grouping: 'Mod', sort: 'action', descending: true,
-      query: 'mod:STRASSE', facets: {devices: []}}]]);
+      columns, inspectorWidth: 430, query: 'mod:STRASSE', issues: true, facets: {devices: []}}]]);
     let response = alternate, failure = null;
     const controller = unifiedViewer.start({mode: 'game', snapshot,
       readPreferences: profile => preferences.get(profile),
       onPreferences: (saved, profile) => preferences.set(profile, saved),
       refresh: async () => { if (failure) throw failure; return response; }});
-    const restored = controller.state.group === 'Mod' && controller.state.query === 'mod:STRASSE';
+    const order = () => [...document.querySelectorAll('thead [data-sort]')].map(el => el.dataset.sort).join(',');
+    const restored = controller.state.group === 'Mod' && controller.state.query === 'mod:STRASSE' &&
+      order() === columns.join(',') && Math.abs(document.getElementById('inspector').getBoundingClientRect().width - 430) < 2;
+    const oldIssuesIgnored = [...document.querySelectorAll('#rows [data-row]')].map(row => Number(row.dataset.row)).sort().join(',') === '20,21';
     const input = document.getElementById('query');
     input.value = 'key:f'; input.dispatchEvent(new Event('input', {bubbles:true}));
     const persisted = preferences.get(snapshot.profile).query === 'key:f';
@@ -268,13 +472,17 @@ async function gameStateSmoke(cdp) {
       await new Promise(resolve => setTimeout(resolve, 30));
     };
     await refresh();
-    const isolated = controller.state.query === '' && controller.state.group === 'Key';
+    const isolated = controller.state.query === '' && controller.state.group === 'Key' &&
+      order() === 'key,mod,action,context,source,setIn';
+    input.value = 'key:a'; input.dispatchEvent(new Event('input', {bubbles:true}));
+    const responsiveDefault = preferences.get(alternate.profile).query === 'key:a' &&
+      !Object.hasOwn(preferences.get(alternate.profile), 'inspectorWidth');
     response = {projection: snapshot, legacy: {coverage: snapshot.snapshot.coverage,
       generatedUtc: snapshot.generatedUtc, notice: 'Legacy exporter. Full analysis unavailable.'}};
     await refresh();
-    const legacy = document.getElementById('issuesOnly').hidden &&
+    const legacy = !document.getElementById('issuesOnly') &&
       !document.querySelector('[data-finding]') && document.getElementById('snapshotStatus').textContent.includes('Legacy exporter') &&
-      controller.state.query === 'key:f';
+      controller.state.query === 'key:f' && order() === columns.join(',');
     document.getElementById('reset').click();
     document.querySelector('[data-row]').click();
     const reducedInspector = document.getElementById('inspectorContent').textContent.includes('source layers are unavailable');
@@ -292,7 +500,7 @@ async function gameStateSmoke(cdp) {
       !document.getElementById('workspace').classList.contains('pinned');
     failure = null; response = snapshot;
     await refresh();
-    const recovered = !document.getElementById('issuesOnly').hidden && Boolean(document.querySelector('[data-finding]'));
+    const recovered = !document.getElementById('issuesOnly') && Boolean(document.querySelector('[data-finding]'));
     const recoveredScope = !scopePanel.hidden && Boolean(scopeTree.querySelector('[data-option]'));
     const first = document.querySelector('[data-row]');
     const last = Array.from(document.querySelectorAll('[data-row]')).at(-1);
@@ -300,10 +508,10 @@ async function gameStateSmoke(cdp) {
     response = {...snapshot, publicationId: '1'.repeat(32)};
     await refresh();
     const reselected = controller.state.selected === Number(first.dataset.row);
-    return {restored, persisted, isolated, legacy, reducedInspector, pinnedBefore, cleared, clearedScope,
+    return {restored, oldIssuesIgnored, persisted, isolated, responsiveDefault, legacy, reducedInspector, pinnedBefore, cleared, clearedScope,
       recovered, recoveredScope, reselected};
   })()`);
-  assert.deepEqual(result, {restored: true, persisted: true, isolated: true, legacy: true,
+  assert.deepEqual(result, {restored: true, oldIssuesIgnored: true, persisted: true, isolated: true, responsiveDefault: true, legacy: true,
     reducedInspector: true, pinnedBefore: true, cleared: true, clearedScope: true, recovered: true,
     recoveredScope: true, reselected: true}, "Game preferences and reduced/unavailable snapshot behavior");
 }
@@ -345,8 +553,20 @@ test("shared browsing DOM in real Chromium across hosts and viewport sizes", { t
           assert.ok(result.metrics.fonts.some(face => face.family === family && face.status === "loaded"), `${family} font not loaded`);
         }
         await nativeInputSmoke(cdp);
-        if (mode === "mo2" && width === 1280) await desktopActionSmoke(cdp);
-        if (mode === "game" && width === 1920) await gameStateSmoke(cdp);
+        if (mode === "mo2" && width === 1280) {
+          await tableUsabilitySmoke(cdp);
+          await desktopActionSmoke(cdp);
+        }
+        if (mode === "game" && width === 1920) {
+          const {expectedOrder, order} = await columnDragSmoke(cdp, mode);
+          await cdp.evaluate(`(() => {
+            unifiedViewer.start({mode: 'game', snapshot: ${JSON.stringify(fixture.projection)},
+              readPreferences: () => tablePreferences});
+          })()`);
+          assert.deepEqual(await order(), expectedOrder, "In-game column order survives reopening");
+          await inspectorProfileSwitchSmoke(cdp);
+          await gameStateSmoke(cdp);
+        }
         assert.deepEqual(cdp.errors, [], "Uncaught browser exceptions");
         context.diagnostic(`${result.passedCount}/${result.total} checks, ${JSON.stringify(result.metrics)}`);
       });

@@ -1,5 +1,6 @@
 """Exercise the desktop scanner through stamped native requests."""
 
+import json
 import os
 import unittest
 from contextlib import nullcontext
@@ -159,12 +160,75 @@ class TestSharedDialog(unittest.TestCase):
         prefs = env["preferences"]
         self.assertEqual(prefs["grouping"], "Mod")
         self.assertEqual(prefs["facets"]["devices"], ["Mouse"])
+        self.assertNotIn("inspectorWidth", prefs)
         prefs["grouping"] = "None"
         dialog.web.dispatch(self.request(env, "saveBrowsePreferences", preferences=prefs))
         dialog.reject()
         self.assertEqual(store.data["group_by"], "None")
         reopened = self.open(store)
-        self.assertEqual(reopened.web.messages[-1]["preferences"]["grouping"], "None")
+        restored = reopened.web.messages[-1]["preferences"]
+        self.assertEqual(restored["grouping"], "None")
+        self.assertNotIn("inspectorWidth", restored)
+
+    def test_table_preferences_round_trip_and_validate(self):
+        store = MemoryStore()
+        dialog = self.open(store)
+        env = dialog.web.messages[-1]
+        prefs = env["preferences"]
+        old_prefs = {key: prefs[key] for key in ("grouping", "sort", "descending", "facets")}
+        dialog.web.dispatch(
+            self.request(env, "saveBrowsePreferences", id="legacy-prefs", preferences=old_prefs)
+        )
+        order = ["action", "mod", "key", "source", "context", "setIn"]
+        prefs.update(grouping="Context", columns=order, inspectorWidth=416)
+        dialog.web.dispatch(self.request(env, "saveBrowsePreferences", preferences=prefs))
+        for index, invalid in enumerate(({"columns": ["key"] * 6}, {"inspectorWidth": -1})):
+            with self.subTest(invalid=invalid), self.assertRaises(HostRequestError):
+                dialog.web.dispatch(
+                    self.request(
+                        env,
+                        "saveBrowsePreferences",
+                        id=f"invalid-{index}",
+                        preferences={**prefs, **invalid},
+                    )
+                )
+        dialog.reject()
+        reopened = self.open(store)
+        restored = reopened.web.messages[-1]["preferences"]
+        self.assertEqual(restored["grouping"], "Context")
+        self.assertEqual(restored["columns"], order)
+        self.assertEqual(restored["inspectorWidth"], 416)
+
+    def test_invalid_stored_layout_preserves_valid_sibling_preferences(self):
+        order = ["action", "mod", "key", "source", "context", "setIn"]
+        defaults = ["key", "mod", "action", "context", "source", "setIn"]
+        dialog = self.open()
+        saved = {
+            **dialog.web.messages[-1]["preferences"],
+            "sort": "action",
+            "descending": True,
+            "columns": order,
+            "inspectorWidth": 416,
+        }
+        dialog.reject()
+        cases = (
+            ({"columns": ["key"] * 6}, defaults, 416),
+            ({"inspectorWidth": -1}, order, None),
+            ({"columns": ["key"] * 6, "inspectorWidth": -1}, defaults, None),
+        )
+        for invalid, expected_columns, expected_width in cases:
+            with self.subTest(invalid=invalid):
+                store = MemoryStore({"shared_browse_preferences": json.dumps({**saved, **invalid})})
+                reopened = self.open(store)
+                restored = reopened.web.messages[-1]["preferences"]
+                self.assertEqual(restored["sort"], "action")
+                self.assertTrue(restored["descending"])
+                self.assertEqual(restored["columns"], expected_columns)
+                if expected_width is None:
+                    self.assertNotIn("inspectorWidth", restored)
+                else:
+                    self.assertEqual(restored["inspectorWidth"], expected_width)
+                reopened.reject()
 
     def test_partial_shared_construction_releases_parented_dialog(self):
         for failure in ("preferences", "web host", "profile timer"):

@@ -101,7 +101,7 @@ async function gameAdapterSmoke(cdp, profile, waitFor) {
     `document.querySelectorAll('[data-row]').length === ${fixture.legacy.binds.length} &&
     document.getElementById('snapshotStatus').textContent.includes('legacy snapshot')`, "committed legacy fallback");
   const reduced = await cdp.evaluate(`document.querySelector('[data-row]').click(); ({
-    metrics: !document.querySelector('[data-finding]') && document.getElementById('issuesOnly').hidden,
+    metrics: !document.querySelector('[data-finding]') && !document.getElementById('issuesOnly'),
     coverage: document.getElementById('coverageText').textContent,
     inspector: document.getElementById('inspectorContent').textContent,
     profile: document.getElementById('profile').textContent,
