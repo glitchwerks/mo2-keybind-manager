@@ -27,7 +27,7 @@ class MemberQuery:
     ``form`` is a resolved, save-local full or light FormID. An auto-property
     uses its backing member (for example ``::PresetKey_var``). The caller
     establishes the binding semantics and the identity of the target form.
-    An optional type selects an exact String or object reference. An Int[]
+    An optional type selects an exact Bool, String or object reference. An Int[]
     query additionally requires a literal, zero-based ``array_index``.
     """
 
@@ -40,7 +40,7 @@ class MemberQuery:
 
 
 class MemberIssue(StrEnum):
-    """Why an exact query could not establish a saved integer."""
+    """Why an exact query could not establish a saved member value."""
 
     MISSING_SCRIPT = "missing_script"
     AMBIGUOUS_SCRIPT = "ambiguous_script"
@@ -307,7 +307,7 @@ def _member_slots(
                 and 0 <= query.array_index < LIMIT // 5
             )
             valid_scalar = query.array_index is None and (
-                expected in (b"int", b"string") or len(scripts.get(expected, [])) == 1
+                expected in (b"int", b"bool", b"string") or len(scripts.get(expected, [])) == 1
             )
             if field_type != expected or not (valid_array or valid_scalar):
                 reason = (
@@ -418,7 +418,7 @@ def _value(
         raise ValueError("invalid Papyrus variable string index")
     if selected and kind == 3:
         return kind, int.from_bytes(reader.take(4), "little", signed=True)
-    if selected and kind == 2:
+    if selected and kind in (2, 5):
         return kind, reader.uint()
     if selected and kind == 1:
         return kind, (reader.uint(), int.from_bytes(reader.take(8), "little"))
@@ -450,6 +450,12 @@ def _typed_value(
             if kind == 3 and type(raw) is int
             else MemberResult(reason=MemberIssue.NON_INTEGER)
         )
+    if expected == b"bool":
+        if kind != 5:
+            return MemberResult(reason=MemberIssue.TYPE_MISMATCH)
+        if type(raw) is not int or raw not in (0, 1):
+            return MemberResult(reason=MemberIssue.INVALID_DATA)
+        return MemberResult(value=raw)
     if expected == b"string":
         if kind == 2 and type(raw) is int and originals is not None and raw < len(originals):
             try:
@@ -646,12 +652,13 @@ def validate_papyrus(save: Save) -> None:
 def read_typed_members(
     save: Save, queries: Iterable[MemberQuery]
 ) -> dict[MemberQuery, MemberResult]:
-    """Resolve exact Int/String members, Int array elements and static references.
+    """Resolve exact Int/Bool/String members, Int array elements and static references.
 
     Only static forms are supported. Unknown member values remain unresolved;
     malformed serialized data invalidates the batch, including earlier reads.
     Object references require the declared and serialized script type to match
-    the target header exactly. Raw values have no inferred keybind semantics.
+    the target header exactly. Bool values are canonical integers (0 or 1).
+    Raw values have no inferred keybind semantics.
     """
     unique = tuple(dict.fromkeys(queries))
     if not unique:

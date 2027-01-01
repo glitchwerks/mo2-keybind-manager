@@ -5,6 +5,11 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- Read SkyrimNet's native hotkey configuration and select the active hotkey
+  system using the saved mode flag (#159).
+
 ## [2.0.0] - 2027-01-01
 
 ### Added

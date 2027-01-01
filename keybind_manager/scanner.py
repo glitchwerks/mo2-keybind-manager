@@ -11,6 +11,7 @@ import os
 import re
 
 from . import conflicts, handlers
+from .handlers import skyrimnet
 from .keycodes import chord_label
 from .model import BindStatus, Keybind, ScanResult, SetIn, Severity
 from .parsers import PARSERS, save_bound
@@ -68,8 +69,11 @@ def scan(
     parsers = PARSERS if generic_sources else parsers
     binds, warnings, cant_read = [], [], []
     enabled = handlers.active(vfs, warnings)
+    skyrimnet_mode = skyrimnet.detect(vfs, save_path, warnings)
     if save_path:
-        other_source = any(handler.READS_SAVE for handler, _ in enabled)
+        other_source = skyrimnet_mode is not None or any(
+            handler.READS_SAVE for handler, _ in enabled
+        )
         parsers = [*parsers, SaveKeysParser(save_path, profile, other_save_source=other_source)]
     frameworks = load_frameworks() if frameworks is None else frameworks
     contexts = load_contexts() if contexts is None else contexts
@@ -91,7 +95,8 @@ def scan(
         if generic_sources:
             candidates = {c.mod for c in cant_read if c.reason == save_bound.REASON}
             try:
-                generic = scan_generic_saved(vfs, save_path, profile, candidates, binds)
+                existing = skyrimnet_mode.generic_existing(binds) if skyrimnet_mode else binds
+                generic = scan_generic_saved(vfs, save_path, profile, candidates, existing)
             except Exception as exc:  # noqa: BLE001 - an optional source must not sink the scan
                 warnings.append(
                     f"Generic saved keymaps: failed ({type(exc).__name__}: {read_error(exc)})"
@@ -136,6 +141,8 @@ def scan(
                         if partial not in updated:
                             updated.append(partial)
                 cant_read = updated
+    if skyrimnet_mode:
+        binds, cant_read = skyrimnet_mode.select(binds, cant_read)
     # Even an excluded handler owner can change another mod's control map.
     # Apply the same exclusions and context rules to all resulting rows.
     effective = handlers.apply(enabled, binds, warnings, cant_read, save_path, profile)

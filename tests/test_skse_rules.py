@@ -25,6 +25,8 @@ UPSCALER_INI = (
     "[Menu]\nmFontSize = 24\n"
 )
 UPSCALER = f"mods/Skyrim Upscaler/{P}/SkyrimUpscaler.ini"
+SKYRIMNET_DLL = f"{P}/SkyrimNet.dll"
+SKYRIMNET_CONFIG = f"{P}/SkyrimNet/config/Hotkey.yaml"
 
 # (mod folder, file, content, {action: expected key label or status})
 CASES = [
@@ -171,6 +173,50 @@ CASES = [
             "Toggle menu": chord_label(0xCF, set()),
         },
     ),
+    (
+        "SkyrimNet",
+        "SkyrimNet/config/Hotkey.yaml",
+        "toggleGlobalAI: -1\n"
+        "toggleGameMaster: -1\n"
+        "recordSpeech: 65\n"
+        "textInput: 1\n"
+        "voiceThought: -1\n"
+        "voiceDialogueTransform: -1\n"
+        "toggleContinuousMode: -1\n"
+        "toggleWorldEventReactions: -1\n"
+        "voiceDirectInput: -1\n"
+        "continueNarration: -1\n"
+        "wheelMenu: 66\n"
+        "toggleWhisperMode: -1\n"
+        "toggleOpenMic: -1\n"
+        "captureCrosshair: -1\n"
+        "generateDiaryBio: -1\n"
+        "interruptDialogue: -1\n"
+        "toggleDashboard: -1\n"
+        "dialogueChoice: -1\n"
+        "openLabelPanel: -1\n",
+        {
+            "Toggle Global AI": BindStatus.UNBOUND,
+            "Toggle GameMaster": BindStatus.UNBOUND,
+            "Voice Recording": "A",
+            "Text Input": "Left Mouse",
+            "Voice Thought": BindStatus.UNBOUND,
+            "Voice Dialogue Transform": BindStatus.UNBOUND,
+            "Toggle Continuous Mode": BindStatus.UNBOUND,
+            "Toggle World Events": BindStatus.UNBOUND,
+            "Voice Direct Input": BindStatus.UNBOUND,
+            "Continue Narration": BindStatus.UNBOUND,
+            "Wheel Menu": "B",
+            "Toggle Whisper Mode": BindStatus.UNBOUND,
+            "Toggle Open Mic": BindStatus.UNBOUND,
+            "Capture Target (Hold: Player)": BindStatus.UNBOUND,
+            "Generate Diary & Bio": BindStatus.UNBOUND,
+            "Interrupt Dialogue": BindStatus.UNBOUND,
+            "Open Dashboard": BindStatus.UNBOUND,
+            "Dialogue Choice": BindStatus.UNBOUND,
+            "Open Label Panel": BindStatus.UNBOUND,
+        },
+    ),
 ]
 
 
@@ -188,6 +234,7 @@ class TestEveryRule(unittest.TestCase):
 
     def test_cases(self):
         files = {f"mods/{mod}/{P}/{name}": text for mod, name, text, _ in CASES}
+        files[f"mods/SkyrimNet/{SKYRIMNET_DLL}"] = ""
         with TempTree(files) as root:
             r = SkseRulesParser().parse(DirVfs(root))
         self.assertEqual(r.warnings, [])
@@ -200,6 +247,81 @@ class TestBehaviour(unittest.TestCase):
     def parse(self, files, priority=None):
         with TempTree(files) as root:
             return SkseRulesParser().parse(DirVfs(root, priority)), root
+
+    def test_skyrimnet_overwrite_only_owner_and_source_location(self):
+        r, _ = self.parse(
+            {
+                f"mods/Native Owner/{SKYRIMNET_DLL}": "",
+                f"overwrite/{SKYRIMNET_CONFIG}": "# Native keys\nrecordSpeech:  65 # A\n",
+            }
+        )
+        self.assertEqual(r.warnings, [])
+        (b,) = r.binds
+        self.assertEqual((b.mod, outcome(b)), ("Native Owner", "A"))
+        self.assertEqual((b.source.set_in, b.source.origin), (SetIn.OVERWRITE, "Overwrite"))
+        self.assertEqual((b.source.setting, b.source.raw_value), ("recordSpeech", "65"))
+        self.assertEqual((b.source.line, b.source.column), (2, 16))
+
+    def test_skyrimnet_stale_config_without_dll_is_ignored(self):
+        r, _ = self.parse({f"overwrite/{SKYRIMNET_CONFIG}": "recordSpeech: 65\n"})
+        self.assertEqual(r.binds, [])
+        self.assertEqual(r.warnings, [])
+
+    def test_skyrimnet_winner_clear_preserves_lower_source(self):
+        r, _ = self.parse(
+            {
+                f"mods/SkyrimNet/{SKYRIMNET_DLL}": "",
+                f"mods/SkyrimNet/{SKYRIMNET_CONFIG}": "recordSpeech: 65\nwheelMenu: 66\n",
+                f"overwrite/{SKYRIMNET_CONFIG}": "recordSpeech: -1\n",
+            }
+        )
+        self.assertEqual(r.warnings, [])
+        (b,) = r.binds
+        self.assertEqual(b.status, BindStatus.UNBOUND)
+        self.assertEqual(b.source.origin, "Overwrite")
+        self.assertEqual([layer.raw_value for layer in b.layers], ["65"])
+
+    def test_skyrimnet_malformed_yaml_winner_shadows_lower_copy(self):
+        for bad in (
+            "recordSpeech: [65]\n",
+            "  recordSpeech: 65\n",
+            "recordSpeech: 65\nrecordSpeech: 66\n",
+        ):
+            with self.subTest(bad=bad):
+                r, _ = self.parse(
+                    {
+                        f"mods/SkyrimNet/{SKYRIMNET_DLL}": "",
+                        f"mods/SkyrimNet/{SKYRIMNET_CONFIG}": "recordSpeech: 65\n",
+                        f"overwrite/{SKYRIMNET_CONFIG}": bad,
+                    }
+                )
+                self.assertEqual(r.binds, [])
+                self.assertEqual(len(r.warnings), 1)
+                self.assertIn("YAML", r.warnings[0])
+
+    def test_skyrimnet_unmapped_vk_warns_and_case_is_exact(self):
+        r, _ = self.parse(
+            {
+                f"mods/SkyrimNet/{SKYRIMNET_DLL}": "",
+                f"overwrite/{SKYRIMNET_CONFIG}": "recordSpeech: 300\nWheelMenu: 65\ntextInput: 2\n",
+            }
+        )
+        self.assertEqual([outcome(b) for b in r.binds], ["Right Mouse"])
+        self.assertEqual(len(r.warnings), 1)
+        self.assertIn("recordSpeech", r.warnings[0])
+
+    def test_skyrimnet_conditional_native_action_does_not_count(self):
+        r, _ = self.parse(
+            {
+                f"mods/SkyrimNet/{SKYRIMNET_DLL}": "",
+                f"overwrite/{SKYRIMNET_CONFIG}": "openLabelPanel: 65\n",
+            }
+        )
+        (b,) = r.binds
+        self.assertEqual(outcome(b), "A")
+        self.assertEqual(b.status, BindStatus.UNCONFIRMED)
+        self.assertFalse(b.counts)
+        self.assertTrue(b.behavior_note)
 
     def test_line_column_and_set_in(self):
         r, _ = self.parse({f"mods/TK Dodge RE/{P}/TK Dodge RE.ini": "[Main]\n\nDodgeHotkey = 16\n"})

@@ -239,6 +239,39 @@ class TestPapyrusMembers(unittest.TestCase):
         self.assertIsNone(results[wrong_type].value)
         self.assertIsNotNone(results[wrong_type].reason)
 
+    def test_saved_boolean_resolves_both_canonical_values(self):
+        definitions = [("Menu", "", [("::Mode_var", "Bool")])]
+        mode = save_keys.MemberQuery(FORM, "Menu", "Menu", "::Mode_var", "Bool")
+        for value in (0, 1):
+            with self.subTest(value=value):
+                saved = papyrus_save(definitions, [(10, "Menu", 1)], [(10, [(5, value)])])
+                result = save_keys.read_typed_members(saved, [mode])[mode]
+                self.assertEqual(result.value, value)
+                self.assertIsNone(result.reason)
+
+    def test_saved_boolean_requires_boolean_declaration_and_serialized_type(self):
+        mode = save_keys.MemberQuery(FORM, "Menu", "Menu", "::Mode_var", "Bool")
+        for declared, stored in (("Int", 5), ("Bool", 3), ("Bool", 4)):
+            with self.subTest(declared=declared, stored=stored):
+                saved = papyrus_save(
+                    [("Menu", "", [("::Mode_var", declared)])],
+                    [(10, "Menu", 1)],
+                    [(10, [(stored, 1)])],
+                )
+                result = save_keys.read_typed_members(saved, [mode])[mode]
+                self.assertIsNone(result.value)
+                self.assertEqual(result.reason, save_keys.MemberIssue.TYPE_MISMATCH)
+
+    def test_saved_boolean_rejects_noncanonical_payload(self):
+        definitions = [("Menu", "", [("::Mode_var", "Bool")])]
+        mode = save_keys.MemberQuery(FORM, "Menu", "Menu", "::Mode_var", "Bool")
+        for value in (-1, 2, 256):
+            with self.subTest(value=value):
+                saved = papyrus_save(definitions, [(10, "Menu", 1)], [(10, [(5, value)])])
+                result = save_keys.read_typed_members(saved, [mode])[mode]
+                self.assertIsNone(result.value)
+                self.assertEqual(result.reason, save_keys.MemberIssue.INVALID_DATA)
+
     def test_static_script_forms_match_exact_names_and_retain_multiple_forms(self):
         result = save_keys.script_static_forms(
             example_save(), ["Leaf", "leaf", "Separate", "Base", "Missing"]

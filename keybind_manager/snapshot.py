@@ -35,6 +35,7 @@ FOLDERS = (
     ("Interface/Translations", "*.txt"),
     ("Interface/Controls/PC", "*"),
     ("SKSE/Plugins", "*"),
+    ("SKSE/Plugins/SkyrimNet/config", "Hotkey.yaml"),
     ("Scripts", "*.pex"),
 )
 # Folders whose subfolder names are kept; each subfolder's files are kept too.

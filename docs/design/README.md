@@ -90,6 +90,10 @@ recovered controls keep a partial coverage limitation. Helper limitations
 track unresolved declared controls. See [offline key discovery](generic-key-discovery.md)
 and issue [#103](https://github.com/glitchwerks/mo2-keybind-manager/issues/103).
 
+SkyrimNet uses native VK-coded YAML settings or saved Papyrus hotkeys. Its
+saved Boolean mode flag determines which set is eligible for conflict checks
+when the selected save establishes the mode (#159).
+
 ### Behavior handlers and conflict checks
 
 1. [Handlers](../../keybind_manager/handlers/__init__.py) detect the winning DLL
