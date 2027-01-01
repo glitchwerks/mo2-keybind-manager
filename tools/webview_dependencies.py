@@ -4,11 +4,17 @@ import argparse
 import hashlib
 import io
 import json
+import os
 import tarfile
+import tempfile
+import urllib.request
 import zipfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from keybind_manager.webview_dependencies import VARIANTS, RuntimeVariant
+
+MAX_VENDOR_BYTES = 32 * 1024 * 1024
 
 
 def verified_bytes(data: bytes, digest: str, description: str) -> bytes:
@@ -16,6 +22,85 @@ def verified_bytes(data: bytes, digest: str, description: str) -> bytes:
     if hashlib.sha256(data).hexdigest() != digest:
         raise ValueError(f"Unexpected SHA-256: {description}")
     return data
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Only request the exact pinned URL, even when a server sends a redirect."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _cache_input(cache: Path, url: str, digest: str, *, offline: bool) -> Path:
+    """Reuse a verified archive or publish a complete, verified vendor download."""
+    parts = urlsplit(url)
+    if parts.scheme != "https" or not parts.netloc:
+        raise ValueError("Vendor input must use HTTPS")
+    path = cache / Path(parts.path).name
+    if path.is_symlink() or path.resolve() != Path(os.path.abspath(path)):
+        raise ValueError(f"Linked vendor cache input: {path}")
+    if path.exists():
+        if not path.is_file():
+            raise ValueError(f"Vendor cache input is not a regular file: {path}")
+        verified_bytes(path.read_bytes(), digest, path.name)
+        return path
+    if offline:
+        raise FileNotFoundError(f"Missing vendor cache input: {path}")
+
+    opener = urllib.request.build_opener(_NoRedirect())
+    with opener.open(url, timeout=60) as response:
+        data = response.read(MAX_VENDOR_BYTES + 1)
+    if len(data) > MAX_VENDOR_BYTES:
+        raise ValueError(f"Vendor archive exceeds the download limit: {path.name}")
+    verified_bytes(data, digest, path.name)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=cache, prefix=".download-", delete=False) as handle:
+            temporary = Path(handle.name)
+            handle.write(data)
+        # Windows rename and POSIX hard-link publication both fail if the
+        # destination exists. Concurrent downloads never replace a cache input.
+        if os.name == "nt":
+            temporary.rename(path)
+        else:
+            os.link(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    return path
+
+
+def vendor_inputs(
+    variant: RuntimeVariant, cache: Path, *, offline: bool = False
+) -> tuple[Path, ...]:
+    """Get the three pinned archive inputs, in wheel/source/Python order."""
+    if cache.is_symlink() or cache.resolve() != Path(os.path.abspath(cache)):
+        raise ValueError(f"Linked vendor cache directory: {cache}")
+    if not offline:
+        cache.mkdir(parents=True, exist_ok=True)
+    if not cache.is_dir():
+        raise FileNotFoundError(f"Missing vendor cache directory: {cache}")
+    return tuple(
+        _cache_input(cache, url, digest, offline=offline)
+        for url, digest in (
+            (variant.wheel_url, variant.wheel_sha256),
+            (variant.sdist_url, variant.sdist_sha256),
+            (variant.python_zip_url, variant.python_zip_sha256),
+        )
+    )
+
+
+def _validate_destinations(output: Path, archive_output: Path | None) -> None:
+    destinations = [output]
+    if archive_output is not None:
+        destinations.append(archive_output)
+        if archive_output.resolve().is_relative_to(output.resolve()):
+            raise ValueError("Archive destination must be outside the bundle directory")
+    for destination in destinations:
+        if destination.exists() or destination.is_symlink():
+            raise FileExistsError(destination)
+        if not destination.parent.is_dir():
+            raise FileNotFoundError(destination.parent)
 
 
 def build_bundle(
@@ -28,16 +113,7 @@ def build_bundle(
     archive_output: Path | None = None,
 ) -> None:
     """Prepare a new local support bundle and optional deterministic ZIP."""
-    destinations = [output]
-    if archive_output is not None:
-        destinations.append(archive_output)
-        if archive_output.resolve().is_relative_to(output.resolve()):
-            raise ValueError("Archive destination must be outside the bundle directory")
-    for destination in destinations:
-        if destination.exists() or destination.is_symlink():
-            raise FileExistsError(destination)
-        if not destination.parent.is_dir():
-            raise FileNotFoundError(destination.parent)
+    _validate_destinations(output, archive_output)
 
     wheel_data = verified_bytes(wheel.read_bytes(), variant.wheel_sha256, "PyQt WebEngine wheel")
     python_data = verified_bytes(
@@ -112,18 +188,35 @@ def build_bundle(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mo2-version", choices=VARIANTS, required=True)
-    parser.add_argument("--wheel", type=Path, required=True)
-    parser.add_argument("--sdist", type=Path, required=True)
-    parser.add_argument("--python-zip", type=Path, required=True)
+    parser.add_argument("--wheel", type=Path)
+    parser.add_argument("--sdist", type=Path)
+    parser.add_argument("--python-zip", type=Path)
+    parser.add_argument("--vendor-cache", type=Path, help="Reuse or fetch pinned vendor archives")
+    parser.add_argument("--offline", action="store_true", help="Require already cached archives")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--archive-output", type=Path)
     args = parser.parse_args()
+    explicit = (args.wheel, args.sdist, args.python_zip)
+    if args.vendor_cache is not None:
+        if any(value is not None for value in explicit):
+            parser.error("--vendor-cache cannot be combined with explicit archive paths")
+    elif args.offline or not all(value is not None for value in explicit):
+        parser.error("Specify --vendor-cache or all of --wheel, --sdist and --python-zip")
+
+    _validate_destinations(args.output, args.archive_output)
+    variant = VARIANTS[args.mo2_version]
+    if args.vendor_cache is not None:
+        if args.vendor_cache.resolve().is_relative_to(args.output.resolve()):
+            parser.error("Vendor cache must be outside the new bundle directory")
+        wheel, sdist, python_zip = vendor_inputs(variant, args.vendor_cache, offline=args.offline)
+    else:
+        wheel, sdist, python_zip = explicit
     build_bundle(
-        VARIANTS[args.mo2_version],
-        args.wheel,
-        args.python_zip,
+        variant,
+        wheel,
+        python_zip,
         args.output,
-        sdist=args.sdist,
+        sdist=sdist,
         archive_output=args.archive_output,
     )
     print(f"Verified local WebEngine inputs: {args.output}")

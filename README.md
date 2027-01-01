@@ -62,7 +62,7 @@ them to one key table, and shows where the same key is claimed twice.
 ## Install
 
 The current development branch uses the shared WebView and requires a matching
-local support bundle for MO2 2.5.0 or 2.5.2. [Prepare and configure the bundle](#shared-desktop-integration-142)
+local support bundle for MO2 2.5.0 or 2.5.2. [Prepare and configure the bundle](docs/webview-support-setup.md)
 before opening the development build. The published v1.8.0 release uses MO2
 2.5 or later (PyQt6). Download the ZIPs you need from
 [Releases](https://github.com/glitchwerks/mo2-keybind-manager/releases).
@@ -432,10 +432,12 @@ describes the portable synthetic host review and the MO2/Magelight checks.
 ### Shared desktop integration (#142)
 
 To use the shared interface inside a supported MO2 2.5-series installation,
-prepare the matching local support bundle as described in the
-[WebView guide](docs/design/mo2-webview-prototype.md). In MO2's Keybind Manager
-plugin settings, set `webview_support` to its absolute extracted directory
-and restart MO2. Open Keybind Manager from Tools. The shared viewer is the
+follow the [local support setup guide](docs/webview-support-setup.md). Build the
+source-only preparation ZIP with `python -m tools.package_support`, or run the
+preparation tool from the checkout. Its `--vendor-cache` mode downloads the
+exact pinned upstream archives and `--offline` uses existing verified inputs.
+In MO2's Keybind Manager plugin settings, set `webview_support` to the absolute
+prepared directory and restart MO2. Open Keybind Manager from Tools. The shared viewer is the
 desktop interface. If support is unavailable, Keybind Manager reports the
 configuration problem. A renderer failure after opening offers Retry and Close.
 

@@ -62,9 +62,12 @@ Other runtime combinations fail qualification instead of using an unmatched
 binary. The older host uses the matching official CPython 3.11.5 Windows
 embeddable archive and PyQt6-WebEngine 6.5.0 wheel from PyPI.
 
-Both variants can build a small optional support artifact from downloaded
-vendor inputs, without installing extra Qt packages in MO2. Use
-`tools/webview_dependencies.py` for the exact URLs and hashes, then run:
+Both variants can build a small local support artifact from downloaded vendor
+inputs, without installing extra Qt packages in MO2. The exact URLs and
+hashes are in `keybind_manager/webview_dependencies.py`. Use the
+[local preparation tool](../webview-support-setup.md) to obtain those archives
+directly from their pinned URLs and prepare the support directory. The
+explicit archive path mode used in prototype verification remains available:
 
 ```text
 python -m tools.webview_dependencies --mo2-version <2.5.0 or 2.5.2> --wheel <vendor.whl> --sdist <vendor.tar.gz> --python-zip <CPython-embed.zip> --output <new-local-directory> --archive-output <new-local.zip>
@@ -340,9 +343,11 @@ boundary excludes native Qt, renderer resources and a Python interpreter.
 The extracted support directory may also contain a host-generated native cache;
 use the builder's ZIP output for package qualification. The wheel-generated
 binding metadata and version-specific build-tool information are available for
-the next provenance/notice pass. The corresponding-source and full build-source
-review, public redistribution decision and qualification of the final v2.0
-artifacts remain open. [Sources: `tools/webview_dependencies.py`,
+the provenance/notice review. The v2.0 distribution decision is to ship the
+source-only preparation tool, which fetches vendor artifacts at the pinned
+upstream locations and retains their source and notices locally. The full vendor
+build-source review would be needed before any public delivery of prebuilt
+support binaries. [Sources: `tools/webview_dependencies.py`,
 `keybind_manager/webview_dependencies.py`, #139, PR #145, #144;
 [Riverbank licensing](https://www.riverbankcomputing.com/software/pyqtwebengine/intro),
 [PyQt-builder](https://pyqt-builder.readthedocs.io/en/stable/introduction.html),
@@ -350,8 +355,9 @@ retrieved 2027-01-01.]
 
 ## Local support for the integrated MO2 tool
 
-For #142 development and qualification, build the matching local support
-bundle as described above and keep it outside the MO2 installation. Set
+For the integrated tool, prepare the matching local support bundle with the
+[source-only preparation tool](../webview-support-setup.md) and keep it outside
+the MO2 installation. Set
 `webview_support` in Keybind Manager's MO2 plugin settings to the absolute
 extracted bundle directory containing `manifest.json`, `PyQt6/` and
 `python3.dll`. Restart MO2 so Keybind Manager can configure the renderer
