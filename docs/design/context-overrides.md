@@ -31,10 +31,11 @@ See [conflict checks](README.md#behavior-handlers-and-conflict-checks),
 
 ## Editing and reviewing choices
 
-- The detail pane edits one binding. **Use detected** removes that binding's
-  override, so an inherited mod setting can still apply. Available choices
-  include Global and the detected and effective contexts in the full scan.
-- **Contexts…** or **Ctrl+M** opens the modeless Mod contexts window. **All keys**
+- The inspector's **Edit context** opens the native Binding context dialog.
+  **Use detected/mod setting** removes that binding's override, so an inherited
+  mod setting can still apply. Available choices include Global and the detected
+  and effective contexts in the full scan.
+- **Tools → Context rules** opens the modeless Mod contexts window. **All keys**
   controls the mod. **Detected** clears the mod choice. **Mod setting** clears
   an individual choice. Changes apply immediately. **Clear all** asks before
   removing entries, including ones for absent mods.
@@ -44,10 +45,10 @@ See [conflict checks](README.md#behavior-handlers-and-conflict-checks),
   Search matches mods or actions. **Overridden only** includes a whole mod
   with a mod override, otherwise just its individually overridden keys.
 
-See `keybind_manager/view.py:L415-L444` and `L869-L916`,
-`keybind_manager/ui/widgets.py:L278-L298`,
+See `keybind_manager/view.py:L415-L444`, `L529-L532` and `L869-L916`,
+`keybind_manager/ui/shared_dialog.py:L595-L610`,
 `keybind_manager/ui/mod_contexts.py:L165-L199` and `L233-L292`, and
-`v1.8.0:keybind_manager/ui/dialog.py:L555-L599`.
+`keybind_manager/ui/native_host.py:L273-L314`.
 
 ## Applying a change
 
@@ -55,20 +56,25 @@ The dialog keeps the full scan so edits work even for hidden contexts.
 `reapply` restores each row's detected context before applying the current
 choices, numbering rows and rebuilding findings. This makes overrides
 reversible without reading files again. The dialog then recalculates the
-[visible rows](context-sidebar.md#what-changes-the-counts). A table refresh
-tries to keep the current numeric row ID if it is still visible
+[visible rows](context-sidebar.md#what-changes-the-counts). The shared host
+publishes a new projection generation with fresh row handles and resets row
+selection
 (`keybind_manager/scanner.py:L124-L137` and `L173-L179`,
-`v1.8.0:keybind_manager/ui/dialog.py:L584-L639` and `L684-L715`).
+`keybind_manager/ui/native_host.py:L320-L327`,
+`keybind_manager/ui/shared_dialog.py:L270-L316`,
+`keybind_manager/assets/viewer/unified.js:L196-L199`).
 
 Two timing details matter when changing the UI (#34, PR #35).
 
-- The dropdown handlers defer changes until the activation signal returns.
-  Rebuilding the controls immediately can destroy the emitting widget
-  (`keybind_manager/ui/widgets.py:L278-L285`, `v1.8.0:keybind_manager/ui/dialog.py:L561-L572`).
-- The worker receives the choices at scan start. When the result arrives,
-  the dialog reapplies the latest choices so an edit made during a scan
-  survives (`v1.8.0:keybind_manager/ui/dialog.py:L47-L66` and `L539-L552`,
-  `v1.8.0:tests/test_dialog.py:L2720-L2739`).
+- The Mod contexts window defers dropdown changes until the activation signal
+  returns. Rebuilding the controls immediately can destroy the emitting widget
+  (`keybind_manager/ui/native_host.py:L273-L291`).
+- The shared host revalidates native callbacks against the current profile,
+  scan generation and save revision. It refuses changes while a scan is in
+  progress or when the save changed. The worker receives the choices at scan
+  start, and the native host reapplies the latest choices when the result arrives
+  (`keybind_manager/ui/shared_dialog.py:L318-L351` and `L595-L610`,
+  `keybind_manager/ui/native_host.py:L33-L53` and `L184-L190`).
 
 ## Storage and recovery
 
@@ -87,7 +93,6 @@ immediately so a launch while it is open uses the new values. It also saves
 `contexts_group` and `contexts_overridden_only` on close (PR #35, 3236125,
 `keybind_manager/plugin_tools.py:L114-L125`,
 `keybind_manager/scanner.py:L140-L170`,
-`v1.8.0:keybind_manager/ui/dialog.py:L601-L609` and `L899-L911`,
-`v1.8.0:tests/test_dialog.py:L102-L124`).
+`keybind_manager/ui/native_host.py:L320-L327` and `L468-L478`).
 
 [Architecture](README.md) · [Testing](../CONTRIBUTING.md#testing)

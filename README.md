@@ -27,13 +27,12 @@ more compact key-group rows.
 1. Press **Ctrl+F** and enter `key:d` for D with any modifiers, or
    `key:d modifier:none` for D alone. Try `action:"open map"` or use
    **Add filter → [Keys](docs/design/key-filtering.md#keys)** to browse.
-   Press **Enter** to commit a valid query to a removable filter chip.
+   Valid queries apply as you type and show a removable filter chip.
 2. Use **Add filter → Scope** to pick a context or mod. Global rows can still
    appear because they can conflict with that mod. Select a summary count or
    add a Device, Source or Set in filter to narrow further. Check one or more
    devices to include their bindings. With no devices checked, all rows are eligible.
-   Active filter chips let you inspect
-   or remove each choice. **Clear filters** restores the visible results.
+   Active filter chips let you remove each choice. **Reset** restores the visible results.
 3. Open **Visibility** to hide contexts or mods and recalculate conflicts.
    Browsing filters leave summary counts intact.
 4. Select a row to compare its winning source and any overridden copies.
@@ -95,15 +94,13 @@ save to check supported MCM controls and Extended Hotkey System assignments.
 
 ## Browsing contexts
 
-In **Add filter → Scope**, right-click the tree and choose **Expand All** to
-see each context's mods, including Global. **Collapse All** leaves the
-context names visible.
-Use the arrow beside a context to change it individually. Your filters,
-selection and hidden contexts stay in place. Rescanning keeps the tree as
-you left it until you close the dialog.
+In **Add filter → Scope**, toggle contexts and their indented mods, including
+Global. Multiple choices include all matching bindings. Choose **All** to
+clear the selection. Rescanning the same profile and save retains the available
+scope choices.
 
-Choose **Pin scope** to keep the tree beside the table. **Ctrl+B** toggles
-this pane. The same scope choices apply in both positions.
+On wide layouts, choose **Pin scope** to keep the scope list beside the table.
+The same scope choices apply in both positions.
 
 **Visibility → Mods** lists each mod once. Clear its checkbox to hide its bindings
 from the table, search, Keys picker and scope tree across all contexts.
@@ -112,10 +109,10 @@ mod in visible contexts. With the mod focused, **Space** or **X** toggles it.
 **Visibility → Contexts** lets you do the same for an entire context.
 Use **Restore all** to include all hidden contexts and mods again.
 
-MO2 remembers hidden mods. Hover over the footer count to see their names.
-Changing visibility keeps your browsing filters. If you hide the last
-selected mod, the tree returns to **All**. The viewer shortcut check still
-uses the full scan, and mod visibility leaves the in-game export unchanged.
+MO2 remembers hidden mods. Reopen **Visibility** to see or restore them.
+Changing visibility keeps your other browsing filters. If you hide the last
+selected mod, Scope returns to **All**. The viewer shortcut check uses the
+full scan, and the launch export applies saved mod and context visibility.
 
 In the binding table, **Group by Key** shows the base key once per header, with
 a device icon and binding count. Each binding row shows its
@@ -126,9 +123,7 @@ the inspector shows the selected binding's complete chord and code.
 **Group by Mod** and **None** show complete chords and codes in every row.
 
 Click a group header to collapse or expand its rows, or focus it and use
-**Space**, **Enter** or the left and right arrow keys. Right-click the table
-for **Expand All** and **Collapse All**. The dialog remembers which groups
-are collapsed across filters, sorting and rescans until you close it.
+**Space** or **Enter**. Filter changes and new scan generations reopen the groups.
 Collapsing a group leaves its bindings in the totals and conflict checks.
 Jumping to a binding from the details pane opens its group automatically.
 
@@ -286,11 +281,11 @@ Other filters stay in effect, so the table may show fewer rows than the total.
 
 ## Setting a context yourself
 
-Use the inspector for a single binding. Open **Tools → Context rules…** (**Ctrl+M**)
-for a mod-wide default that includes new bindings. Individual choices take
-precedence. **Use detected** in the pane removes the individual choice, so
-a mod-wide setting can still apply. Choose **Detected** on the mod row to
-remove that setting too.
+Use the inspector's **Edit context** for a single binding. Open
+**Tools → Context rules** for a mod-wide default that includes new bindings.
+Individual choices take precedence. **Use detected/mod setting** removes the
+individual choice, so a mod-wide setting can still apply. Choose **Detected**
+on the mod row to remove that setting too.
 
 [Context overrides](docs/design/context-overrides.md) take effect immediately
 and are shared across profiles in the same MO2 instance. They change where
@@ -523,7 +518,7 @@ PyQt6 and Qt 6.7.1 to reproduce the MO2 layout. The other jobs use current
 PyQt6 releases.
 Additional 1.4 checks cover the context tree and viewer shortcut picker.
 Additional #113 checks cover the unified filter chooser, pinned scope,
-visibility, Clear filters and the inspector.
+visibility, Reset and the inspector.
 
 Before each release, [review UI automation candidates](docs/CONTRIBUTING.md#review-ui-automation-candidates).
 Compare new interactions and manual test results with existing coverage,
@@ -551,6 +546,11 @@ starts the actual shared tool in the requested profile. It exercises the
 rendered results, native actions, publication and reopened dialog state,
 then restores the installation, settings, profile and publication. An existing
 MO2 session blocks the command.
+
+Pass `--plugin-zip` with the built candidate ZIP to verify and install the
+exact archive. Use `--restart-persistence` with that option on an isolated
+portable MO2 installation to check stored browsing preferences across two
+additional process launches and restore the starting INI.
 
 The report and supporting evidence are written to the requested local output.
 `--timeout` sets the maximum seconds per launch (default 600). Review blockers

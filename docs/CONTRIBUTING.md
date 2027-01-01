@@ -307,11 +307,14 @@ cache outside the release payload.
 Run the [live MO2 workflow](../README.md#live-mo2-release-checks) against
 the release candidate on the intended profile. The local command deploys
 the plugin, launches MO2, selects the configured save, exercises the
-installed dialog, verifies settings across a restart and restores the
-previous installation. Check its exit status and report, including cleanup
-and restart verification. The interactive helper is also available for
-troubleshooting. Use MO2 directly or Computer Use to inspect warning
-details and cover any skipped profile cases. Record only
+installed dialog, verifies restored browsing preferences across repeated dialog
+reopens within the same MO2 process using an isolated settings overlay, and
+restores the previous installation. Check its exit status and report, including
+cleanup and reopen verification. For actual MO2 process-restart persistence,
+use `--plugin-zip` and `--restart-persistence` on an isolated portable installation.
+The additional two launches check the real stored preferences across processes
+and restore the starting INI. Use MO2 directly or Computer Use to inspect
+warning details and cover any skipped profile cases. Record only
 [sanitized results](#sanitizing-github-content) on GitHub. Keep the local report
 out of Git and CI.
 
