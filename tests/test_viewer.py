@@ -685,7 +685,12 @@ class TestViewer(unittest.TestCase):
                 path.write_bytes(save_bytes(33))
                 other.write_bytes(cosave())
                 revision = viewer.save_revision(str(path))
-                changed_file.write_bytes(changed_data)
+                # Replacing a save changes file identity even on Windows filesystems
+                # where consecutive same-size writes can share a modification time.
+                replacement = changed_file.with_suffix(".replacement")
+                replacement.write_bytes(changed_data)
+                replacement.replace(changed_file)
+                self.assertNotEqual(viewer.save_revision(str(path)), revision)
                 with (
                     patch("keybind_manager.vfs.profile_saves", return_value=[str(path)]),
                     self.assertRaises(ValueError),
@@ -705,7 +710,10 @@ class TestViewer(unittest.TestCase):
 
         def write_and_change_save(file, *args, **kwargs):
             written = original_write(file, *args, **kwargs)
-            path.write_bytes(save_bytes(34))
+            replacement = path.with_suffix(".replacement")
+            replacement.write_bytes(save_bytes(34))
+            replacement.replace(path)
+            self.assertNotEqual(viewer.save_revision(str(path)), revision)
             return written
 
         with (
@@ -718,6 +726,41 @@ class TestViewer(unittest.TestCase):
             )
         self.assertEqual(list(self.file.parent.iterdir()), [])
         self.assertEqual(self.org.values.get(viewer.SAVE_CHOICES, ""), "")
+
+    def test_publish_revalidates_revision_before_legacy_pair_commit(self):
+        result = scan(DirVfs(GOLDEN_DIR))
+        self.tool._publish_viewer_snapshot(self.org.profile, result, "", (), (), None)
+        committed = self.assert_publication_pair()
+        old_legacy = self.file.read_bytes()
+        old_choice = self.org.values[viewer.SAVE_CHOICES]
+        path = self.org.root / "Hero.ess"
+        path.write_bytes(save_bytes(33))
+        revision = viewer.save_revision(str(path))
+        original_write = Path.write_text
+
+        def change_save_during_legacy_staging(file, *args, **kwargs):
+            written = original_write(file, *args, **kwargs)
+            if json.loads(file.read_bytes())["schema"] == viewer.SCHEMA:
+                replacement = path.with_suffix(".replacement")
+                replacement.write_bytes(save_bytes(34))
+                replacement.replace(path)
+                self.assertNotEqual(viewer.save_revision(str(path)), revision)
+            return written
+
+        with (
+            patch("keybind_manager.vfs.profile_saves", return_value=[str(path)]),
+            patch.object(
+                Path, "write_text", autospec=True, side_effect=change_save_during_legacy_staging
+            ),
+            self.assertRaisesRegex(ValueError, "Selected save changed"),
+        ):
+            self.tool._publish_viewer_snapshot(
+                self.org.profile, result, str(path), (), (), revision
+            )
+        self.assertEqual(self.file.read_bytes(), old_legacy)
+        current = json.loads(self.projection_file.read_bytes())
+        self.assertNotEqual(current["publicationId"], committed["publicationId"])
+        self.assertEqual(self.org.values[viewer.SAVE_CHOICES], old_choice)
 
     def test_publish_persistence_failure_keeps_existing_export(self):
         viewer.publish(self.file, {"old": True})
