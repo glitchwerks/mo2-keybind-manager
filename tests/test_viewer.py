@@ -96,8 +96,12 @@ class TestViewer(unittest.TestCase):
             version = json.loads(package.read(viewer.MANIFEST))["version"]
             self.assertEqual(archive.name, f"keybind-viewer-magelight-{version}.zip")
             for filename in (
-                "viewer.js",
-                "viewer.css",
+                "unified.js",
+                "unified.css",
+                "browse-model.js",
+                "projection-contract.js",
+                "legacy-snapshot.js",
+                "magelight-adapter.js",
                 "index.html",
                 "fonts/Cinzel-Medium.ttf",
                 "fonts/OFL-Cinzel.txt",
@@ -105,12 +109,16 @@ class TestViewer(unittest.TestCase):
             ):
                 self.assertIn("Magelight/KeybindManager/" + filename, package.namelist())
             self.assertFalse(any("preview" in n or "viewer.json" in n for n in package.namelist()))
+            self.assertNotIn("Magelight/KeybindManager/viewer.js", package.namelist())
         html = preview.read_text(encoding="utf-8")
         self.assertIn("Toggle casting mode", html)
         self.assertIn("data:font/ttf;base64,", html)
         self.assertIn("Browser preview", html)
         self.assertNotIn('src="viewer.js"', html)
         self.assertNotIn('href="viewer.css"', html)
+        self.assertNotIn('src="unified.js"', html)
+        self.assertNotIn('href="unified.css"', html)
+        self.assertNotIn('id="importSnapshot"', html)
 
     def test_exporter_package_is_identifiable_in_mo2(self):
         import zipfile
@@ -136,8 +144,21 @@ class TestViewer(unittest.TestCase):
         self.org = Organizer()
         self.org.root = Path(temp.name)
         self.file = self.org.root / "SKSE/Plugins/KeybindManager/viewer.json"
+        self.projection_file = self.file.with_name("projection.json")
         self.tool = plugin_tools.KeybindManagerTool()
         self.tool.init(self.org)
+
+    def assert_publication_pair(self):
+        legacy = json.loads(self.file.read_bytes())
+        current = json.loads(self.projection_file.read_bytes())
+        self.assertEqual(legacy["schema"], 2)
+        self.assertEqual(current["schema"], 3)
+        self.assertEqual(current["publicationId"], legacy["publicationId"])
+        self.assertEqual(current["profile"], legacy["profile"])
+        self.assertEqual(current["generatedUtc"], legacy["generatedUtc"])
+        self.assertEqual(current["snapshot"], legacy["snapshot"])
+        self.assertEqual(len(current["rows"]), legacy["snapshot"]["coverage"]["total"])
+        return current
 
     def test_export_includes_only_winning_keys(self):
         data = viewer.export_data(
@@ -349,12 +370,28 @@ class TestViewer(unittest.TestCase):
             data = json.loads(self.file.read_bytes())
             self.assertEqual(data["profile"], "Testing — 雪")
             self.assertEqual(len(data["binds"]), 17)
+            current = self.assert_publication_pair()
             self.org.profile = "Other"
             self.org.hidden = "Global"
             self.assertTrue(self.org.launch("SKSE64_LOADER.EXE"))
             data = json.loads(self.file.read_bytes())
             self.assertEqual(data["profile"], "Other")
             self.assertFalse(any(b["mod"] == "Wheeler" for b in data["binds"]))
+            next_projection = self.assert_publication_pair()
+            self.assertNotEqual(next_projection["publicationId"], current["publicationId"])
+            self.assertGreater(next_projection["generation"], current["generation"])
+
+    def test_explicit_and_launch_publication_preserve_assumed_analysis(self):
+        self.org.values["assume_defaults"] = "1"
+        result = scan(DirVfs(GOLDEN_DIR))
+        self.tool._publish_viewer_snapshot(
+            self.org.profile, result, "", (), (), None, assume_defaults=True
+        )
+        published = self.assert_publication_pair()
+        self.assertTrue(published["assumeDefaults"])
+        with patch("keybind_manager.vfs.OrganizerVfs", return_value=DirVfs(GOLDEN_DIR)):
+            self.assertTrue(self.org.launch("skse64_loader.exe"))
+        self.assertTrue(self.assert_publication_pair()["assumeDefaults"])
 
     def test_published_save_is_rescanned_on_launch_without_borrowing_other_profiles(self):
         files = {BASE: plugin(), "saves/Hero.ess": save_bytes(33)}
@@ -375,12 +412,14 @@ class TestViewer(unittest.TestCase):
                 )
                 data = json.loads(self.file.read_bytes())
                 self.assertEqual(data["snapshot"]["mode"], "save")
+                self.assertEqual(self.assert_publication_pair()["snapshot"]["mode"], "save")
                 self.assertEqual(
                     viewer.save_choice(self.org.values[viewer.SAVE_CHOICES], self.org.profile),
                     "Hero.ess",
                 )
                 self.assertTrue(self.org.launch("skse64_loader.exe"))
                 refreshed = json.loads(self.file.read_bytes())
+                self.assertEqual(self.assert_publication_pair()["snapshot"]["mode"], "save")
                 (row,) = [b for b in refreshed["binds"] if b["setIn"] == "Save game"]
                 self.assertEqual(row["keys"], ["F"])
                 original_profile = self.org.profile
@@ -456,6 +495,10 @@ class TestViewer(unittest.TestCase):
         invalid = json.loads(self.file.read_bytes())
         self.assertTrue(invalid["unavailable"])
         self.assertEqual(invalid["reason"], "selection_changed")
+        current = json.loads(self.projection_file.read_bytes())
+        self.assertTrue(current["unavailable"])
+        self.assertEqual(current["reason"], invalid["reason"])
+        self.assertEqual(current["publicationId"], invalid["publicationId"])
         result = scan(DirVfs(GOLDEN_DIR))
         self.tool._publish_viewer_snapshot(self.org.profile, result, "", (), (), None)
         self.assertEqual(json.loads(self.file.read_bytes())["snapshot"]["mode"], "profile")
@@ -525,14 +568,17 @@ class TestViewer(unittest.TestCase):
                         self.assertTrue(self.org.launch("skse64_loader.exe"))
 
                     data = json.loads(self.file.read_bytes())
-                    self.assertEqual(published_modes, ["profile"])
+                    self.assertEqual(published_modes, ["profile", "profile"])
                     self.assertEqual(data["snapshot"]["mode"], "profile")
                     self.assertEqual(data["snapshot"]["notice"], viewer.SAVE_UNAVAILABLE)
                     self.assertFalse(any(b["setIn"] == "Save game" for b in data["binds"]))
                     self.assertFalse(
                         viewer.save_choice(self.org.values[viewer.SAVE_CHOICES], self.org.profile)
                     )
-                    self.assertEqual(list(self.file.parent.iterdir()), [self.file])
+                    self.assert_publication_pair()
+                    self.assertEqual(
+                        set(self.file.parent.iterdir()), {self.file, self.projection_file}
+                    )
 
     def test_launch_profile_switch_during_export_staging_preserves_other_profile_output(self):
         viewer.publish(self.file, {"profile": "Other"})
@@ -705,6 +751,53 @@ class TestViewer(unittest.TestCase):
         self.assertEqual(self.org.values[viewer.SAVE_CHOICES], previous)
         self.assertEqual(json.loads(self.file.read_bytes()), {"old": True})
 
+    def test_interrupted_projection_pair_keeps_committed_legacy_and_restores_choice(self):
+        result = scan(DirVfs(GOLDEN_DIR))
+        self.tool._publish_viewer_snapshot(self.org.profile, result, "", (), (), None)
+        committed = self.assert_publication_pair()
+        old_legacy = self.file.read_bytes()
+        path = self.org.root / "Hero.ess"
+        path.write_bytes(save_bytes())
+        self.org.values[viewer.SAVE_CHOICES] = viewer.with_save_choice(
+            "", self.org.profile, str(path)
+        )
+        previous = self.org.values[viewer.SAVE_CHOICES]
+        original_replace = Path.replace
+
+        def fail_legacy_replace(source, target):
+            if target == self.file:
+                raise PermissionError("legacy commit unavailable")
+            return original_replace(source, target)
+
+        with (
+            patch.object(Path, "replace", autospec=True, side_effect=fail_legacy_replace),
+            self.assertRaises(PermissionError),
+        ):
+            self.tool._publish_viewer_snapshot(self.org.profile, result, "", (), (), None)
+        self.assertEqual(self.file.read_bytes(), old_legacy)
+        current = json.loads(self.projection_file.read_bytes())
+        self.assertNotEqual(current["publicationId"], committed["publicationId"])
+        self.assertEqual(self.org.values[viewer.SAVE_CHOICES], previous)
+
+    def test_explicit_publication_revalidates_companion_before_committing_pair(self):
+        result = scan(DirVfs(GOLDEN_DIR))
+        self.tool._publish_viewer_snapshot(self.org.profile, result, "", (), (), None)
+        old_legacy = self.file.read_bytes()
+        original_replace = Path.replace
+
+        def disable_after_projection(source, target):
+            replaced = original_replace(source, target)
+            if target == self.projection_file:
+                self.org.enabled = False
+            return replaced
+
+        with (
+            patch.object(Path, "replace", autospec=True, side_effect=disable_after_projection),
+            self.assertRaisesRegex(ValueError, "companion is no longer enabled"),
+        ):
+            self.tool._publish_viewer_snapshot(self.org.profile, result, "", (), (), None)
+        self.assertEqual(self.file.read_bytes(), old_legacy)
+
     def test_publish_revalidates_after_persisting_choice_and_reports_rollback_failure(self):
         path = self.org.root / "Hero.ess"
         path.write_bytes(save_bytes(33))
@@ -764,10 +857,12 @@ class TestViewer(unittest.TestCase):
             self.assertLogs(plugin_tools.__name__, "ERROR"),
         ):
             self.assertTrue(self.org.launch("skse64_loader.exe"))
-        self.assertEqual(
-            json.loads(self.file.read_bytes()),
-            {"schema": 2, "unavailable": True, "reason": "scan_failed"},
-        )
+        legacy = json.loads(self.file.read_bytes())
+        current = json.loads(self.projection_file.read_bytes())
+        self.assertTrue(legacy["unavailable"] and current["unavailable"])
+        self.assertEqual(legacy["reason"], "scan_failed")
+        self.assertEqual(current["reason"], legacy["reason"])
+        self.assertEqual(current["publicationId"], legacy["publicationId"])
 
     def test_write_failure_cleans_temp_and_allows_launch(self):
         with (

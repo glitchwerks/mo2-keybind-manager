@@ -183,7 +183,16 @@ window.unifiedViewer = (() => {
       }
       const scopeKeys = new Set(next.scopes.map(scope => JSON.stringify([scope.context, scope.mod])));
       state.filters.scope = state.filters.scope.filter(value => scopeKeys.has(value));
-      if (legacyInfo && tab === "findings") tab = "scope";
+      if (legacyInfo) {
+        const groups = new Set(next.facets.keyGroups.map(group => group.label));
+        state.filters.keyGroups = state.filters.keyGroups.filter(value => groups.has(value));
+        if (tab === "findings") tab = "scope";
+        if (!legacyInfo.coverage) {
+          state.filters.sources = [];
+          state.filters.setIns = [];
+          if (["sources", "setIns"].includes(tab)) tab = "scope";
+        }
+      }
       if (switched || data.generation !== next.generation || data.publicationId !== next.publicationId) {
         state.selected = null;
         collapsed.clear();
@@ -535,6 +544,7 @@ window.unifiedViewer = (() => {
       clear(bar);
       for (const [name, label] of tabs) {
         if (legacyInfo && name === "findings") continue;
+        if (legacyInfo && !legacyInfo.coverage && ["sources", "setIns"].includes(name)) continue;
         bar.appendChild(button(label, {role: "tab", "data-facet": name, "aria-selected": name === tab,
           "aria-controls": "filterOptions", id: "tab-" + name}));
       }

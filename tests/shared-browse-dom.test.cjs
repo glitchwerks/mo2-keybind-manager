@@ -7,6 +7,7 @@ const { resolve, join, delimiter, sep } = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { setTimeout: delay } = require("node:timers/promises");
 const { test } = require("node:test");
+const { gameAdapterSmoke } = require("./game-adapter-dom.cjs");
 
 const root = resolve(__dirname, "..");
 const fixture = require("./fixtures/shared_projection.json");
@@ -311,5 +312,9 @@ test("shared browsing DOM in real Chromium across hosts and viewport sizes", { t
         context.diagnostic(`${result.passedCount}/${result.total} checks, ${JSON.stringify(result.metrics)}`);
       });
     }
+    await context.test("packaged Magelight and synthetic preview", async () => {
+      cdp.errors.length = 0;
+      await gameAdapterSmoke(cdp, profile, waitFor);
+    });
   });
 });
