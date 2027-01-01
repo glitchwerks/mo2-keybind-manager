@@ -2,13 +2,14 @@
 
 import os
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
-    from PyQt6.QtCore import pyqtSignal
-    from PyQt6.QtWidgets import QApplication, QWidget
+    from PyQt6.QtCore import QCoreApplication, QEvent, pyqtSignal
+    from PyQt6.QtWidgets import QApplication, QMessageBox, QWidget
 except ImportError:
     if os.environ.get("REQUIRE_QT"):
         raise
@@ -148,6 +149,97 @@ class TestSharedDialog(unittest.TestCase):
         self.assertEqual(store.data["group_by"], "None")
         reopened = self.open(store)
         self.assertEqual(reopened.web.messages[-1]["preferences"]["grouping"], "None")
+
+    def test_partial_shared_construction_releases_parented_dialog(self):
+        for failure in ("preferences", "web host", "profile timer"):
+            with self.subTest(failure=failure):
+                parent = QWidget()
+                self.addCleanup(parent.deleteLater)
+                factory = (
+                    Mock(side_effect=RuntimeError(failure))
+                    if failure == "web host"
+                    else Mock(side_effect=FakeWebHost)
+                )
+                context = (
+                    patch.object(
+                        SharedKeybindDialog, "_load_preferences", side_effect=RuntimeError(failure)
+                    )
+                    if failure == "preferences"
+                    else patch(
+                        "keybind_manager.ui.shared_dialog.QTimer", side_effect=RuntimeError(failure)
+                    )
+                    if failure == "profile timer"
+                    else nullcontext()
+                )
+                with context, self.assertRaisesRegex(RuntimeError, failure):
+                    SharedKeybindDialog(
+                        lambda: DirVfs(GOLDEN),
+                        "Test profile",
+                        MemoryStore(),
+                        parent,
+                        runtime=object(),
+                        current_profile=lambda: "Test profile",
+                        web_host_factory=factory,
+                    )
+                QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                self.assertEqual(parent.findChildren(SharedKeybindDialog), [])
+
+    def test_classic_modifier_preferences_use_shared_chip_values(self):
+        for classic, canonical in (("shift", "Shift"), ("none", "None")):
+            with self.subTest(modifier=classic):
+                store = MemoryStore({"modifiers": classic})
+                dialog = self.open(store)
+                env = dialog.web.messages[-1]
+                prefs = env["preferences"]
+                self.assertEqual(prefs["facets"]["modifiers"], [canonical])
+                prefs["facets"]["modifiers"].remove(canonical)
+                dialog.web.dispatch(self.request(env, "saveBrowsePreferences", preferences=prefs))
+                dialog.reject()
+                self.assertEqual(store.data["modifiers"], "")
+                reopened = self.open(store)
+                self.assertEqual(
+                    reopened.web.messages[-1]["preferences"]["facets"]["modifiers"], []
+                )
+
+    def test_renderer_fallback_transfers_and_preserves_shared_preferences(self):
+        store = MemoryStore({"group_by": "Key", "device": "Keyboard"})
+        dialog = self.open(store)
+        env = dialog.web.messages[-1]
+        prefs = env["preferences"]
+        prefs.update(grouping="Mod", sort="setIn", descending=True)
+        available = env["snapshot"]["facets"]
+        source = available["sources"][0]["label"]
+        set_in = available["setIns"][0]["label"]
+        group = available["keyGroups"][0]["label"]
+        prefs["facets"].update(
+            devices=["Mouse"],
+            keys=["E"],
+            modifiers=["Shift"],
+            sources=[source],
+            setIns=[set_in],
+            keyGroups=[group],
+        )
+        dialog.web.dispatch(self.request(env, "saveBrowsePreferences", preferences=prefs))
+
+        dialog._web_failed("Synthetic renderer failure")
+        for warning in dialog.findChildren(QMessageBox):
+            warning.reject()
+        self.assertIs(dialog._pages.currentWidget(), dialog._main_page)
+        self.assertEqual(dialog.grouping.currentText(), "Mod")
+        self.assertEqual(dialog.devices, {"Mouse"})
+        self.assertEqual(dialog.key_filter, {"E"})
+        self.assertEqual(dialog.modifiers, {"shift"})
+        self.assertEqual(dialog.sources, {source})
+        self.assertEqual(dialog.set_ins, {set_in})
+        self.assertEqual(dialog.key_groups, {group})
+        self.assertEqual(dialog._sort_col, "set_in")
+        self.assertTrue(dialog._descending)
+        dialog.reject()
+
+        self.assertEqual(store.data["group_by"], "Mod")
+        self.assertEqual(store.data["device"], "Mouse")
+        reopened = self.open(store)
+        self.assertEqual(reopened.web.messages[-1]["preferences"], prefs)
 
     def test_failed_refresh_withdraws_native_handles_and_allows_retry(self):
         dialog = self.open()

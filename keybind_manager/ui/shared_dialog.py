@@ -75,32 +75,45 @@ class SharedKeybindDialog(KeybindDialog):
         self._request_ids: set[str] = set()
         self._web_unavailable = False
         super().__init__(*args, start_scan=False, **kwargs)
-        source = self._vfs_source
+        try:
+            source = self._vfs_source
 
-        def guarded_vfs_source():
-            if not self._profile_matches():
-                raise HostRequestError("Profile changed. Reopen Keybind Manager.")
-            return source()
+            def guarded_vfs_source():
+                if not self._profile_matches():
+                    raise HostRequestError("Profile changed. Reopen Keybind Manager.")
+                return source()
 
-        self._vfs_source = guarded_vfs_source
-        self._stamp = HostStamp(self._session, self._profile, "", 0)
-        self._preferences = self._load_preferences()
-        if web_host_factory is None:
-            from .web_host import WebHost
+            self._vfs_source = guarded_vfs_source
+            self._stamp = HostStamp(self._session, self._profile, "", 0)
+            self._preferences = self._load_preferences()
+            if web_host_factory is None:
+                from .web_host import WebHost
 
-            web_host_factory = WebHost
-        self.web = web_host_factory(runtime, self._dispatch, self)
-        self._pages.addWidget(self.web)
-        self._pages.setCurrentWidget(self.web)
-        self.web.failed.connect(self._web_failed)
-        # Legacy window shortcuts target hidden widgets. Shared DOM owns keyboard navigation.
-        for shortcut in self._main_shortcuts:
-            shortcut.setEnabled(False)
-        self._profile_timer = QTimer(self)
-        self._profile_timer.setInterval(500)
-        self._profile_timer.timeout.connect(self._check_profile)
-        self._profile_timer.start()
-        QTimer.singleShot(0, self.rescan)
+                web_host_factory = WebHost
+            self.web = web_host_factory(runtime, self._dispatch, self)
+            self._pages.addWidget(self.web)
+            self._pages.setCurrentWidget(self.web)
+            self.web.failed.connect(self._web_failed)
+            # Legacy window shortcuts target hidden widgets. Shared DOM owns keyboard navigation.
+            for shortcut in self._main_shortcuts:
+                shortcut.setEnabled(False)
+            self._profile_timer = QTimer(self)
+            self._profile_timer.setInterval(500)
+            self._profile_timer.timeout.connect(self._check_profile)
+            self._profile_timer.start()
+            QTimer.singleShot(0, self.rescan)
+        except Exception:
+            # show_once has not received this parented dialog, so it cannot dispose of it.
+            # Avoid done()/reject(): the shared setup is incomplete and must not save choices.
+            self._closing = True
+            try:
+                if hasattr(self, "web"):
+                    self.web.shutdown()
+            except Exception as exc:  # noqa: BLE001 - preserve the original construction error
+                web_diagnostics.record_exception("dialog.incomplete_cleanup_failed", exc)
+            finally:
+                self.deleteLater()
+            raise
 
     def _profile_matches(self) -> bool:
         try:
@@ -124,6 +137,9 @@ class SharedKeybindDialog(KeybindDialog):
             prefs = _validate_preferences(json.loads(saved) if isinstance(saved, str) else saved)
         except (HostRequestError, ValueError):
             prefs = {"sort": "key", "descending": False}
+        if self._web_unavailable:
+            prefs["sort"] = "setIn" if self._sort_col == "set_in" else self._sort_col
+            prefs["descending"] = self._descending
         # A visit to the comparison dialog may have changed the shared legacy keys.
         prefs.update(
             grouping=self.grouping.currentText(),
@@ -133,7 +149,9 @@ class SharedKeybindDialog(KeybindDialog):
                 "keyGroups": sorted(self.key_groups),
                 "sources": sorted(self.sources),
                 "setIns": sorted(self.set_ins),
-                "modifiers": sorted(self.modifiers),
+                "modifiers": [
+                    name for name in view.MODIFIER_CHOICES if name.casefold() in self.modifiers
+                ],
             },
         )
         return prefs
@@ -354,6 +372,7 @@ class SharedKeybindDialog(KeybindDialog):
         web_diagnostics.record("dialog.fallback", reason=message)
         self._invalidate()
         self._pending = None
+        self._restore_classic_browse_preferences()
         self._pages.setCurrentWidget(self._main_page if self._full else self._initial_page)
         self.web.shutdown()
         for shortcut in self._main_shortcuts:
@@ -363,6 +382,20 @@ class SharedKeybindDialog(KeybindDialog):
         warning.setWindowTitle("Shared viewer unavailable")
         warning.setText(f"{message}\nThe classic Keybind Manager view is available.")
         warning.open()
+
+    def _restore_classic_browse_preferences(self) -> None:
+        """Transfer the active shared choices to the previously hidden native controls."""
+        prefs = self._preferences
+        facets = prefs["facets"]
+        with QSignalBlocker(self.grouping):
+            self.grouping.setCurrentText(prefs["grouping"])
+        self.device.set_checked(facets["devices"])
+        self.keys_popup.set_checked(facets["keys"], facets["modifiers"], facets["keyGroups"])
+        self.source_facet.set_checked(facets["sources"])
+        self.set_in_facet.set_checked(facets["setIns"])
+        self._sort_col = "set_in" if prefs["sort"] == "setIn" else prefs["sort"]
+        self._descending = prefs["descending"]
+        self._grouping_changed(prefs["grouping"])
 
     def _validate_request(self, request: dict) -> tuple[str, str]:
         if self._closing or self._web_unavailable or not self._profile_matches():
