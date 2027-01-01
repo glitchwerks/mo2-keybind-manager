@@ -61,3 +61,11 @@ jobs:
       - name: Test the Magelight viewer
         if: strategy.job-index == 0
         run: node --test tests/viewer.test.cjs
+      - name: Test shared browsing behavior
+        if: strategy.job-index == 0
+        run: node --test tests/browse-model.test.cjs
+      - name: Test shared browsing components in Chromium
+        if: strategy.job-index == 0
+        env:
+          KEYBIND_CHROME: /usr/bin/google-chrome
+        run: node --test tests/shared-browse-dom.test.cjs

@@ -1,0 +1,214 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const { access, copyFile, mkdir, mkdtemp, readFile, rm } = require("node:fs/promises");
+const { resolve, join, delimiter, sep } = require("node:path");
+const { pathToFileURL } = require("node:url");
+const { setTimeout: delay } = require("node:timers/promises");
+const { test } = require("node:test");
+
+const root = resolve(__dirname, "..");
+const fixture = require("./fixtures/shared_projection.json");
+const assets = resolve(root, "keybind_manager/assets");
+const scratch = resolve(root, ".tmp");
+
+async function chromePath() {
+  if (process.env.KEYBIND_CHROME) {
+    await access(process.env.KEYBIND_CHROME);
+    return process.env.KEYBIND_CHROME;
+  }
+  const candidates = process.platform === "win32"
+    ? ["C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe"]
+    : process.platform === "darwin"
+      ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium"]
+      : [];
+  for (const path of (process.env.PATH || "").split(delimiter)) {
+    for (const name of ["google-chrome", "chromium", "chromium-browser", "chrome"]) {
+      candidates.push(join(path, process.platform === "win32" ? `${name}.exe` : name));
+    }
+  }
+  for (const path of candidates) {
+    try { await access(path); return path; } catch (_) { /* Try the next standard installation. */ }
+  }
+  throw Error("Install Chrome or Chromium, or set KEYBIND_CHROME to its executable path.");
+}
+
+async function waitFor(callback, description, timeout = 15000) {
+  const end = Date.now() + timeout;
+  do {
+    const value = await callback();
+    if (value) return value;
+    await delay(100);
+  } while (Date.now() < end);
+  throw Error(`Timed out: ${description}`);
+}
+
+function devtools(socket) {
+  let sequence = 0;
+  const pending = new Map();
+  const errors = [];
+  socket.addEventListener("message", event => {
+    const message = JSON.parse(event.data);
+    if (message.id !== undefined) {
+      const item = pending.get(message.id);
+      if (!item) return;
+      pending.delete(message.id);
+      clearTimeout(item.timer);
+      if (message.error) item.reject(Error(JSON.stringify(message.error)));
+      else item.resolve(message.result);
+    } else if (message.method === "Runtime.exceptionThrown") {
+      const details = message.params.exceptionDetails;
+      errors.push(details.exception?.description || details.text);
+    }
+  });
+  socket.addEventListener("close", () => {
+    for (const item of pending.values()) {
+      clearTimeout(item.timer);
+      item.reject(Error("Browser connection closed"));
+    }
+    pending.clear();
+  });
+  function send(method, params = {}) {
+    const id = ++sequence;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(Error(`Browser command timed out: ${method}`));
+      }, 90000);
+      pending.set(id, { resolve, reject, timer });
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  async function evaluate(expression) {
+    const response = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+    if (response.exceptionDetails) {
+      throw Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text);
+    }
+    return response.result.value;
+  }
+  return { send, evaluate, errors };
+}
+
+// Each suite uses its own browser profile and ephemeral debugging port. Nothing touches a user profile.
+async function withBrowser(action) {
+  await mkdir(scratch, { recursive: true });
+  const profile = await mkdtemp(join(scratch, "shared-browse-chrome-"));
+  let child, socket;
+  try {
+    child = spawn(await chromePath(), [
+      "--headless=new", "--disable-gpu", "--disable-background-networking", "--disable-extensions",
+      "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0",
+      `--user-data-dir=${profile}`, "about:blank"
+    ], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+    let launchError = null, diagnostics = "";
+    child.on("error", error => { launchError = error; });
+    child.stderr.on("data", chunk => { diagnostics = (diagnostics + chunk).slice(-4000); });
+    const target = await waitFor(async () => {
+      if (launchError) throw launchError;
+      if (child.exitCode !== null) throw Error(`Chrome exited (${child.exitCode}): ${diagnostics}`);
+      try {
+        const port = Number((await readFile(join(profile, "DevToolsActivePort"), "utf8")).split(/\r?\n/)[0]);
+        if (!port) return false;
+        const response = await fetch(`http://127.0.0.1:${port}/json/list`);
+        return (await response.json()).find(candidate => candidate.type === "page");
+      } catch (_) { return false; }
+    }, "isolated Chromium startup", 30000);
+    socket = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error("Browser connection timed out")), 10000);
+      socket.addEventListener("open", () => { clearTimeout(timer); resolve(); }, { once: true });
+      socket.addEventListener("error", () => { clearTimeout(timer); reject(Error("Browser connection failed")); }, { once: true });
+    });
+    const cdp = devtools(socket);
+    await cdp.send("Runtime.enable");
+    await cdp.send("Page.enable");
+    try {
+      await action(cdp, profile);
+    } finally {
+      // Browser.close exits the entire isolated child, including its renderer processes.
+      try { await cdp.send("Browser.close"); } catch (_) { /* Socket closes during normal shutdown. */ }
+    }
+  } finally {
+    if (socket) socket.close();
+    if (child && child.exitCode === null) {
+      try { await waitFor(() => child.exitCode !== null || child.signalCode !== null, "browser closure", 5000); }
+      catch (_) { child.kill(); }
+    }
+    // Only remove the unique profile made above, underneath the verified scratch directory.
+    assert(resolve(profile).startsWith(scratch + sep));
+    await rm(profile, { recursive: true, force: true, maxRetries: 6, retryDelay: 200 });
+  }
+}
+
+// Native Chromium input supplements the engine-neutral synthetic DOM scenarios.
+async function clickControl(cdp, selector) {
+  const point = await cdp.evaluate(`(() => {
+    const control = document.querySelector(${JSON.stringify(selector)});
+    if (!control) return null;
+    const bounds = control.getBoundingClientRect();
+    const x = bounds.left + bounds.width / 2;
+    const y = bounds.top + bounds.height / 2;
+    const hit = document.elementFromPoint(x, y);
+    return hit && control.contains(hit) ? {x, y} : null;
+  })()`);
+  assert.ok(point, `${selector} is clipped or obscured`);
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+  await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", clickCount: 1, ...point });
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", clickCount: 1, ...point });
+}
+
+async function nativeInputSmoke(cdp) {
+  await clickControl(cdp, "#query");
+  assert.equal(await cdp.evaluate("document.activeElement.id"), "query", "Pointer click did not focus search");
+  await cdp.send("Input.insertText", { text: "mod:STRASSE" });
+  await waitFor(() => cdp.evaluate(`Array.from(document.querySelectorAll("#rows [data-row]"), row => Number(row.dataset.row)).sort().join(",") === "20,21"`),
+    "native text input filters rows");
+  await clickControl(cdp, "#reset");
+  await waitFor(() => cdp.evaluate('document.querySelectorAll("#rows [data-row]").length === 27 && !document.querySelector("#query").value'),
+    "native reset click restores all rows");
+}
+
+test("shared browsing DOM in real Chromium across hosts and viewport sizes", { timeout: 210000 }, async context => {
+  const suite = await readFile(join(__dirname, "shared-browse-dom.cjs"), "utf8");
+  await withBrowser(async (cdp, profile) => {
+    const site = join(profile, "review-site");
+    await mkdir(join(site, "fonts"), { recursive: true });
+    for (const name of ["unified.html", "unified.css", "unified.js", "browse-model.js", "projection-contract.js"]) {
+      await copyFile(join(assets, "viewer", name), join(site, name));
+    }
+    for (const name of ["Cinzel-Medium.ttf", "BarlowSemiCondensed-Medium.ttf"]) {
+      await copyFile(join(assets, "fonts", name), join(site, "fonts", name));
+    }
+    const html = join(site, "unified.html");
+    const matrix = [
+      ["mo2", 1280, 860], ["mo2", 720, 860],
+      ["game", 1920, 1080], ["game", 3440, 1440], ["game", 1280, 720],
+      ["offline", 1280, 860]
+    ];
+    for (const [mode, width, height] of matrix) {
+      await context.test(`${mode} · ${width}×${height}`, async () => {
+        cdp.errors.length = 0;
+        await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+        const url = pathToFileURL(html).href + `?case=${mode}-${width}-${height}`;
+        await cdp.send("Page.navigate", { url });
+        await waitFor(() => cdp.evaluate(`location.href === ${JSON.stringify(url)} && document.readyState === 'complete'`),
+          "shared document load");
+        await cdp.evaluate(suite);
+        assert.equal(await cdp.evaluate("typeof sharedBrowseDom.run"), "function");
+        const result = await cdp.evaluate(`sharedBrowseDom.run(${JSON.stringify({ snapshot: fixture.projection, mode })})`);
+        assert.equal(result.viewport.width, width);
+        assert.equal(result.viewport.height, height);
+        assert.equal(result.passed, true,
+          result.checks.filter(check => !check.passed).map(check => `${check.name}: ${check.detail}`).join("\n"));
+        assert.equal(result.total, 15, "All scenario checks must run");
+        for (const family of ["Cinzel", "Barlow"]) {
+          assert.ok(result.metrics.fonts.some(face => face.family === family && face.status === "loaded"), `${family} font not loaded`);
+        }
+        await nativeInputSmoke(cdp);
+        assert.deepEqual(cdp.errors, [], "Uncaught browser exceptions");
+        context.diagnostic(`${result.passedCount}/${result.total} checks, ${JSON.stringify(result.metrics)}`);
+      });
+    }
+  });
+});

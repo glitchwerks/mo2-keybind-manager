@@ -199,7 +199,15 @@ The **Python quality** CI job runs the same two checks.
 ```bash
 REQUIRE_QT=1 QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -t . -v
 node --test tests/viewer.test.cjs
+node --test tests/browse-model.test.cjs
+node --test tests/shared-browse-dom.test.cjs
 ```
+
+The shared browsing DOM suite requires Node.js 22+ and a Chromium browser.
+Set `KEYBIND_CHROME` to the path of Chrome or Chromium if it is not found
+automatically. The same DOM scenarios are available in the synthetic host
+review document. See [shared browsing verification](design/shared-browsing.md)
+for the desktop and game checks.
 
 The [Tests workflow](../.github/workflows/test.yml) runs Python 3.11 through
 3.13 with offscreen Qt on pushes and pull requests. The 3.11 job pins both
