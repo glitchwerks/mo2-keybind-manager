@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -27,6 +28,93 @@ class OverlayStore:
 def require(condition, message):
     if not condition:
         raise RuntimeError(message)
+
+
+def projection_content(data):
+    """Compare publications without the identity assigned to each observation."""
+    return {
+        name: value
+        for name, value in data.items()
+        if name not in ("generation", "generatedUtc", "publicationId")
+    }
+
+
+def _digest(data):
+    encoded = json.dumps(data, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def compare_stage(stage, classic, shared, evidence):
+    """Compare each semantic component, retaining no raw setup data in the report."""
+    differences = [name for name, value in classic.items() if shared.get(name) != value]
+    differences.extend(name for name in shared if name not in classic)
+    evidence[stage] = {
+        "passed": not differences,
+        "differences": differences,
+        "classic_sha256": _digest(classic),
+        "shared_sha256": _digest(shared),
+    }
+    require(not differences, f"Classic/shared parity differs for {stage}: {', '.join(differences)}")
+
+
+def group_membership(groups):
+    """Compare exact group identity and membership independently of sort order."""
+    return {
+        json.dumps(group["identity"], ensure_ascii=False, separators=(",", ":")): sorted(
+            group["rowIds"]
+        )
+        for group in groups
+    }
+
+
+def check_shared_only(window):
+    """The active shared dialog must no longer construct a classic browse tree."""
+    require(hasattr(window, "web"), "Shared WebEngine host is missing")
+    leftovers = [
+        name
+        for name in ("tree", "model", "sidebar", "filter_panel", "detail", "_main_page")
+        if hasattr(window, name)
+    ]
+    require(
+        not leftovers, "Shared dialog still constructs classic widgets: " + ", ".join(leftovers)
+    )
+
+
+def scan_evidence(window, profile, *, shared=False):
+    from keybind_manager import projection, scanner
+
+    def native_sources(result):
+        return [
+            {
+                "id": bind.id,
+                "sources": [
+                    (source.real_path, source.line, source.column, source.can_open)
+                    for source in (bind.source, *bind.layers)
+                ],
+            }
+            for bind in result.binds
+        ]
+
+    projected = (
+        window._snapshot
+        if shared
+        else projection.payload(
+            window._full,
+            profile,
+            0,
+            hidden=window._hidden,
+            hidden_mods=window._hidden_mods,
+            assume_defaults=window.assumes_defaults,
+            save=window.selected_save,
+        )
+    )
+    require(projected is not None, "Live shared projection is unavailable")
+    return {
+        "full_scan": scanner.to_json(window._full),
+        "visible_scan": scanner.to_json(window.result),
+        "native_sources": native_sources(window._full),
+        "projection": projection_content(projected),
+    }
 
 
 def wait(predicate, message, timeout=180):
@@ -96,13 +184,33 @@ def reset(page):
     click(page, '[data-group="None"]')
 
 
-def open_tool(parent):
+def registered_tool():
     import gc
 
+    from keybind_manager.plugin_tools import KeybindManagerTool
+
+    instances = [
+        obj
+        for obj in gc.get_objects()
+        if type(obj) is KeybindManagerTool and obj._organizer is not None
+    ]
+    require(len(instances) == 1, "The registered Keybind Manager tool was not uniquely found")
+    return instances[0]
+
+
+def shown_dialogs():
+    from keybind_manager.ui import native_host
+
+    if hasattr(native_host, "_SHOWN"):
+        return native_host._SHOWN
+    from keybind_manager.ui import dialog
+
+    return dialog._SHOWN
+
+
+def open_tool(parent):
     from PyQt6.QtGui import QAction
 
-    from keybind_manager.plugin_tools import KeybindManagerTool
-    from keybind_manager.ui import dialog
     from keybind_manager.ui.shared_dialog import SharedKeybindDialog
 
     actions = [
@@ -110,13 +218,7 @@ def open_tool(parent):
         for a in parent.findChildren(QAction)
         if a.text().replace("&", "").strip() == "Keybind Manager" and a.isEnabled()
     ]
-    instances = [
-        obj
-        for obj in gc.get_objects()
-        if type(obj) is KeybindManagerTool and obj._organizer is not None
-    ]
-    require(len(instances) == 1, "The registered Keybind Manager tool was not uniquely found")
-    tool = instances[0]
+    tool = registered_tool()
     require(
         tool._shared_runtime is not None,
         "Shared runtime unavailable: " + (tool._shared_runtime_error or "Support not configured"),
@@ -128,8 +230,9 @@ def open_tool(parent):
         # method of the already registered Python tool, without creating a
         # second tool or reinitializing the renderer after startup.
         tool.display()
-    wait(lambda: dialog._SHOWN.get("dialog") is not None, "Tool window did not open", 15)
-    window = dialog._SHOWN["dialog"]
+    registry = shown_dialogs()
+    wait(lambda: registry.get("dialog") is not None, "Tool window did not open", 15)
+    window = registry["dialog"]
     require(
         isinstance(window, SharedKeybindDialog),
         "Installed tool fell back to the legacy dialog: "
@@ -159,7 +262,7 @@ def check_scan(window):
 
 
 def check_tools(window):
-    """Check the installed shared and retained native Tools menus."""
+    """Check the installed shared Tools menu and native actions."""
     page = window.web.page
     click(page, "#toolsButton")
     require(
@@ -171,12 +274,6 @@ def check_tools(window):
         "Shared Tools still offers external browser actions or lacks publication",
     )
     click(page, "#toolsButton")
-    native_actions = window.tools_button.menu().actions()
-    require(
-        window.publish_viewer_button in native_actions
-        and all("browser" not in action.text().casefold() for action in native_actions),
-        "Native Tools still offers external browser actions or lacks publication",
-    )
     capabilities = window._capabilities()
     require(
         capabilities.get("publish") is True
@@ -184,6 +281,208 @@ def check_tools(window):
         and "exportHtml" not in capabilities,
         "Native host still advertises an external browser operation",
     )
+
+
+def check_classic_tools(window):
+    native_actions = window.tools_button.menu().actions()
+    require(
+        window.publish_viewer_button in native_actions
+        and all("browser" not in action.text().casefold() for action in native_actions),
+        "Classic Tools still offers external browser actions or lacks publication",
+    )
+
+
+def _ms(start):
+    return round((time.perf_counter() - start) * 1000, 2)
+
+
+def _choices(result):
+    return {
+        "devices": "Mouse",
+        "sources": next(iter(sorted({b.source.kind for b in result.binds}))),
+        "setIns": next(iter(sorted({b.source.set_in.value for b in result.binds}))),
+    }
+
+
+def classic_browse(window, choices, timings):
+    """Read actual Qt model memberships and marginal counts after facet changes."""
+    window.clear_filters()
+    evidence = {"groups": {}, "facets": {}}
+    for grouping in ("Key", "Mod"):
+        window.grouping.setCurrentText(grouping)
+        evidence["groups"][grouping] = group_membership(
+            {"identity": list(group.identity), "rowIds": [b.id for b in group.binds]}
+            for group in window.model.groups.values()
+        )
+    window.grouping.setCurrentText("None")
+    for name, facet in (
+        ("devices", window.device),
+        ("sources", window.source_facet),
+        ("setIns", window.set_in_facet),
+    ):
+        counts = dict(facet._counts)
+        start = time.perf_counter()
+        facet.set_checked({choices[name]})
+        facet.changed.emit()
+        evidence["facets"][name] = {"counts": counts, "rowIds": sorted(window.model.rows)}
+        timings[f"{name}_qt_model_refresh_ms"] = _ms(start)
+        window.clear_filters()
+    window.conflicts_only.setChecked(True)
+    evidence["issues"] = sorted(window.model.rows)
+    window.clear_filters()
+    return evidence
+
+
+def _shared_groups(page):
+    return group_membership(
+        javascript(
+            page,
+            """(() => {
+              const groups = [];
+              for (const row of document.querySelectorAll('#rows tr')) {
+                const header = row.querySelector('[data-group-key]');
+                if (header) groups.push({identity: JSON.parse(header.dataset.groupKey), rowIds: []});
+                else if (row.dataset.row && groups.length) groups.at(-1).rowIds.push(Number(row.dataset.row));
+              }
+              return groups;
+            })()""",
+        )
+    )
+
+
+def shared_browse(window, choices, timings):
+    """Read actual WebEngine grouping, facet counts and filtered DOM rows."""
+    page = window.web.page
+    reset(page)
+    evidence = {"groups": {}, "facets": {}}
+    for grouping in ("Key", "Mod"):
+        click(page, "#groupButton")
+        click(page, f'[data-group="{grouping}"]')
+        evidence["groups"][grouping] = _shared_groups(page)
+    reset(page)
+    for name, label in choices.items():
+        click(page, "#addFilter")
+        click(page, f"#tab-{name}")
+        selector = f'[data-option="{name}"]'
+        counts = javascript(
+            page,
+            f"Object.fromEntries(Array.from(document.querySelectorAll({json.dumps(selector)}), "
+            "b=>[b.dataset.value, Number(b.dataset.count)]))",
+        )
+        start = time.perf_counter()
+        click(page, f"{selector}[data-value={json.dumps(label)}]")
+        evidence["facets"][name] = {"counts": counts, "rowIds": sorted(rows(page))}
+        timings[f"{name}_web_click_readback_ms"] = _ms(start)
+        reset(page)
+    click(page, "#issuesOnly")
+    evidence["issues"] = sorted(rows(page))
+    reset(page)
+    return evidence
+
+
+def _dismiss_messages():
+    from PyQt6.QtWidgets import QApplication, QMessageBox
+
+    for widget in QApplication.topLevelWidgets():
+        if isinstance(widget, QMessageBox) and widget.isVisible():
+            widget.accept()
+
+
+def _select_classic_save(window, save):
+    window._open_save_browser()
+    wait(
+        lambda: window._save_browser is not None and not window._save_browser.loading,
+        "Classic save browser did not load",
+    )
+    browser = window._save_browser
+    require(browser.select_path(save), "Classic save browser could not select requested save")
+    start = time.perf_counter()
+    browser.use_button.click()
+    wait(
+        lambda: (
+            window.selected_save == save
+            and not window._scan_active
+            and window._save_browser is None
+        ),
+        "Classic selected-save scan did not finish",
+    )
+    return _ms(start)
+
+
+def _publications(org):
+    from keybind_manager import projection, viewer
+
+    return {
+        name: projection_content(json.loads((Path(org.overwritePath()) / path).read_bytes()))
+        for name, path in (("legacy", viewer.EXPORT), ("projection", projection.EXPORT))
+    }
+
+
+def classic_comparison(org, parent, target, save, store, timings):
+    """Exercise the installed v1.8 comparison dialog with the candidate's same inputs."""
+    from PyQt6.QtCore import QTimer
+
+    from keybind_manager.plugin_tools import settings_paths
+    from keybind_manager.ui.dialog import KeybindDialog
+    from keybind_manager.vfs import OrganizerVfs, profile_saves
+
+    tool = registered_tool()
+    profile = target["profile"]
+    start = time.perf_counter()
+    classic = KeybindDialog(
+        lambda: OrganizerVfs(org),
+        profile,
+        store,
+        parent,
+        editor_command=str(org.pluginSetting(tool.name(), "editor_command") or ""),
+        version=target["version"],
+        saves=lambda: profile_saves(org, profile),
+        viewer_settings=settings_paths(org),
+        publish_viewer=lambda result, path, hidden, mods, revision, *, assume_defaults: (
+            tool._publish_viewer_snapshot(
+                profile, result, path, hidden, mods, revision, assume_defaults=assume_defaults
+            )
+        ),
+        viewer_selection_changed=lambda path: tool._viewer_selection_changed(profile, path),
+    )
+    try:
+        classic.show()
+        wait(lambda: classic.result is not None and not classic._scan_active, "Classic scan failed")
+        timings["classic_construct_open_scan_ms"] = _ms(start)
+        check_classic_tools(classic)
+        expected = {"profile": scan_evidence(classic, profile)}
+        choices = {"profile": _choices(classic.result)}
+        expected["profile"]["browsing"] = classic_browse(
+            classic, choices["profile"], timings.setdefault("classic_profile", {})
+        )
+        timings["classic_use_save_scan_ms"] = _select_classic_save(classic, save)
+        expected["selected save"] = scan_evidence(classic, profile)
+        choices["selected save"] = _choices(classic.result)
+        expected["selected save"]["browsing"] = classic_browse(
+            classic, choices["selected save"], timings.setdefault("classic_save", {})
+        )
+        original_assumed = classic.assumes_defaults
+        classic.assume_defaults.setChecked(not original_assumed)
+        expected["assumed toggle"] = scan_evidence(classic, profile)
+        classic.assume_defaults.setChecked(original_assumed)
+        wait(classic.publish_viewer_button.isEnabled, "Classic publication action unavailable")
+        QTimer.singleShot(200, _dismiss_messages)
+        classic.publish_viewer_button.trigger()
+        expected["publication"] = _publications(org)
+        require(
+            expected["publication"]["legacy"]["snapshot"]["mode"] == "save",
+            "Classic selected-save publication missing",
+        )
+        # Verify the actual migration of classic browse preferences on the next
+        # shared open. These settings exist only in the temporary OverlayStore.
+        classic.clear_filters()
+        classic.grouping.setCurrentText("Mod")
+        classic.device.set_checked({"Mouse"})
+        classic.device.changed.emit()
+        return expected, choices
+    finally:
+        classic.reject()
+        classic.deleteLater()
 
 
 def publication_id(path):
@@ -285,7 +584,6 @@ def check_reopen(parent, window, store, report):
     from PyQt6.QtCore import QCoreApplication, QEvent
 
     from keybind_manager import view
-    from keybind_manager.ui import dialog
 
     page = window.web.page
     check_tools(window)
@@ -314,13 +612,15 @@ def check_reopen(parent, window, store, report):
             window.web.page.runJavaScript("document.querySelector('#closeApp').click()")
         else:
             window.close()
-        wait(lambda: not dialog._SHOWN, "Shared window failed to close", 20)
+        wait(lambda: not shown_dialogs(), "Shared window failed to close", 20)
         # This helper pumps a nested Qt loop. Explicitly dispatch pending
         # deletes so the previous page/profile retire before the next opens.
         for _ in range(3):
             QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
             QCoreApplication.processEvents()
         window = open_tool(parent)
+        if report.get("shared_only_host"):
+            check_shared_only(window)
         check_tools(window)
         wait(
             lambda: (
@@ -345,9 +645,21 @@ def check_reopen(parent, window, store, report):
     return window
 
 
+def confirm_classic_retired():
+    """Check the installed package and public tool settings after the cutover."""
+    from importlib.util import find_spec
+
+    name = "keybind_manager.ui.dialog"
+    require(find_spec(name) is None, "Classic dialog still installed")
+    settings = registered_tool().settings()
+    require(all(hasattr(setting, "key") for setting in settings), "Cannot inspect plugin settings")
+    keys = [setting.key() if callable(setting.key) else setting.key for setting in settings]
+    require("legacy_dialog" not in keys, "Classic route remains selectable")
+
+
 def run(org, parent, request, report):
     from PyQt6.QtCore import QCoreApplication, Qt, QTimer
-    from PyQt6.QtWidgets import QApplication, QMessageBox
+    from PyQt6.QtWidgets import QApplication
 
     from keybind_manager import plugin_tools, projection, view, viewer
     from keybind_manager.build_info import read_build
@@ -380,6 +692,10 @@ def run(org, parent, request, report):
     store = OverlayStore(original_store(org, "Keybind Manager"))
     plugin_tools._PersistentStore = lambda *_: store
     window = None
+    compare = request.get("compare_classic", False)
+    retired = request.get("classic_retired", False)
+    timings = {}
+    report["timings_ms"] = timings
 
     def checkpoint():
         Path(request["report"]).with_name("progress.json").write_text(
@@ -387,14 +703,44 @@ def run(org, parent, request, report):
         )
 
     try:
-        try:
-            report["native_hover_colors"] = check_native_hover(parent)
-            report["native_hover"] = True
-        except Exception as exc:
-            report["blockers"].append(f"Native hover check: {exc}")
+        if not retired:
+            try:
+                report["native_hover_colors"] = check_native_hover(parent)
+                report["native_hover"] = True
+            except Exception as exc:
+                report["blockers"].append(f"Native hover check: {exc}")
+        if retired:
+            confirm_classic_retired()
+            report["classic_retired"] = True
+        if compare:
+            report["comparison"] = {}
+            expected, choices = classic_comparison(org, parent, target, save, store, timings)
         checkpoint()
+        start = time.perf_counter()
         window = open_tool(parent)
+        timings["shared_construct_open_scan_and_page_ms"] = _ms(start)
         page = window.web.page
+        if compare or retired:
+            check_shared_only(window)
+            report["shared_only_host"] = True
+        if compare:
+            mouse = {b.id for b in window.result.binds if view.device(b) == "Mouse"}
+            wait(
+                lambda: (
+                    javascript(
+                        page, "document.querySelector('#groupValue').textContent.trim() === 'Mod'"
+                    )
+                    and rows(page) == mouse
+                ),
+                "Classic browse preferences did not migrate into the shared viewer",
+                20,
+            )
+            report["classic_preferences_migrated"] = True
+            observed = scan_evidence(window, target["profile"], shared=True)
+            observed["browsing"] = shared_browse(
+                window, choices["profile"], timings.setdefault("shared_profile", {})
+            )
+            compare_stage("profile", expected["profile"], observed, report["comparison"])
         report["profile_rows"] = check_scan(window)
         require(report["profile_rows"] > 0, "No live rows")
         check_tools(window)
@@ -415,12 +761,14 @@ def run(org, parent, request, report):
         reset(page)
 
         before = window.result
+        start = time.perf_counter()
         click(page, "#refresh")
         wait(
             lambda: window.result is not before and not window._scan_active,
             "Live rescan did not finish",
         )
         report["rescan_rows"] = check_scan(window)
+        timings["shared_rescan_and_page_readback_ms"] = _ms(start)
         require(
             report["rescan_rows"] == report["profile_rows"],
             "Profile scan count changed unexpectedly",
@@ -434,6 +782,7 @@ def run(org, parent, request, report):
         )
         browser = window._save_browser
         require(browser.select_path(save), "Could not select requested save")
+        start = time.perf_counter()
         browser.use_button.click()
         wait(
             lambda: (
@@ -444,17 +793,33 @@ def run(org, parent, request, report):
             "Selected-save scan did not finish",
         )
         report["saved_rows"] = check_scan(window)
+        timings["shared_select_save_scan_and_page_ms"] = _ms(start)
+        if compare:
+            observed = scan_evidence(window, target["profile"], shared=True)
+            observed["browsing"] = shared_browse(
+                window, choices["selected save"], timings.setdefault("shared_save", {})
+            )
+            compare_stage(
+                "selected save", expected["selected save"], observed, report["comparison"]
+            )
         checkpoint()
 
-        before = window.assume_defaults.isChecked()
+        before = window.assumes_defaults
         action(page, "setAssumedDefaults")
         wait(
-            lambda: window.assume_defaults.isChecked() != before,
+            lambda: window.assumes_defaults != before,
             "Assumed-default action did not reach Python",
         )
         report["assumed_rows"] = check_scan(window)
+        if compare:
+            compare_stage(
+                "assumed toggle",
+                expected["assumed toggle"],
+                scan_evidence(window, target["profile"], shared=True),
+                report["comparison"],
+            )
         action(page, "setAssumedDefaults")
-        wait(lambda: window.assume_defaults.isChecked() == before, "Assumed-default restore failed")
+        wait(lambda: window.assumes_defaults == before, "Assumed-default restore failed")
         checkpoint()
 
         source = next(
@@ -592,15 +957,10 @@ def run(org, parent, request, report):
 
         # The production callback publishes both snapshots to configured Overwrite.
         # The outer runner owns backup/restoration of both files.
-        def dismiss_message():
-            for widget in QApplication.topLevelWidgets():
-                if isinstance(widget, QMessageBox) and widget.isVisible():
-                    widget.accept()
-
         output = Path(org.overwritePath()) / viewer.EXPORT
         projected = Path(org.overwritePath()) / projection.EXPORT
         previous_id = publication_id(output)
-        QTimer.singleShot(200, dismiss_message)
+        QTimer.singleShot(200, _dismiss_messages)
         action(page, "publish")
         wait(
             lambda: (
@@ -625,12 +985,17 @@ def run(org, parent, request, report):
             and current["snapshot"] == data["snapshot"]
             and current["snapshot"]["coverage"]["total"] == report["saved_rows"]
             and {row["id"] for row in current["rows"]} == {b.id for b in window.result.binds}
-            and current["assumeDefaults"] == window.assume_defaults.isChecked(),
+            and current["assumeDefaults"] == window.assumes_defaults,
             "Published projection does not match the selected-save desktop scan",
         )
         report["paired_publication"] = True
         report["published_projection_rows"] = len(current["rows"])
         report["published_active_rows"] = len(data["binds"])
+        if compare:
+            compare_stage(
+                "publication", expected["publication"], _publications(org), report["comparison"]
+            )
+            report["classic_parity"] = True
         Path(request["report"]).with_name("published-viewer.json").write_bytes(output.read_bytes())
         Path(request["report"]).with_name("published-projection.json").write_bytes(
             projected.read_bytes()

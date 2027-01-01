@@ -682,3 +682,70 @@ class TestSharedWorkflow(unittest.TestCase):
             ):
                 self.assertEqual(shared.main(argv), 0 if missing is None else 1)
                 self.assertEqual(json.loads(report.read_bytes())["passed"], missing is None)
+
+    def test_parity_mode_requires_actual_classic_comparison_or_retirement(self):
+        for index, (flag, marker, present, expected) in enumerate(
+            (
+                ("--compare-classic", "classic_parity", False, 1),
+                ("--compare-classic", "classic_parity", True, 0),
+                ("--classic-retired", "classic_retired", False, 1),
+                ("--classic-retired", "classic_retired", True, 0),
+            )
+        ):
+            report_path = self.root / f"parity-{index}.json"
+            argv = [
+                "--mo2-dir",
+                str(self.args.mo2_dir),
+                "--instance-dir",
+                str(self.args.instance_dir),
+                "--overwrite",
+                str(self.args.overwrite),
+                "--save",
+                str(self.args.save),
+                "--support",
+                str(self.args.support),
+                "--renderer-cache",
+                str(self.args.renderer_cache),
+                "--profile",
+                self.args.profile,
+                "--report",
+                str(report_path),
+                flag,
+            ]
+
+            def complete(_args, report):
+                report.update(
+                    installation_restored=True,
+                    publication_restored=True,
+                    profile_restored=True,
+                    preferences_unchanged=True,
+                    saves_unchanged=True,
+                    run={
+                        "preferences_reopened": True,
+                        "reopened": True,
+                        "browser_actions_absent": True,
+                        "native_hover": True,
+                        "source_open": True,
+                        "native_inspector": True,
+                        "source_location": True,
+                        "native_editors": True,
+                        "shortcut_preview": True,
+                        "published": True,
+                        "paired_publication": True,
+                        "publication_invalidated": True,
+                        "shared_only_host": True,
+                        "close_reopen_cycles": 3,
+                        marker: present,
+                    },
+                )
+
+            with (
+                self.subTest(flag=flag, present=present),
+                patch.object(workflow, "_session_lock", return_value=nullcontext()),
+                patch.object(shared, "execute", side_effect=complete),
+            ):
+                try:
+                    status = shared.main(argv)
+                except SystemExit as exc:
+                    self.fail(f"Live parity mode was not accepted: {exc}")
+                self.assertEqual(status, expected)

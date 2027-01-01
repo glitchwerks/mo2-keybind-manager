@@ -99,6 +99,8 @@ def execute(args, report):
                         "save": str(save),
                         "overwrite": str(overwrite),
                         "reopen_only": args.reopen_only,
+                        "compare_classic": getattr(args, "compare_classic", False),
+                        "classic_retired": getattr(args, "classic_retired", False),
                     }
                     result = live_mo2._launch(
                         exe, args.instance, args.profile, request, folder, args.timeout
@@ -153,10 +155,21 @@ def main(argv=None):
     parser.add_argument("--profile", required=True)
     parser.add_argument("--instance", default="")
     parser.add_argument("--timeout", type=float, default=600)
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--reopen-only",
         action="store_true",
         help="Run only the profile scan and preference close/reopen checks",
+    )
+    mode.add_argument(
+        "--compare-classic",
+        action="store_true",
+        help="Compare the installed classic and shared dialogs using the same profile and save",
+    )
+    mode.add_argument(
+        "--classic-retired",
+        action="store_true",
+        help="Verify the shared-only host after removal of the classic route",
     )
     args = parser.parse_args(argv)
     if args.report.exists():
@@ -166,13 +179,21 @@ def main(argv=None):
         "blockers": [],
         "installation_restored": False,
         "reopen_only": args.reopen_only,
+        "compare_classic": args.compare_classic,
+        "classic_retired": args.classic_retired,
     }
     try:
         with live_mo2._session_lock():
             execute(args, report)
     except Exception as exc:
         report["blockers"].append(str(exc) or type(exc).__name__)
-    required = ("preferences_reopened", "reopened", "browser_actions_absent", "native_hover")
+    required = ("preferences_reopened", "reopened", "browser_actions_absent")
+    if not args.classic_retired:
+        required += ("native_hover",)
+    if args.compare_classic:
+        required += ("classic_parity", "shared_only_host")
+    if args.classic_retired:
+        required += ("classic_retired", "shared_only_host")
     if not args.reopen_only:
         required += (
             "source_open",
