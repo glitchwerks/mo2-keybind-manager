@@ -5,7 +5,7 @@ import subprocess
 import sys
 import unittest
 from argparse import Namespace
-from contextlib import nullcontext
+from contextlib import chdir, nullcontext
 from pathlib import Path
 from types import ModuleType
 from unittest.mock import Mock, patch
@@ -13,6 +13,7 @@ from unittest.mock import Mock, patch
 from tests.helpers import TempTree
 from tools import kbm_live_checks as live
 from tools import live_mo2 as workflow
+from tools import live_shared_mo2 as shared
 
 CATEGORIES = {
     "conflicts": 1,
@@ -221,6 +222,23 @@ class TestWorkflow(unittest.TestCase):
                 with workflow._temporary_install(self.install, "abc", self.report):
                     self.fail("Deployment should fail")
         self.assert_original_install()
+
+    def test_shared_install_refuses_existing_legacy_helper_before_mutation(self):
+        source = Path(workflow.__file__).with_name("kbm_shared_live.py")
+        with self.assertRaisesRegex(workflow.ConfigurationError, "kbm_live_checks.py"):
+            with workflow._temporary_install(self.install, "abc", self.report, source):
+                self.fail("Both live helpers could handle the same request")
+        self.assert_original_install()
+        self.assertFalse((self.helper.parent / source.name).exists())
+
+    def test_legacy_install_refuses_existing_shared_helper_before_mutation(self):
+        other_helper = self.helper.parent / "kbm_shared_live.py"
+        other_helper.write_text("other helper")
+        with self.assertRaisesRegex(workflow.ConfigurationError, "kbm_shared_live.py"):
+            with workflow._temporary_install(self.install, "abc", self.report):
+                self.fail("Both live helpers could handle the same request")
+        self.assert_original_install()
+        self.assertEqual(other_helper.read_text(), "other helper")
 
     def test_preexisting_session_stops_before_deployment(self):
         self.idle.side_effect = workflow.WorkflowError("MO2 is already running")
@@ -507,3 +525,103 @@ class TestWorkflow(unittest.TestCase):
         self.assertTrue(workflow._successful(report, True))
         report["run"]["source_saved"] = {**SOURCE_EVIDENCE["source_saved"], "saved_unbound": 2}
         self.assertFalse(workflow._successful(report, True))
+
+
+class TestSharedWorkflow(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(
+            self.enterContext(
+                TempTree(
+                    {
+                        "MO2/ModOrganizer.exe": "",
+                        "MO2/ModOrganizer.ini": "[General]\nselected_profile=Previous\n",
+                        "MO2/plugins/placeholder": "",
+                        "instance/overwrite/SKSE/Plugins/KeybindManager/viewer.json": "viewer",
+                        "instance/overwrite/SKSE/Plugins/KeybindManager/projection.json": "projection",
+                        "instance/profiles/Test/saves/Test.ess": "save",
+                        "support/placeholder": "",
+                        "cache/placeholder": "",
+                    }
+                )
+            )
+        ).resolve()
+        install = self.root / "MO2"
+        self.ini = install / "ModOrganizer.ini"
+        self.original_ini = self.ini.read_bytes()
+        self.args = Namespace(
+            mo2_dir=install,
+            instance_dir=self.root / "instance",
+            overwrite=self.root / "instance/overwrite",
+            save=self.root / "instance/profiles/Test/saves/Test.ess",
+            support=self.root / "support",
+            renderer_cache=self.root / "cache",
+            report=self.root / "reports/shared.json",
+            instance="",
+            profile="Test",
+            timeout=1,
+            reopen_only=False,
+        )
+        self.publication = self.args.overwrite / "SKSE/Plugins/KeybindManager/viewer.json"
+        self.report = {"run_id": "unique", "blockers": []}
+        self.enterContext(patch.object(workflow, "_idle"))
+        self.enterContext(patch.object(workflow.deploy, "get_build_id", return_value="abc"))
+        self.enterContext(patch.object(workflow, "_temporary_install", return_value=nullcontext()))
+
+    def launch(self, exe, instance, profile, request, folder, timeout):
+        self.ini.write_bytes(self.original_ini.replace(b"Previous", b"Test"))
+        self.publication.write_text("temporary viewer")
+        return {"blockers": []}
+
+    def test_relative_report_resolves_evidence_before_launch(self):
+        self.args.report = Path("reports/shared.json")
+        with (
+            chdir(self.root),
+            patch.object(workflow, "_launch", side_effect=self.launch) as launch,
+        ):
+            shared.execute(self.args, self.report)
+        expected = self.root / "reports/shared-evidence"
+        self.assertEqual(launch.call_args.args[4], expected)
+        self.assertEqual(Path(self.report["evidence"]), expected)
+        self.assertTrue((expected / "initial.ini").is_file())
+
+    def test_publication_failure_restores_profile_and_records_cleanup_error(self):
+        with (
+            patch.object(workflow, "_launch", side_effect=self.launch),
+            patch.object(
+                shared, "_restore_publications", side_effect=OSError("publication locked")
+            ),
+        ):
+            shared.execute(self.args, self.report)
+        self.assertEqual(self.ini.read_bytes(), self.original_ini)
+        self.assertTrue(self.report["profile_restored"])
+        self.assertTrue(self.report["preferences_unchanged"])
+        self.assertTrue(self.report["saves_unchanged"])
+        self.assertFalse(self.report.get("publication_restored"))
+        self.assertTrue(any("publication locked" in blocker for blocker in self.report["blockers"]))
+        self.assertEqual(self.publication.read_text(), "temporary viewer")
+        self.assertEqual(
+            (Path(self.report["evidence"]) / "publication-0.bak").read_text(), "viewer"
+        )
+
+    def test_profile_failure_preserves_publication_restoration_and_records_error(self):
+        with (
+            patch.object(workflow, "_launch", side_effect=self.launch),
+            patch.object(workflow, "_restore_profile", side_effect=OSError("INI locked")),
+        ):
+            shared.execute(self.args, self.report)
+        self.assertTrue(self.report["publication_restored"])
+        self.assertEqual(self.publication.read_text(), "viewer")
+        self.assertFalse(self.report.get("profile_restored"))
+        self.assertTrue(any("INI locked" in blocker for blocker in self.report["blockers"]))
+
+    def test_independent_cleanup_failures_are_both_recorded(self):
+        with (
+            patch.object(workflow, "_launch", side_effect=self.launch),
+            patch.object(
+                shared, "_restore_publications", side_effect=OSError("publication locked")
+            ),
+            patch.object(workflow, "_restore_profile", side_effect=OSError("INI locked")),
+        ):
+            shared.execute(self.args, self.report)
+        self.assertTrue(any("publication locked" in blocker for blocker in self.report["blockers"]))
+        self.assertTrue(any("INI locked" in blocker for blocker in self.report["blockers"]))

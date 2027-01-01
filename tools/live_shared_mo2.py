@@ -68,7 +68,7 @@ def execute(args, report):
             "Viewer output is linked or outside the requested Overwrite"
         )
     previous = [fingerprint(target) if target.exists() else None for target in targets]
-    folder = args.report.parent / (args.report.stem + "-evidence")
+    folder = (args.report.parent / (args.report.stem + "-evidence")).resolve()
     folder.mkdir(parents=True, exist_ok=False)
     # Keep original files and test evidence available after any cleanup failure.
     (folder / "initial.ini").write_bytes(ini.read_bytes())
@@ -116,12 +116,22 @@ def execute(args, report):
                             os.environ[name] = value
         finally:
             live_mo2._idle()
-            _restore_publications(targets, backups)
-            report["publication_restored"] = previous == [
-                fingerprint(target) if target.exists() else None for target in targets
-            ]
-            live_mo2._restore_profile(ini, original)
-            report["profile_restored"] = live_mo2._profile_line(ini) == original
+            try:
+                _restore_publications(targets, backups)
+                report["publication_restored"] = previous == [
+                    fingerprint(target) if target.exists() else None for target in targets
+                ]
+            except (Exception, KeyboardInterrupt) as exc:
+                report["blockers"].append(
+                    f"Publication cleanup incomplete: {str(exc) or type(exc).__name__}"
+                )
+            try:
+                live_mo2._restore_profile(ini, original)
+                report["profile_restored"] = live_mo2._profile_line(ini) == original
+            except (Exception, KeyboardInterrupt) as exc:
+                report["blockers"].append(
+                    f"Profile cleanup incomplete: {str(exc) or type(exc).__name__}"
+                )
             report["preferences_unchanged"] = initial_preferences == preference_lines(
                 ini.read_bytes()
             )

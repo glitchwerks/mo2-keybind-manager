@@ -146,6 +146,10 @@ def _temporary_install(install: Path, build: str, report: dict, helper_source: P
     plugin = install / "plugins" / deploy.PLUGIN_NAME
     helper_source = helper_source or Path(__file__).with_name("kbm_live_checks.py")
     helper = install / "plugins" / helper_source.name
+    for name in ("kbm_live_checks.py", "kbm_shared_live.py"):
+        other = helper.with_name(name)
+        if other != helper and (other.exists() or other.is_symlink()):
+            raise ConfigurationError(f"Other live helper is already installed: {name}")
     backup = install / (".kbm-live-backup-" + report["run_id"])
     targets = (plugin, helper)
     if any(p.is_symlink() or p.resolve() != p for p in targets):
