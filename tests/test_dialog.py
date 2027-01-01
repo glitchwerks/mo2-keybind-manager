@@ -150,6 +150,39 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(host.findChildren(QTreeView), [])
         self.assertEqual(host._full.binds, scan(DirVfs(GOLDEN), profile="Test profile").binds)
 
+    def test_native_host_actions_and_analysis_do_not_require_classic_widgets(self):
+        from keybind_manager.ui.native_host import NativeHostDialog
+
+        store = MemoryStore({"assume_defaults": "1"})
+        publish = unittest.mock.Mock()
+        host = NativeHostDialog(
+            lambda: DirVfs(GOLDEN), "Test profile", store, publish_viewer=publish
+        )
+        self.addCleanup(host.deleteLater)
+        self.addCleanup(host.reject)
+        host._build_visibility_window()
+        host._build_contexts_window()
+        host._restore()
+        host.rescan()
+        wait_for(lambda: host._full is not None and not host._scan_active, "native scan")
+        host._apply_contexts()
+        self.assertTrue(host.assumes_defaults)
+        self.assertTrue(host.result.binds)
+        row = host.result.binds[0]
+        host.set_hidden({row.context})
+        self.assertNotIn(row.context, {bind.context for bind in host.result.binds})
+        with unittest.mock.patch.object(QMessageBox, "information"):
+            host._publish_viewer_snapshot()
+        args, kwargs = publish.call_args
+        self.assertIs(args[0], host._full)
+        self.assertEqual(args[2], {row.context})
+        self.assertTrue(kwargs["assume_defaults"])
+        host._show_details()
+        self.assertEqual(host.details_box.windowTitle(), "Known limits")
+        host.details_box.reject()
+        self.assertFalse(hasattr(host, "filter_panel"))
+        self.assertFalse(hasattr(host, "detail"))
+
     def rows(self, dialog, depth=False):
         """[(kind, text)] top to bottom, children under their header.
 
@@ -1624,7 +1657,7 @@ class TestDialog(unittest.TestCase):
     def test_copy_path_button_copies_the_selected_source(self):
         d, path = self.selected_source()
         with unittest.mock.patch(
-            "keybind_manager.ui.dialog.QGuiApplication.clipboard"
+            "keybind_manager.ui.native_host.QGuiApplication.clipboard"
         ) as clipboard:
             click(d.detail.copy_btn)
             clipboard.return_value.setText.assert_called_once_with(path)
@@ -1636,9 +1669,11 @@ class TestDialog(unittest.TestCase):
         path = os.path.normpath(source)
         # Exercise Explorer on the Linux CI runners too.
         with (
-            unittest.mock.patch("keybind_manager.ui.dialog.sys") as system,
-            unittest.mock.patch("keybind_manager.ui.dialog.subprocess.Popen") as launch,
-            unittest.mock.patch("keybind_manager.ui.dialog.QDesktopServices.openUrl") as open_url,
+            unittest.mock.patch("keybind_manager.ui.native_host.sys") as system,
+            unittest.mock.patch("keybind_manager.ui.native_host.subprocess.Popen") as launch,
+            unittest.mock.patch(
+                "keybind_manager.ui.native_host.QDesktopServices.openUrl"
+            ) as open_url,
         ):
             system.platform = "win32"
             click(d.detail.folder_btn)
@@ -2328,7 +2363,7 @@ class TestDialog(unittest.TestCase):
         from keybind_manager.opener import Opened
 
         d, target, calls = self._open_target(Opened(True, "VS Code"))
-        with unittest.mock.patch("keybind_manager.ui.dialog.QDesktopServices.openUrl") as url:
+        with unittest.mock.patch("keybind_manager.ui.native_host.QDesktopServices.openUrl") as url:
             d._open(target)
         url.assert_not_called()
         self.assertEqual(calls, [(target.source.real_path, target.source.line, "ed {path}")])
@@ -2338,7 +2373,7 @@ class TestDialog(unittest.TestCase):
         from keybind_manager.opener import Opened
 
         d, target, _ = self._open_target(Opened(False, ""))
-        with unittest.mock.patch("keybind_manager.ui.dialog.QDesktopServices.openUrl") as url:
+        with unittest.mock.patch("keybind_manager.ui.native_host.QDesktopServices.openUrl") as url:
             d._open(target)
         url.assert_called_once()
         self.assertEqual(

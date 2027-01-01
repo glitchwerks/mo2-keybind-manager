@@ -219,7 +219,7 @@ class SharedKeybindDialog(KeybindDialog):
             generation,
             hidden=self._hidden,
             hidden_mods=self._hidden_mods,
-            assume_defaults=self.assume_defaults.isChecked(),
+            assume_defaults=self.assumes_defaults,
             save=self.selected_save,
         )
         bridge = HostProjection(stamp, self.result)
@@ -472,8 +472,7 @@ class SharedKeybindDialog(KeybindDialog):
                     raise HostRequestError("Invalid assumed-default choice")
                 with QSignalBlocker(self.assume_defaults):
                     self.assume_defaults.setChecked(assume)
-                self._store.set("assume_defaults", "1" if assume else "")
-                self._apply_contexts()
+                self._assumed_defaults_changed(assume)
                 return self._envelope()
             if operation in _ROW_OPERATIONS:
                 return self._row_operation(request, operation)
