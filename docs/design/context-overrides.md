@@ -45,9 +45,9 @@ See [conflict checks](README.md#behavior-handlers-and-conflict-checks),
   Search matches mods or actions. **Overridden only** includes a whole mod
   with a mod override, otherwise just its individually overridden keys.
 
-See `keybind_manager/view.py:L415-L444`, `L529-L532` and `L869-L916`,
+See `keybind_manager/view.py:L529-L532`, `L1024-L1025` and `L1064-L1118`,
 `keybind_manager/ui/shared_dialog.py:L595-L610`,
-`keybind_manager/ui/mod_contexts.py:L165-L199` and `L233-L292`, and
+`keybind_manager/ui/mod_contexts.py:L165-L217` and `L233-L292`, and
 `keybind_manager/ui/native_host.py:L273-L314`.
 
 ## Applying a change

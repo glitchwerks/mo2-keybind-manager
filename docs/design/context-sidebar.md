@@ -17,18 +17,21 @@ changes where a binding applies (#34).
 | **Pin scope**, **Unpin scope** | Show or hide the optional scope pane on wide layouts. The chooser and pinned pane share the same selections. |
 
 See `keybind_manager/assets/viewer/unified.js:L234-L245`, `L519-L540`,
-`L585-L591` and `L857-L865`, `keybind_manager/assets/viewer/browse-model.js:L180-L201`,
-`keybind_manager/ui/sidebar.py:L31-L147` and `keybind_manager/ui/filter_panel.py:L47-L114`.
+`L585-L591` and `L857-L865`, and `keybind_manager/assets/viewer/browse-model.js:L180-L201`
+for scope selection. See `keybind_manager/ui/sidebar.py:L31-L147` and
+`keybind_manager/ui/filter_panel.py:L47-L114` for the native Visibility editor.
 
 ### Why Global rows can appear in a selection
 
-The tree starts with All, followed by Global and Gameplay when present, then
+The scope list starts with All, followed by Global and Gameplay when present, then
 the remaining contexts alphabetically. Mods appear under each context by
 owner. Selecting a non-Global context or one of its mods also shows all visible
 Global bindings, so both sides of a cross-context collision are visible.
 Selecting only a Global mod shows just that mod. Scope counts describe the
 direct members of each context or mod (`keybind_manager/view.py:L120-L148`
-and `L273-L291`, `keybind_manager/projection.py:L150-L176`).
+and `L273-L291`, `keybind_manager/projection.py:L150-L176`,
+`keybind_manager/assets/viewer/browse-model.js:L269-L276` and
+`keybind_manager/assets/viewer/unified.js:L535-L541`).
 
 ### What changes the counts
 
