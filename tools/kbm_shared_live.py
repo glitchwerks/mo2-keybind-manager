@@ -159,11 +159,74 @@ def check_scan(window):
     return len(expected)
 
 
+def check_native_hover(parent):
+    """Exercise the legacy summary control in the installed MO2 Qt version."""
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication, QDialog, QPushButton, QVBoxLayout
+
+    from keybind_manager.ui import theme
+
+    sample = QDialog(parent)
+    sample.setStyleSheet(theme.stylesheet())
+    layout = QVBoxLayout(sample)
+    pill = QPushButton("5 conflicts · 10 binds", sample)
+    pill.setObjectName("pill")
+    pill.setProperty("tone", "conflict")
+    pill.setCheckable(True)
+    pill.setMinimumWidth(200)
+    layout.addWidget(pill)
+    other = QPushButton("Other", sample)
+    layout.addWidget(other)
+    sample.show()
+    QApplication.processEvents()
+
+    def check_fill(token):
+        QApplication.processEvents()
+        image = pill.grab().toImage()
+        require(
+            image.pixelColor(5, image.height() // 2).name() == theme.PALETTE[token],
+            f"Native summary pill has incorrect {token} fill",
+        )
+
+    try:
+        QTest.mouseMove(pill)
+        QTest.mouseClick(pill, Qt.MouseButton.LeftButton)
+        require(pill.isChecked(), "Native summary pill did not select")
+        QTest.mouseMove(other)
+        check_fill("gold")
+        QTest.mouseMove(pill)
+        check_fill("gold_hi")
+        QTest.mousePress(pill, Qt.MouseButton.LeftButton)
+        try:
+            check_fill("gold_lo")
+        finally:
+            QTest.mouseRelease(pill, Qt.MouseButton.LeftButton)
+    finally:
+        sample.close()
+        sample.deleteLater()
+
+
 def check_reopen(parent, window, store, report):
+    from unittest.mock import patch
+
+    from PyQt6.QtCore import QCoreApplication, QEvent
+    from PyQt6.QtGui import QDesktopServices
+
     from keybind_manager import view
     from keybind_manager.ui import dialog
 
     page = window.web.page
+    opened = []
+    with patch.object(
+        QDesktopServices,
+        "openUrl",
+        side_effect=lambda url: opened.append(url.toLocalFile()) or True,
+    ):
+        action(page, "openBrowser")
+        wait(lambda: bool(opened), "Open browser did not reach the native browser boundary", 30)
+    require(Path(opened[0]).is_file(), "Open browser did not create a standalone HTML document")
+    report["browser_action"] = True
     click(page, "#groupButton")
     click(page, '[data-group="Mod"]')
     click(page, "#addFilter")
@@ -183,29 +246,39 @@ def check_reopen(parent, window, store, report):
         )
 
     wait(choices_persisted, "Shared browsing preferences were not persisted", 20)
-    window.reject()
-    wait(lambda: not dialog._SHOWN, "Shared window failed to close", 20)
-    reopened = open_tool(parent)
-    wait(
-        lambda: (
-            javascript(
-                reopened.web.page,
-                "document.querySelector('#groupValue').textContent.trim() === 'Mod'",
-            )
-            and rows(reopened.web.page)
-            == {b.id for b in reopened.result.binds if view.device(b) == "Mouse"}
-        ),
-        "Shared preferences not restored on reopen",
-        20,
-    )
+    for cycle in range(3):
+        if cycle == 1:
+            window.web.page.runJavaScript("document.querySelector('#closeApp').click()")
+        else:
+            window.close()
+        wait(lambda: not dialog._SHOWN, "Shared window failed to close", 20)
+        # This helper pumps a nested Qt loop. Explicitly dispatch pending
+        # deletes so the previous page/profile retire before the next opens.
+        for _ in range(3):
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+            QCoreApplication.processEvents()
+        window = open_tool(parent)
+        wait(
+            lambda: (
+                javascript(
+                    window.web.page,
+                    "document.querySelector('#groupValue').textContent.trim() === 'Mod'",
+                )
+                and rows(window.web.page)
+                == {b.id for b in window.result.binds if view.device(b) == "Mouse"}
+            ),
+            "Shared preferences not restored on reopen",
+            20,
+        )
+        report["close_reopen_cycles"] = cycle + 1
     report["preferences_reopened"] = True
-    report["reopened_rows"] = check_scan(reopened)
+    report["reopened_rows"] = check_scan(window)
     require(
         report["reopened_rows"] == report["profile_rows"],
         "Reopen scan differs from profile baseline",
     )
     report["reopened"] = True
-    return reopened
+    return window
 
 
 def run(org, parent, request, report):
@@ -250,6 +323,9 @@ def run(org, parent, request, report):
         )
 
     try:
+        check_native_hover(parent)
+        report["native_hover"] = True
+        checkpoint()
         window = open_tool(parent)
         page = window.web.page
         report["profile_rows"] = check_scan(window)

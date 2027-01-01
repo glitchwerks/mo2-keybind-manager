@@ -8,12 +8,14 @@ import shutil
 from collections.abc import Callable
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 from PyQt6.QtCore import QObject, QTimer, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtWebChannel import QWebChannel
 from PyQt6.QtWidgets import QVBoxLayout, QWidget
 
 from ..projection_host import HostRequestError
+from . import web_diagnostics
 from .web_runtime import Runtime
 
 LOG = logging.getLogger(__name__)
@@ -66,9 +68,10 @@ class Bridge(QObject):
     replied = pyqtSignal(str)
     connected = pyqtSignal()
 
-    def __init__(self, dispatch: Callable[[dict], dict | None], parent=None):
+    def __init__(self, dispatch: Callable[[dict], dict | None], parent=None, *, host_id=None):
         super().__init__(parent)
         self._dispatch = dispatch
+        self._host_id = host_id
         self._ready = False
         self._closed = False
         self._pending: set[str] = set()
@@ -119,7 +122,8 @@ class Bridge(QObject):
                 self.reply(request_id, result=result)
         except HostRequestError as exc:
             self.reply(request_id, error=str(exc))
-        except Exception:  # noqa: BLE001 - never raise into the Qt event loop
+        except Exception as exc:  # noqa: BLE001 - never raise into the Qt event loop
+            web_diagnostics.record_exception("bridge.request_failed", exc, host=self._host_id)
             LOG.exception("Shared viewer desktop request failed")
             self.reply(request_id, error="Desktop action failed.")
 
@@ -163,6 +167,9 @@ class WebHost(QWidget):
 
     def __init__(self, runtime: Runtime, dispatch: Callable[[dict], dict | None], parent=None):
         super().__init__(parent)
+        self._diagnostic_id = uuid4().hex
+        self._renderer_pid = 0
+        web_diagnostics.record("webhost.constructing", host=self._diagnostic_id)
         core, widgets = runtime.core, runtime.widgets
         self._closed = False
         self._failed = False
@@ -207,28 +214,41 @@ class WebHost(QWidget):
             attributes.JavascriptCanPaste,
         ):
             settings.setAttribute(attribute, False)
-        self.bridge = Bridge(dispatch, self.page)
+        self.bridge = Bridge(dispatch, self.page, host_id=self._diagnostic_id)
         self.channel = QWebChannel(self.page)
         self.channel.registerObject("host", self.bridge)
         self.page.setWebChannel(self.channel)
         self.bridge.connected.connect(self._connected)
         self.page.loadFinished.connect(self._loaded)
         self.page.renderProcessTerminated.connect(self._terminated)
+        pid_changed = getattr(self.page, "renderProcessPidChanged", None)
+        if pid_changed is not None:
+            pid_changed.connect(self._pid_changed)
         self._timeout = QTimer(self)
         self._timeout.setSingleShot(True)
         self._timeout.timeout.connect(lambda: self._failure("Shared viewer did not become ready."))
 
         # Capture the profile/temp independently of the QWidget Python wrapper.
-        profile, temp = self.profile, self._temp
+        profile, temp, host_id = self.profile, self._temp, self._diagnostic_id
 
         def dispose_profile(_object=None):
+            web_diagnostics.record("webhost.profile_destroyed", host=host_id)
             try:
                 temp.cleanup()
-            except OSError:
+                web_diagnostics.record("webhost.temporary_assets_cleaned", host=host_id)
+            except OSError as exc:
+                web_diagnostics.record_exception("webhost.cleanup_failed", exc, host=host_id)
                 LOG.warning("Cannot clean shared viewer temporary assets", exc_info=True)
 
         def dispose_page(_object=None):
-            profile.deleteLater()
+            web_diagnostics.record("webhost.page_destroyed", host=host_id)
+            try:
+                profile.deleteLater()
+            except RuntimeError as exc:
+                web_diagnostics.record_exception(
+                    "webhost.profile_disposal_failed", exc, host=host_id
+                )
+                raise
 
         profile.destroyed.connect(dispose_profile)
         self.page.destroyed.connect(dispose_page)
@@ -236,6 +256,7 @@ class WebHost(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.view)
         self._timeout.start(30000)
+        web_diagnostics.record("webhost.constructed", host=self._diagnostic_id)
         self.view.load(entry)
 
     def _connected(self) -> None:
@@ -243,13 +264,35 @@ class WebHost(QWidget):
             return
         self._ready = True
         self._timeout.stop()
+        web_diagnostics.record(
+            "webhost.ready", host=self._diagnostic_id, renderer_pid=self._renderer_pid
+        )
         self.ready.emit()
 
     def _loaded(self, ok: bool) -> None:
+        web_diagnostics.record(
+            "webhost.load_finished",
+            host=self._diagnostic_id,
+            ok=ok,
+            renderer_pid=self._renderer_pid,
+        )
         if not ok:
             self._failure("Shared viewer page could not be loaded.")
 
-    def _terminated(self, _status, code: int) -> None:
+    def _pid_changed(self, pid: int) -> None:
+        self._renderer_pid = pid
+        web_diagnostics.record(
+            "webhost.renderer_pid_changed", host=self._diagnostic_id, renderer_pid=pid
+        )
+
+    def _terminated(self, status, code: int) -> None:
+        web_diagnostics.record(
+            "webhost.renderer_terminated",
+            host=self._diagnostic_id,
+            renderer_pid=self._renderer_pid,
+            status=getattr(status, "name", str(status)),
+            code=code,
+        )
         self._failure(f"Shared viewer renderer exited ({code}).")
 
     def _failure(self, message: str) -> None:
@@ -258,6 +301,12 @@ class WebHost(QWidget):
         self._failed = True
         self.bridge.shutdown()
         self._timeout.stop()
+        web_diagnostics.record(
+            "webhost.failed",
+            host=self._diagnostic_id,
+            reason=message,
+            renderer_pid=self._renderer_pid,
+        )
         LOG.warning("%s", message)
         self.failed.emit(message)
 
@@ -272,6 +321,12 @@ class WebHost(QWidget):
         if self._closed:
             return
         self._closed = True
+        web_diagnostics.record(
+            "webhost.shutting_down",
+            host=self._diagnostic_id,
+            failed=self._failed,
+            renderer_pid=self._renderer_pid,
+        )
         self._timeout.stop()
         self.bridge.shutdown()
         if self._failed:
@@ -280,9 +335,17 @@ class WebHost(QWidget):
             self.hide()
             self.setParent(None)
             _FAILED_HOSTS.append(self)
+            web_diagnostics.record("webhost.shutdown_deferred", host=self._diagnostic_id)
             return
-        self.view.stop()
-        self.page.setWebChannel(None)
+        try:
+            self.view.stop()
+            self.page.setWebChannel(None)
+        except RuntimeError as exc:
+            web_diagnostics.record_exception(
+                "webhost.shutdown_failed", exc, host=self._diagnostic_id
+            )
+            raise
+        web_diagnostics.record("webhost.shutdown_complete", host=self._diagnostic_id)
 
     def closeEvent(self, event) -> None:
         self.shutdown()

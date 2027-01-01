@@ -47,9 +47,13 @@ class TestSharedPlugin(unittest.TestCase):
         with (
             patch.dict("os.environ", {"KEYBIND_WEBVIEW_SUPPORT": "synthetic-support"}),
             patch("keybind_manager.ui.web_runtime.initialize", side_effect=RuntimeError("invalid")),
+            patch("keybind_manager.ui.web_diagnostics.record_exception") as diagnostic,
             self.assertLogs(plugin_tools.__name__, "WARNING"),
         ):
             self.assertTrue(self.tool.init(self.organizer))
+            event, exc = diagnostic.call_args.args
+            self.assertEqual(event, "runtime.initialization_failed")
+            self.assertEqual(str(exc), "invalid")
         self.assertIsNone(self.tool._shared_runtime)
 
     def test_display_prefers_shared_and_passes_live_profile_guard(self):
@@ -76,10 +80,12 @@ class TestSharedPlugin(unittest.TestCase):
                 "keybind_manager.ui.shared_dialog.SharedKeybindDialog", side_effect=RuntimeError()
             ),
             patch("keybind_manager.ui.dialog.KeybindDialog") as legacy,
+            patch("keybind_manager.ui.web_diagnostics.record_exception") as diagnostic,
             self.assertLogs(plugin_tools.__name__, "ERROR"),
         ):
             self.tool.display()
             legacy.assert_called_once()
+            self.assertEqual(diagnostic.call_args.args[0], "dialog.shared_open_failed")
 
     def test_comparison_setting_uses_legacy(self):
         self.tool._organizer = self.organizer

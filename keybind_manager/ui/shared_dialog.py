@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import QDialog, QInputDialog, QMessageBox
 from .. import projection, view
 from ..projection_host import HostProjection, HostRequestError, HostStamp
 from ..viewer import save_revision
+from . import web_diagnostics
 from .dialog import KeybindDialog
 
 LOG = logging.getLogger(__name__)
@@ -215,7 +216,8 @@ class SharedKeybindDialog(KeybindDialog):
     def _try_snapshot(self) -> dict:
         try:
             return self._new_snapshot()
-        except Exception:  # noqa: BLE001 - a bad projection must not crash MO2
+        except Exception as exc:  # noqa: BLE001 - a bad projection must not crash MO2
+            web_diagnostics.record_exception("dialog.projection_failed", exc)
             LOG.exception("Shared desktop projection failed")
             self._invalidate()
             self._failed("Could not prepare the shared viewer. Rescan to retry.")
@@ -349,6 +351,7 @@ class SharedKeybindDialog(KeybindDialog):
         if self._closing or self._web_unavailable:
             return
         self._web_unavailable = True
+        web_diagnostics.record("dialog.fallback", reason=message)
         self._invalidate()
         self._pending = None
         self._pages.setCurrentWidget(self._main_page if self._full else self._initial_page)

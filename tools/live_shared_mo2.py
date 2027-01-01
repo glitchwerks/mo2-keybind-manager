@@ -162,7 +162,7 @@ def main(argv=None):
             execute(args, report)
     except Exception as exc:
         report["blockers"].append(str(exc) or type(exc).__name__)
-    required = ("preferences_reopened", "reopened")
+    required = ("preferences_reopened", "reopened", "browser_action", "native_hover")
     if not args.reopen_only:
         required += (
             "source_open",
@@ -186,6 +186,7 @@ def main(argv=None):
             )
         )
         and all(report.get("run", {}).get(field) for field in required)
+        and report.get("run", {}).get("close_reopen_cycles") == 3
     )
     args.report.parent.mkdir(parents=True, exist_ok=True)
     with args.report.open("x", encoding="utf-8") as output:

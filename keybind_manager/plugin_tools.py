@@ -10,6 +10,8 @@ from uuid import uuid4
 import mobase
 from PyQt6.QtGui import QIcon
 
+from .ui import web_diagnostics
+
 VERSION = mobase.VersionInfo(1, 8, 0)
 LOG = logging.getLogger(__name__)
 
@@ -40,19 +42,24 @@ class KeybindManagerTool(mobase.IPluginTool):
         changing persisted MO2 settings. Missing or mismatched support leaves
         the existing desktop dialog available.
         """
+        web_diagnostics.configure_for_application()
+        web_diagnostics.record("runtime.initializing")
         try:
             setting = getattr(self._organizer, "pluginSetting", None)
             support = os.environ.get("KEYBIND_WEBVIEW_SUPPORT") or (
                 setting(self.name(), "webview_support") if setting is not None else ""
             )
             if not support:
+                web_diagnostics.record("runtime.support_unconfigured")
                 return
             from .ui.web_runtime import initialize
 
             cache = os.environ.get("KEYBIND_WEBVIEW_CACHE") or None
             self._shared_runtime = initialize(support, cache_root=cache)
+            web_diagnostics.record("runtime.initialized")
         except Exception as exc:
             self._shared_runtime_error = f"{type(exc).__name__}: {exc}"
+            web_diagnostics.record_exception("runtime.initialization_failed", exc)
             LOG.warning(
                 "Shared Keybind Manager renderer unavailable; using legacy dialog: %s",
                 self._shared_runtime_error,
@@ -367,6 +374,9 @@ class KeybindManagerTool(mobase.IPluginTool):
         use_shared = self._shared_runtime is not None and not organizer.pluginSetting(
             self.name(), "legacy_dialog"
         )
+        web_diagnostics.record(
+            "dialog.route", shared=use_shared, runtime_available=self._shared_runtime is not None
+        )
 
         def make_dialog(dialog_class, **extra):
             return dialog_class(
@@ -400,6 +410,7 @@ class KeybindManagerTool(mobase.IPluginTool):
             try:
                 from .ui.shared_dialog import SharedKeybindDialog
 
+                web_diagnostics.record("dialog.shared_opening")
                 show_once(
                     (profile, "shared"),
                     lambda: make_dialog(
@@ -408,13 +419,16 @@ class KeybindManagerTool(mobase.IPluginTool):
                         current_profile=organizer.profileName,
                     ),
                 )
+                web_diagnostics.record("dialog.shared_opened")
                 return
             except Exception as exc:
                 self._shared_runtime_error = f"{type(exc).__name__}: {exc}"
+                web_diagnostics.record_exception("dialog.shared_open_failed", exc)
                 LOG.error(
                     "Cannot open shared Keybind Manager; using legacy dialog: %s",
                     self._shared_runtime_error,
                 )
+        web_diagnostics.record("dialog.legacy_opening")
         show_once(profile, lambda: make_dialog(KeybindDialog))
 
 

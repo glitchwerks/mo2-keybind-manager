@@ -4,13 +4,14 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 try:
     from PyQt6.QtWidgets import QApplication
 
     from keybind_manager.projection_host import HostRequestError
-    from keybind_manager.ui.web_host import Bridge, prepare_page
+    from keybind_manager.ui.web_host import Bridge, WebHost, prepare_page
 except ImportError:
     Bridge = None
 
@@ -83,9 +84,14 @@ class WebHostTest(unittest.TestCase):
     def test_dispatch_errors_cannot_escape_event_loop(self):
         self.bridge.ready()
         self.dispatch.side_effect = RuntimeError("native exception")
-        with self.assertLogs("keybind_manager.ui.web_host", "ERROR"):
+        with (
+            patch("keybind_manager.ui.web_diagnostics.record_exception") as diagnostic,
+            self.assertLogs("keybind_manager.ui.web_host", "ERROR"),
+        ):
             self.bridge.dispatch('{"requestId":"1"}')
             self.app.processEvents()
+        self.assertEqual(diagnostic.call_args.args[0], "bridge.request_failed")
+        self.assertEqual(set(diagnostic.call_args.kwargs), {"host"})
         self.assertEqual(
             self.answers, [{"requestId": "1", "result": None, "error": "Desktop action failed."}]
         )
@@ -132,3 +138,52 @@ class WebHostTest(unittest.TestCase):
             self.assertIn("qrc:///qtwebchannel/qwebchannel.js", entry)
             self.assertIn("mo2-adapter.js", entry)
             self.assertIn("unified.js", entry)
+
+    def test_renderer_lifecycle_records_pid_and_termination_status(self):
+        host = SimpleNamespace(_diagnostic_id="host-test", _renderer_pid=0, _failure=Mock())
+        status = SimpleNamespace(name="CrashedTerminationStatus")
+        with patch("keybind_manager.ui.web_diagnostics.record") as diagnostic:
+            WebHost._pid_changed(host, 1234)
+            WebHost._loaded(host, True)
+            WebHost._terminated(host, status, 7)
+        self.assertEqual(host._renderer_pid, 1234)
+        self.assertEqual(
+            [call.args[0] for call in diagnostic.call_args_list],
+            [
+                "webhost.renderer_pid_changed",
+                "webhost.load_finished",
+                "webhost.renderer_terminated",
+            ],
+        )
+        self.assertEqual(
+            diagnostic.call_args.kwargs,
+            {
+                "host": "host-test",
+                "renderer_pid": 1234,
+                "status": "CrashedTerminationStatus",
+                "code": 7,
+            },
+        )
+        host._failure.assert_called_once_with("Shared viewer renderer exited (7).")
+
+    def test_shutdown_records_completion_and_keeps_existing_idempotence(self):
+        host = SimpleNamespace(
+            _diagnostic_id="host-test",
+            _renderer_pid=1234,
+            _closed=False,
+            _failed=False,
+            _timeout=Mock(),
+            bridge=Mock(),
+            view=Mock(),
+            page=Mock(),
+        )
+        with patch("keybind_manager.ui.web_diagnostics.record") as diagnostic:
+            WebHost.shutdown(host)
+            WebHost.shutdown(host)
+        self.assertTrue(host._closed)
+        self.assertEqual(
+            [call.args[0] for call in diagnostic.call_args_list],
+            ["webhost.shutting_down", "webhost.shutdown_complete"],
+        )
+        host.view.stop.assert_called_once_with()
+        host.page.setWebChannel.assert_called_once_with(None)
