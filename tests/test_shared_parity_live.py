@@ -46,6 +46,9 @@ class TestSharedParityEvidence(unittest.TestCase):
         reversed_members = [groups[1], {**groups[0], "rowIds": [1, 3]}]
         self.assertEqual(live.group_membership(groups), live.group_membership(reversed_members))
         self.assertNotEqual(live.group_membership(groups), live.group_membership(groups[:1]))
+        # Qt's JS bridge may return an integral JSON number as a Python float.
+        qt_members = [groups[1], {"identity": ["key", 2.0], "rowIds": [1.0, 3.0]}]
+        self.assertEqual(live.group_membership(groups), live.group_membership(qt_members))
 
     def test_shared_only_assertion_rejects_leftover_classic_widgets(self):
         self.assertTrue(hasattr(live, "check_shared_only"))

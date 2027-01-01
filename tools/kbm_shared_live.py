@@ -60,9 +60,14 @@ def compare_stage(stage, classic, shared, evidence):
 def group_membership(groups):
     """Compare exact group identity and membership independently of sort order."""
     return {
-        json.dumps(group["identity"], ensure_ascii=False, separators=(",", ":")): sorted(
-            group["rowIds"]
-        )
+        json.dumps(
+            [
+                int(value) if isinstance(value, float) and value.is_integer() else value
+                for value in group["identity"]
+            ],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ): sorted(int(row) for row in group["rowIds"])
         for group in groups
     }
 
@@ -169,13 +174,16 @@ def action(page, name):
 
 
 def rows(page):
-    return set(
-        javascript(
-            page,
-            "Array.from(document.querySelectorAll('#rows [data-row]'), r=>Number(r.dataset.row))",
+    return {
+        int(row)
+        for row in (
+            javascript(
+                page,
+                "Array.from(document.querySelectorAll('#rows [data-row]'), r=>Number(r.dataset.row))",
+            )
+            or []
         )
-        or []
-    )
+    }
 
 
 def reset(page):
@@ -371,7 +379,10 @@ def shared_browse(window, choices, timings):
         )
         start = time.perf_counter()
         click(page, f"{selector}[data-value={json.dumps(label)}]")
-        evidence["facets"][name] = {"counts": counts, "rowIds": sorted(rows(page))}
+        evidence["facets"][name] = {
+            "counts": {label: int(count) for label, count in counts.items()},
+            "rowIds": sorted(rows(page)),
+        }
         timings[f"{name}_web_click_readback_ms"] = _ms(start)
         reset(page)
     click(page, "#issuesOnly")
