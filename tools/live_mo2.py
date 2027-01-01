@@ -244,7 +244,7 @@ def _launch(
     request_path.write_text(json.dumps(request), encoding="utf-8")
     env = os.environ.copy()
     env.pop("QT_QPA_PLATFORM", None)
-    if request["phase"] == "shared":
+    if request["phase"].startswith("shared"):
         env["PATH"] = str(exe.parent / "dlls") + os.pathsep + env.get("PATH", "")
         for flag in (
             "QTWEBENGINE_CHROMIUM_FLAGS",

@@ -542,6 +542,70 @@ def confirm_classic_retired():
     require("legacy_dialog" not in keys, "Classic route remains selectable")
 
 
+def check_process_preferences(parent, request, report):
+    """Write or read the real MO2 persistent store in one owned process."""
+    from keybind_manager import view
+
+    window = open_tool(parent)
+    store = window._store
+    page = window.web.page
+    phase = request["phase"]
+    report["pid"] = os.getpid()
+    try:
+        if phase == "shared-persistence-write":
+            previous_group = store.get("group_by", "Key")
+            expected = {
+                "grouping": "Mod" if previous_group != "Mod" else "Key",
+                "device": "Mouse",
+            }
+            reset(page)
+            set_grouping(page, expected["grouping"])
+            click(page, "#addFilter")
+            click(page, "#tab-devices")
+            click(page, '[data-option="devices"][data-value="Mouse"]')
+        else:
+            expected = request["expected"]
+        grouping, device = expected["grouping"], expected["device"]
+
+        def preferences_match():
+            value = store.get("shared_browse_preferences", "{}")
+            try:
+                prefs = json.loads(value) if isinstance(value, str) else value
+            except ValueError:
+                return False
+            return (
+                isinstance(prefs, dict)
+                and prefs.get("grouping") == grouping
+                and prefs.get("facets", {}).get("devices") == [device]
+                and store.get("group_by", "") == grouping
+                and store.get("device", "") == device
+            )
+
+        wait(preferences_match, "Real persistent browsing preferences do not match", 20)
+        wait(
+            lambda: (
+                javascript(
+                    page,
+                    f"document.querySelector('#groupValue').textContent.trim() === {json.dumps(grouping)}",
+                )
+                and rows(page) == {b.id for b in window.result.binds if view.device(b) == device}
+            ),
+            "Persisted preference not reflected by the rendered grouping and rows",
+            20,
+        )
+        window.close()
+        wait(lambda: not shown_dialogs(), "Persistent preference dialog did not close", 20)
+        require(preferences_match(), "Persistent browsing preference changed during close")
+        if phase == "shared-persistence-write":
+            report["expected"] = expected
+            report["preferences_written"] = True
+        else:
+            report["preferences_read"] = True
+    finally:
+        if not window._closing:
+            window.reject()
+
+
 def run(org, parent, request, report):
     from PyQt6.QtCore import QCoreApplication, Qt, QTimer
     from PyQt6.QtWidgets import QApplication
@@ -573,6 +637,9 @@ def run(org, parent, request, report):
     ]
     require(len(saves) == 1, "Selected save is unavailable in this profile")
     save = saves[0]
+    if request["phase"] in ("shared-persistence-write", "shared-persistence-read"):
+        check_process_preferences(parent, request, report)
+        return
     original_store = plugin_tools._PersistentStore
     store = OverlayStore(original_store(org, "Keybind Manager"))
     plugin_tools._PersistentStore = lambda *_: store

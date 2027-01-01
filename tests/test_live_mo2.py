@@ -278,6 +278,7 @@ class TestSharedWorkflow(unittest.TestCase):
             timeout=1,
             reopen_only=False,
             plugin_zip=None,
+            restart_persistence=False,
         )
         self.publication = self.args.overwrite / "SKSE/Plugins/KeybindManager/viewer.json"
         self.report = {"run_id": "unique", "blockers": []}
@@ -343,6 +344,63 @@ class TestSharedWorkflow(unittest.TestCase):
             shared.execute(self.args, self.report)
         self.assertTrue(any("publication locked" in blocker for blocker in self.report["blockers"]))
         self.assertTrue(any("INI locked" in blocker for blocker in self.report["blockers"]))
+
+    def test_restart_uses_two_distinct_owned_phases_and_restores_ini(self):
+        self.args.restart_persistence = True
+        self.args.plugin_zip = self.root / "candidate.zip"
+        (self.args.mo2_dir / "portable.txt").touch()
+        phases = []
+        expected = {"grouping": "Mod", "device": "Mouse"}
+
+        def launch(exe, instance, profile, request, folder, timeout):
+            phases.append(request["phase"])
+            if request["phase"] == "shared-persistence-write":
+                self.ini.write_bytes(self.original_ini + b"Keybind%20Manager\\group_by=Mod\n")
+                return {"blockers": [], "preferences_written": True, "expected": expected}
+            if request["phase"] == "shared-persistence-read":
+                self.assertEqual(request["expected"], expected)
+                self.assertIn(b"group_by=Mod", self.ini.read_bytes())
+                return {"blockers": [], "preferences_read": True}
+            return self.launch(exe, instance, profile, request, folder, timeout)
+
+        with patch.object(workflow, "_launch", side_effect=launch):
+            shared.execute(self.args, self.report)
+        self.assertEqual(phases, ["shared", "shared-persistence-write", "shared-persistence-read"])
+        self.assertEqual(self.ini.read_bytes(), self.original_ini)
+        self.assertTrue(self.report["restart_preferences_verified"])
+        self.assertTrue(self.report["restart_ini_restored"])
+        self.assertTrue(self.report["preferences_unchanged"])
+
+    def test_restart_persistence_restores_ini_after_failed_read(self):
+        self.args.restart_persistence = True
+        self.args.plugin_zip = self.root / "candidate.zip"
+        (self.args.mo2_dir / "portable.txt").touch()
+
+        def launch(exe, instance, profile, request, folder, timeout):
+            if request["phase"] == "shared-persistence-write":
+                self.ini.write_bytes(self.original_ini + b"Keybind%20Manager\\group_by=Mod\n")
+                return {
+                    "blockers": [],
+                    "preferences_written": True,
+                    "expected": {"grouping": "Mod", "device": "Mouse"},
+                }
+            if request["phase"] == "shared-persistence-read":
+                raise workflow.WorkflowError("restart failure")
+            return self.launch(exe, instance, profile, request, folder, timeout)
+
+        with patch.object(workflow, "_launch", side_effect=launch):
+            with self.assertRaisesRegex(workflow.WorkflowError, "restart failure"):
+                shared.execute(self.args, self.report)
+        self.assertEqual(self.ini.read_bytes(), self.original_ini)
+        self.assertTrue(self.report["restart_ini_restored"])
+        self.assertFalse(self.report.get("restart_preferences_verified"))
+
+    def test_restart_persistence_refuses_nonportable_host(self):
+        self.args.restart_persistence = True
+        self.args.plugin_zip = self.root / "candidate.zip"
+        with self.assertRaisesRegex(workflow.ConfigurationError, "portable"):
+            shared.execute(self.args, self.report)
+        self.assertEqual(self.ini.read_bytes(), self.original_ini)
 
     def test_shared_completion_requires_retired_tools_and_both_publication_formats(self):
         def complete(_args, report):

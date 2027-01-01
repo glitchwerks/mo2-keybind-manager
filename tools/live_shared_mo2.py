@@ -43,6 +43,56 @@ def _restore_publications(targets, backups):
             target.unlink()
 
 
+def _restore_isolated_ini(ini: Path, original: bytes) -> None:
+    """Restore the exact portable host settings after a controlled persistent edit."""
+    if ini.is_symlink() or ini.resolve() != ini or not ini.is_file():
+        raise live_mo2.WorkflowError("Portable settings path changed during qualification")
+    if ini.read_bytes() == original:
+        return
+    temporary = ini.with_name(ini.name + ".kbm-restart-restore")
+    with temporary.open("xb") as output:
+        output.write(original)
+    try:
+        temporary.replace(ini)
+    finally:
+        temporary.unlink(missing_ok=True)
+    if ini.read_bytes() != original:
+        raise live_mo2.WorkflowError("Could not restore the original portable settings")
+
+
+def _restart_preferences(exe, args, request, folder, ini, report):
+    """Write and read a real preference across independently owned MO2 launches."""
+    initial = preference_lines(ini.read_bytes())
+    write = live_mo2._launch(
+        exe,
+        args.instance,
+        args.profile,
+        {**request, "phase": "shared-persistence-write"},
+        folder,
+        args.timeout,
+    )
+    report["restart_write"] = write
+    report["blockers"].extend(write["blockers"])
+    if write["blockers"] or not write.get("preferences_written") or not write.get("expected"):
+        raise live_mo2.EvidenceError("No successful persistent preference write evidence")
+    if preference_lines(ini.read_bytes()) == initial:
+        raise live_mo2.EvidenceError("MO2 did not write a changed persistent preference to disk")
+    report["restart_write_changed_ini"] = True
+    read = live_mo2._launch(
+        exe,
+        args.instance,
+        args.profile,
+        {**request, "phase": "shared-persistence-read", "expected": write["expected"]},
+        folder,
+        args.timeout,
+    )
+    report["restart_read"] = read
+    report["blockers"].extend(read["blockers"])
+    if read["blockers"] or not read.get("preferences_read"):
+        raise live_mo2.EvidenceError("No successful restarted preference read evidence")
+    report["restart_preferences_verified"] = True
+
+
 def execute(args, report):
     install = args.mo2_dir.resolve(strict=True)
     base = args.instance_dir.resolve(strict=True)
@@ -53,10 +103,19 @@ def execute(args, report):
     exe = install / "ModOrganizer.exe"
     if not exe.is_file() or not (install / "plugins").is_dir() or save.suffix.lower() != ".ess":
         raise live_mo2.ConfigurationError("Invalid MO2 installation or selected save")
+    if args.restart_persistence and (
+        args.instance or args.plugin_zip is None or not (install / "portable.txt").is_file()
+    ):
+        raise live_mo2.ConfigurationError(
+            "Restart persistence requires an isolated portable installation and candidate ZIP"
+        )
     ini = live_mo2._ini_path(install, args.instance)
     live_mo2._idle()
+    if args.restart_persistence and (ini.is_symlink() or ini.resolve() != ini):
+        raise live_mo2.ConfigurationError("Portable settings cannot be linked")
     original = live_mo2._profile_line(ini)
-    initial_preferences = preference_lines(ini.read_bytes())
+    initial_ini = ini.read_bytes()
+    initial_preferences = preference_lines(initial_ini)
     starting_saves = save_inventory(save.parent)
     build = deploy.get_build_id(deploy.REPO_ROOT)
     if not build:
@@ -76,7 +135,7 @@ def execute(args, report):
     folder = (args.report.parent / (args.report.stem + "-evidence")).resolve()
     folder.mkdir(parents=True, exist_ok=False)
     # Keep original files and test evidence available after any cleanup failure.
-    (folder / "initial.ini").write_bytes(ini.read_bytes())
+    (folder / "initial.ini").write_bytes(initial_ini)
     report["evidence"] = str(folder)
     if folder.is_dir():
         backups = [folder / f"publication-{i}.bak" for i in range(len(targets))]
@@ -117,6 +176,12 @@ def execute(args, report):
                     )
                     report["run"] = result
                     report["blockers"].extend(result["blockers"])
+                    if args.restart_persistence and not result["blockers"]:
+                        if preference_lines(ini.read_bytes()) != initial_preferences:
+                            raise live_mo2.WorkflowError(
+                                "Overlay qualification changed real preferences"
+                            )
+                        _restart_preferences(exe, args, request, folder, ini, report)
                 finally:
                     for name, value in (
                         ("KEYBIND_WEBVIEW_SUPPORT", old_support),
@@ -137,6 +202,14 @@ def execute(args, report):
                 report["blockers"].append(
                     f"Publication cleanup incomplete: {str(exc) or type(exc).__name__}"
                 )
+            if args.restart_persistence:
+                try:
+                    _restore_isolated_ini(ini, initial_ini)
+                    report["restart_ini_restored"] = True
+                except (Exception, KeyboardInterrupt) as exc:
+                    report["blockers"].append(
+                        f"Portable settings cleanup incomplete: {str(exc) or type(exc).__name__}"
+                    )
             try:
                 live_mo2._restore_profile(ini, original)
                 report["profile_restored"] = live_mo2._profile_line(ini) == original
@@ -167,6 +240,11 @@ def main(argv=None):
     parser.add_argument("--timeout", type=float, default=600)
     parser.add_argument(
         "--plugin-zip", type=Path, help="Install a built ZIP matching the active worktree"
+    )
+    parser.add_argument(
+        "--restart-persistence",
+        action="store_true",
+        help="Exercise real preferences across two extra isolated portable MO2 launches",
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
@@ -231,6 +309,13 @@ def main(argv=None):
         and all(report.get("run", {}).get(field) for field in required)
         and report.get("run", {}).get("close_reopen_cycles") == 3
         and (args.plugin_zip is None or report.get("plugin_zip_verified") is True)
+        and (
+            not args.restart_persistence
+            or (
+                report.get("restart_preferences_verified") is True
+                and report.get("restart_ini_restored") is True
+            )
+        )
     )
     args.report.parent.mkdir(parents=True, exist_ok=True)
     with args.report.open("x", encoding="utf-8") as output:
