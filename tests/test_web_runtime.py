@@ -124,6 +124,18 @@ class WebRuntimeTest(unittest.TestCase):
                     web_runtime.initialize(self.support, self.cache)
         self.assertFalse(self.cache.exists())
 
+    def test_mo2_software_renderer_flags_are_preserved(self):
+        flags = "--disable-gpu --disable-gpu-compositing"
+        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = flags
+        web_runtime.initialize(self.support, self.cache)
+        self.assertEqual(os.environ["QTWEBENGINE_CHROMIUM_FLAGS"], flags)
+
+    def test_unqualified_chromium_flags_fail_without_cache_changes(self):
+        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--disable-gpu --no-sandbox"
+        with self.assertRaises(web_runtime.RuntimeUnavailable):
+            web_runtime.initialize(self.support, self.cache)
+        self.assertFalse(self.cache.exists())
+
     def test_missing_support_is_a_recoverable_failure(self):
         (self.support / "manifest.json").unlink()
         with self.assertRaises(web_runtime.RuntimeUnavailable):

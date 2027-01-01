@@ -175,7 +175,10 @@ def initialize(support: Path | str, cache_root: Path | str | None = None) -> Run
         "QTWEBENGINE_REMOTE_DEBUGGING"
     ):
         raise RuntimeUnavailable("WebEngine sandboxing or debugging configuration is unsupported")
-    if os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS"):
+    # MO2's own software-rendering mode sets these two flags before plugin
+    # initialization. Preserve them while rejecting unqualified renderer flags.
+    flags = set(os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "").split())
+    if flags - {"--disable-gpu", "--disable-gpu-compositing"}:
         raise RuntimeUnavailable("Remove custom Chromium flags before using the embedded viewer")
 
     try:
