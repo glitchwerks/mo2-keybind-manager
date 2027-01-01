@@ -132,7 +132,16 @@ def run(organizer, request, report):
     tool = plugin_tools.KeybindManagerTool()
     tool._organizer = organizer
     # Use the actual publication path and persistent choice consumed by the launch callback.
-    tool._publish_viewer_snapshot(profile, result, selected, hidden, hidden_mods, revision)
+    assume_defaults = store.get("assume_defaults", "") == "1"
+    tool._publish_viewer_snapshot(
+        profile,
+        result,
+        selected,
+        hidden,
+        hidden_mods,
+        revision,
+        assume_defaults=assume_defaults,
+    )
     snapshots = {}
     for name, relative in (("legacy", viewer.EXPORT), ("projection", projection.EXPORT)):
         data = (overwrite / relative).read_bytes()
@@ -141,6 +150,16 @@ def run(organizer, request, report):
         snapshots[name] = json.loads(data)
     legacy, current = snapshots["legacy"], snapshots["projection"]
     check_pair(legacy, current)
+    require(current["assumeDefaults"] == assume_defaults, "Publication analysis preference differs")
+    expected_legacy = viewer.payload(
+        result, profile, hidden, hidden_mods=hidden_mods, save=selected
+    )
+    require(
+        all(
+            legacy[key] == value for key, value in expected_legacy.items() if key != "generatedUtc"
+        ),
+        "Legacy publication differs from selected scan",
+    )
     expected = projection.payload(
         result,
         profile,
