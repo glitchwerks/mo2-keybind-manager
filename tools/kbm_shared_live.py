@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -415,7 +416,7 @@ def run(org, parent, request, report):
         require(data["snapshot"]["mode"] == "save", "Published snapshot did not use selected save")
         report["published"] = True
 
-        destination = Path(request["report"]).with_name("export.html")
+        destination = Path(request["report"]).with_name("keybind-viewer.html")
 
         def choose_export():
             for widget in QApplication.topLevelWidgets():
@@ -432,9 +433,23 @@ def run(org, parent, request, report):
             QTimer.singleShot(200, choose_export)
             action(page, "exportHtml")
             wait(destination.is_file, "Native HTML export did not complete", 20)
-            report["exported"] = destination.stat().st_size > 0
+            encoded = re.search(
+                r'<script type="application/json" id="browserSnapshot">(.*?)</script>',
+                destination.read_text(encoding="utf-8"),
+                re.DOTALL,
+            )
+            require(encoded is not None, "Exported HTML has no snapshot")
+            exported = json.loads(encoded.group(1))
+            require(
+                exported["snapshot"]["mode"] == "save"
+                and exported["snapshot"]["coverage"]["total"] == report["saved_rows"],
+                "Exported snapshot is not the selected-save scan",
+            )
+            report["exported"] = True
+            report["exported_active_rows"] = len(exported["binds"])
         finally:
             QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs, old)
+        checkpoint()
 
         action(page, "clearSave")
         wait(
@@ -446,9 +461,36 @@ def run(org, parent, request, report):
             report["cleared_rows"] == report["profile_rows"],
             "Clear-save scan differs from profile baseline",
         )
+        click(page, "#groupButton")
+        click(page, '[data-group="Mod"]')
+        click(page, "#addFilter")
+        click(page, "#tab-devices")
+        click(page, '[data-option="devices"][data-value="Mouse"]')
+        wait(
+            lambda: (
+                store.get("shared_browse_preferences", {}).get("grouping") == "Mod"
+                and store.get("shared_browse_preferences", {}).get("facets", {}).get("devices")
+                == ["Mouse"]
+            ),
+            "Shared browsing preferences were not persisted",
+            20,
+        )
         window.reject()
         wait(lambda: not dialog._SHOWN, "Shared window failed to close", 20)
         window = open_tool(parent)
+        wait(
+            lambda: (
+                javascript(
+                    window.web.page,
+                    "document.querySelector('#groupValue').textContent.trim() === 'Mod'",
+                )
+                and rows(window.web.page)
+                == {b.id for b in window.result.binds if view.device(b) == "Mouse"}
+            ),
+            "Shared preferences not restored on reopen",
+            20,
+        )
+        report["preferences_reopened"] = True
         report["reopened_rows"] = check_scan(window)
         require(
             report["reopened_rows"] == report["profile_rows"],

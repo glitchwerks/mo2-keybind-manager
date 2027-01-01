@@ -165,7 +165,17 @@ def main(argv=None):
         )
         and all(
             report.get("run", {}).get(field)
-            for field in ("source_open", "native_editors", "published", "exported", "reopened")
+            for field in (
+                "source_open",
+                "native_inspector",
+                "source_location",
+                "native_editors",
+                "shortcut_preview",
+                "published",
+                "exported",
+                "preferences_reopened",
+                "reopened",
+            )
         )
     )
     args.report.parent.mkdir(parents=True, exist_ok=True)
