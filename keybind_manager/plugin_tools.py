@@ -25,6 +25,7 @@ class KeybindManagerTool(mobase.IPluginTool):
         self._parent_widget = None
         self._browser_dir: TemporaryDirectory | None = None
         self._shared_runtime = None
+        self._shared_runtime_error = ""
 
     def init(self, organizer: mobase.IOrganizer) -> bool:
         self._organizer = organizer
@@ -50,9 +51,11 @@ class KeybindManagerTool(mobase.IPluginTool):
 
             cache = os.environ.get("KEYBIND_WEBVIEW_CACHE") or None
             self._shared_runtime = initialize(support, cache_root=cache)
-        except Exception:
+        except Exception as exc:
+            self._shared_runtime_error = f"{type(exc).__name__}: {exc}"
             LOG.warning(
-                "Shared Keybind Manager renderer unavailable; using legacy dialog", exc_info=True
+                "Shared Keybind Manager renderer unavailable; using legacy dialog: %s",
+                self._shared_runtime_error,
             )
 
     def _before_run(self, executable: str) -> bool:
@@ -406,8 +409,12 @@ class KeybindManagerTool(mobase.IPluginTool):
                     ),
                 )
                 return
-            except Exception:
-                LOG.exception("Cannot open shared Keybind Manager; using legacy dialog")
+            except Exception as exc:
+                self._shared_runtime_error = f"{type(exc).__name__}: {exc}"
+                LOG.error(
+                    "Cannot open shared Keybind Manager; using legacy dialog: %s",
+                    self._shared_runtime_error,
+                )
         show_once(profile, lambda: make_dialog(KeybindDialog))
 
 

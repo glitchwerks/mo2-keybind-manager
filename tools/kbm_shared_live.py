@@ -110,23 +110,30 @@ def open_tool(parent):
         for a in parent.findChildren(QAction)
         if a.text().replace("&", "").strip() == "Keybind Manager" and a.isEnabled()
     ]
+    instances = [
+        obj
+        for obj in gc.get_objects()
+        if type(obj) is KeybindManagerTool and obj._organizer is not None
+    ]
+    require(len(instances) == 1, "The registered Keybind Manager tool was not uniquely found")
+    tool = instances[0]
+    require(
+        tool._shared_runtime is not None,
+        "Shared runtime unavailable: " + (tool._shared_runtime_error or "Support not configured"),
+    )
     if actions:
         actions[0].trigger()
     else:
         # Some MO2 builds populate the Tools menu on demand. Invoke the display
         # method of the already registered Python tool, without creating a
         # second tool or reinitializing the renderer after startup.
-        instances = [
-            obj
-            for obj in gc.get_objects()
-            if type(obj) is KeybindManagerTool and obj._organizer is not None
-        ]
-        require(len(instances) == 1, "The registered Keybind Manager tool was not uniquely found")
-        instances[0].display()
+        tool.display()
     wait(lambda: dialog._SHOWN.get("dialog") is not None, "Tool window did not open", 15)
     window = dialog._SHOWN["dialog"]
     require(
-        isinstance(window, SharedKeybindDialog), "Installed tool fell back to the legacy dialog"
+        isinstance(window, SharedKeybindDialog),
+        "Installed tool fell back to the legacy dialog: "
+        + (tool._shared_runtime_error or "Legacy route selected"),
     )
     wait(
         lambda: window.result is not None and not window._scan_active,
