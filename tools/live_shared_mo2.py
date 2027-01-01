@@ -62,6 +62,11 @@ def execute(args, report):
     if not build:
         raise live_mo2.ConfigurationError("Cannot identify candidate build")
     report["target_build"] = build
+    if args.plugin_zip is not None:
+        report["renderer_cache_before"] = sorted(p.name for p in cache.glob("renderer-*"))
+        report["bindings_cache_before"] = sorted(
+            p.name for p in (cache / "bindings").glob("renderer-*")
+        )
     targets = [overwrite / viewer.EXPORT, overwrite / projection.EXPORT]
     if any(target.is_symlink() or target.resolve() != target for target in targets):
         raise live_mo2.ConfigurationError(
@@ -80,7 +85,11 @@ def execute(args, report):
                 shutil.copy2(target, backup)
         try:
             with live_mo2._temporary_install(
-                install, build, report, Path(__file__).with_name("kbm_shared_live.py")
+                install,
+                build,
+                report,
+                Path(__file__).with_name("kbm_shared_live.py"),
+                plugin_zip=args.plugin_zip,
             ):
                 old_support = os.environ.get("KEYBIND_WEBVIEW_SUPPORT")
                 old_cache = os.environ.get("KEYBIND_WEBVIEW_CACHE")
@@ -99,6 +108,9 @@ def execute(args, report):
                         "save": str(save),
                         "overwrite": str(overwrite),
                         "reopen_only": args.reopen_only,
+                        "package_qualification": args.plugin_zip is not None,
+                        "support": str(support),
+                        "renderer_cache": str(cache),
                     }
                     result = live_mo2._launch(
                         exe, args.instance, args.profile, request, folder, args.timeout
@@ -153,6 +165,9 @@ def main(argv=None):
     parser.add_argument("--profile", required=True)
     parser.add_argument("--instance", default="")
     parser.add_argument("--timeout", type=float, default=600)
+    parser.add_argument(
+        "--plugin-zip", type=Path, help="Install a built ZIP matching the active worktree"
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
         "--reopen-only",
@@ -199,6 +214,8 @@ def main(argv=None):
             "paired_publication",
             "publication_invalidated",
         )
+    if args.plugin_zip is not None:
+        required += ("runtime_verified", "keyboard_focus", "controlled_renderer_recovery")
     report["passed"] = (
         not report["blockers"]
         and all(
@@ -213,6 +230,7 @@ def main(argv=None):
         )
         and all(report.get("run", {}).get(field) for field in required)
         and report.get("run", {}).get("close_reopen_cycles") == 3
+        and (args.plugin_zip is None or report.get("plugin_zip_verified") is True)
     )
     args.report.parent.mkdir(parents=True, exist_ok=True)
     with args.report.open("x", encoding="utf-8") as output:

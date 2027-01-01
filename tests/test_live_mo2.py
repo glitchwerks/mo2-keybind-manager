@@ -1,8 +1,12 @@
 """Test unattended MO2 workflow orchestration using synthetic hosts."""
 
+import hashlib
 import json
+import stat
 import subprocess
 import unittest
+import warnings
+import zipfile
 from argparse import Namespace
 from contextlib import chdir, nullcontext
 from pathlib import Path
@@ -11,6 +15,7 @@ from unittest.mock import patch
 from tests.helpers import TempTree
 from tools import live_mo2 as workflow
 from tools import live_shared_mo2 as shared
+from tools.package_plugin import build_zip
 
 
 class TestWorkflow(unittest.TestCase):
@@ -67,6 +72,71 @@ class TestWorkflow(unittest.TestCase):
             with self.assertRaisesRegex(workflow.WorkflowError, "deploy error"):
                 with workflow._temporary_install(self.install, "abc", self.report, self.source):
                     self.fail("Deployment should fail")
+        self.assert_original_install()
+
+    def test_candidate_archive_installs_exact_members_then_restores(self):
+        archive = Path(build_zip(self.root))
+        self.assertFalse(self.report.get("plugin_zip_verified"))
+        with workflow._temporary_install(
+            self.install, "abc", self.report, self.source, plugin_zip=archive
+        ):
+            with zipfile.ZipFile(archive) as candidate:
+                for info in candidate.infolist():
+                    relative = Path(info.filename).relative_to("keybind_manager")
+                    self.assertEqual((self.plugin / relative).read_bytes(), candidate.read(info))
+            self.assertEqual((self.plugin / "BUILD").read_text(), "abc\n")
+            self.assertTrue(self.report["plugin_zip_verified"])
+            self.assertEqual(
+                self.report["plugin_zip_sha256"], hashlib.sha256(archive.read_bytes()).hexdigest()
+            )
+        self.assert_original_install()
+        self.assertTrue(self.report["installation_restored"])
+
+    def test_candidate_archive_rejects_bad_members_before_owned_install(self):
+        archive = Path(build_zip(self.root))
+        with zipfile.ZipFile(archive) as candidate:
+            members = {info.filename: candidate.read(info) for info in candidate.infolist()}
+        first = next(iter(members))
+        for problem in ("unexpected", "traversal", "duplicate", "link", "missing", "changed"):
+            with self.subTest(problem=problem):
+                broken = self.root / f"{problem}.zip"
+                with zipfile.ZipFile(broken, "w") as candidate:
+                    for name, content in members.items():
+                        if name == first:
+                            if problem == "missing":
+                                continue
+                            if problem == "changed":
+                                content += b"modified"
+                            if problem == "link":
+                                link = zipfile.ZipInfo(name)
+                                link.create_system = 3
+                                link.external_attr = (stat.S_IFLNK | 0o777) << 16
+                                candidate.writestr(link, content)
+                                continue
+                        candidate.writestr(name, content)
+                    if problem == "unexpected":
+                        candidate.writestr("keybind_manager/BUILD", "foreign")
+                    if problem == "traversal":
+                        candidate.writestr("keybind_manager/../unexpected.txt", "unexpected")
+                    if problem == "duplicate":
+                        with warnings.catch_warnings():
+                            warnings.simplefilter("ignore", UserWarning)
+                            candidate.writestr(first, members[first])
+                with self.assertRaisesRegex(workflow.ConfigurationError, "candidate ZIP"):
+                    with workflow._temporary_install(
+                        self.install, "abc", self.report, self.source, plugin_zip=broken
+                    ):
+                        self.fail("An invalid candidate archive was installed")
+                self.assert_original_install()
+                self.assertFalse(self.report.get("plugin_zip_verified"))
+
+    def test_candidate_archive_restores_prior_installation_after_failure(self):
+        archive = Path(build_zip(self.root))
+        with self.assertRaisesRegex(workflow.WorkflowError, "test failed"):
+            with workflow._temporary_install(
+                self.install, "abc", self.report, self.source, plugin_zip=archive
+            ):
+                raise workflow.WorkflowError("test failed")
         self.assert_original_install()
 
     def test_shared_install_refuses_existing_legacy_helper_before_mutation(self):
@@ -200,6 +270,7 @@ class TestSharedWorkflow(unittest.TestCase):
             profile="Test",
             timeout=1,
             reopen_only=False,
+            plugin_zip=None,
         )
         self.publication = self.args.overwrite / "SKSE/Plugins/KeybindManager/viewer.json"
         self.report = {"run_id": "unique", "blockers": []}
@@ -291,10 +362,17 @@ class TestSharedWorkflow(unittest.TestCase):
                     "paired_publication": True,
                     "publication_invalidated": True,
                     "close_reopen_cycles": 3,
+                    "runtime_verified": True,
+                    "keyboard_focus": True,
+                    "controlled_renderer_recovery": True,
                 },
+                plugin_zip_verified=True,
             )
             if missing is not None:
-                report["run"].pop(missing)
+                if missing == "plugin_zip_verified":
+                    report.pop(missing)
+                else:
+                    report["run"].pop(missing)
 
         for index, missing in enumerate(
             (
@@ -303,6 +381,10 @@ class TestSharedWorkflow(unittest.TestCase):
                 "browser_actions_absent",
                 "paired_publication",
                 "publication_invalidated",
+                "plugin_zip_verified",
+                "runtime_verified",
+                "keyboard_focus",
+                "controlled_renderer_recovery",
                 None,
             )
         ):
@@ -324,6 +406,8 @@ class TestSharedWorkflow(unittest.TestCase):
                 self.args.profile,
                 "--report",
                 str(report),
+                "--plugin-zip",
+                str(self.root / "candidate.zip"),
             ]
             with (
                 self.subTest(missing=missing),

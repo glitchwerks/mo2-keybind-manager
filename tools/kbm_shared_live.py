@@ -199,6 +199,115 @@ def check_scan(window):
     return len(expected)
 
 
+def verify_runtime(window, request, install):
+    """Recheck the native renderer and both loaded bindings against their pinned origins."""
+    from keybind_manager.ui import web_runtime
+    from keybind_manager.webview_renderer_cache import _sha256
+
+    runtime = window._runtime
+    cache = Path(request["renderer_cache"]).resolve()
+    support = Path(request["support"]).resolve()
+    version = web_runtime._installed_runtime()
+    variant = web_runtime._variant(support, version)
+    require(runtime.install == install, "Wrong native renderer installation")
+    require(
+        runtime.renderer.parent == cache and runtime.bindings.parent == cache / "bindings",
+        "Loaded renderer does not use the requested cache",
+    )
+    sources = web_runtime._binding_sources(support, variant)
+    bindings = {name: _sha256(path) for name, path in sources.items()}
+    native = web_runtime._renderer_sources(install, variant)
+    renderer = {name: _sha256(path) for name, path in native.items()}
+    for directory, hashes in ((runtime.bindings, bindings), (runtime.renderer, renderer)):
+        require(
+            all(_sha256(directory / name) == digest for name, digest in hashes.items()),
+            "Cached WebEngine files differ from their origins",
+        )
+    for module, name in (
+        (runtime.core, "QtWebEngineCore.pyd"),
+        (runtime.widgets, "QtWebEngineWidgets.pyd"),
+    ):
+        require(
+            Path(module.__file__).resolve() == runtime.bindings / name,
+            "Loaded WebEngine binding is outside the verified cache",
+        )
+    return {
+        "mo2": variant.mo2,
+        **version,
+        "renderer_cache": runtime.renderer.name,
+        "bindings_cache": runtime.bindings.name,
+        "native_file_count": len(renderer),
+        "binding_hashes": bindings,
+    }
+
+
+def check_keyboard_focus(window):
+    """Exercise the shared search shortcut and typing using Qt key events."""
+    from PyQt6.QtCore import QCoreApplication, QEvent, Qt
+    from PyQt6.QtGui import QKeyEvent
+
+    page = window.web.page
+    view = window.web.view
+    window.activateWindow()
+    view.setFocus()
+    javascript(page, "document.querySelector('#reset').focus()")
+    wait(
+        lambda: javascript(page, "document.activeElement === document.querySelector('#reset')"),
+        "Shared reset control could not receive focus",
+        15,
+    )
+    focus = view.focusProxy() or view
+
+    def key_click(key, text):
+        for kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+            event = QKeyEvent(kind, key, Qt.KeyboardModifier.NoModifier, text)
+            QCoreApplication.sendEvent(focus, event)
+
+    key_click(Qt.Key.Key_Slash, "/")
+    wait(
+        lambda: javascript(page, "document.activeElement === document.querySelector('#query')"),
+        "Shared search shortcut did not move the focus",
+        15,
+    )
+    key_click(Qt.Key.Key_Q, "q")
+    wait(
+        lambda: javascript(page, "document.querySelector('#query').value === 'q'"),
+        "Shared search did not receive Qt keyboard input",
+        15,
+    )
+    check_scan(window)
+
+
+def check_renderer_recovery(window):
+    """Exercise production recovery with a controlled failure notification."""
+    previous = window.web
+    previous_result = window.result
+    previous_session = window._session
+    expected = len(previous_result.binds)
+    previous._failure("Controlled qualification renderer failure")
+    require(
+        window.web is None
+        and window._web_unavailable
+        and window._pages.currentWidget() == window._recovery_page
+        and window.retry_btn.isVisible()
+        and window.retry_btn.isEnabled(),
+        "Renderer failure did not present the native retry control",
+    )
+    window.retry_btn.click()
+    wait(
+        lambda: (
+            window.web is not None
+            and window.web is not previous
+            and window._session != previous_session
+            and window.result is not None
+            and window.result is not previous_result
+            and not window._scan_active
+        ),
+        "Retry did not create a new renderer and rescan",
+    )
+    require(check_scan(window) == expected, "Recovered renderer changed the visible row count")
+
+
 def check_tools(window):
     """Check the installed shared Tools menu and native actions."""
     page = window.web.page
@@ -461,7 +570,6 @@ def run(org, parent, request, report):
         start = time.perf_counter()
         window = open_tool(parent)
         timings["shared_construct_open_scan_and_page_ms"] = _ms(start)
-        page = window.web.page
         check_shared_only(window)
         report["shared_only_host"] = True
         report["profile_rows"] = check_scan(window)
@@ -469,6 +577,17 @@ def run(org, parent, request, report):
         check_tools(window)
         report["browser_actions_absent"] = True
         checkpoint()
+        if request.get("package_qualification"):
+            report["runtime"] = verify_runtime(window, request, install)
+            report["runtime_verified"] = True
+            checkpoint()
+            check_keyboard_focus(window)
+            report["keyboard_focus"] = True
+            checkpoint()
+            check_renderer_recovery(window)
+            report["controlled_renderer_recovery"] = True
+            checkpoint()
+        page = window.web.page
         if request.get("reopen_only"):
             window = check_reopen(parent, window, store, report)
             checkpoint()

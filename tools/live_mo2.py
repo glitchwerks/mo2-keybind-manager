@@ -1,12 +1,16 @@
 """Own temporary MO2 sessions for the desktop, game and compatibility live checks."""
 
 import csv
+import hashlib
+import io
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -113,8 +117,52 @@ def _restore_profile(ini: Path, original: bytes) -> None:
         raise WorkflowError("Could not restore the original selected profile")
 
 
+def _candidate_payload(archive: Path, report: dict) -> dict[str, bytes]:
+    """Read exactly the package produced from the active source tree."""
+    expected = {
+        Path(relative).as_posix(): Path(deploy.PLUGIN_DIR) / relative
+        for relative in deploy._plugin_files(deploy.PLUGIN_DIR)
+    }
+    expected["LICENSE"] = Path(deploy.REPO_ROOT) / "LICENSE"
+    payload = {}
+    prefix = f"{deploy.PLUGIN_NAME}/"
+    try:
+        raw = archive.read_bytes()
+        with zipfile.ZipFile(io.BytesIO(raw)) as candidate:
+            for entry in candidate.infolist():
+                relative = entry.filename.removeprefix(prefix)
+                mode = stat.S_IFMT(entry.external_attr >> 16)
+                if (
+                    entry.filename != prefix + relative
+                    or entry.orig_filename != entry.filename
+                    or relative not in expected
+                    or relative in payload
+                    or entry.is_dir()
+                    or mode not in (0, stat.S_IFREG)
+                ):
+                    raise ConfigurationError(f"Unexpected candidate ZIP member: {entry.filename!r}")
+                source = expected[relative].read_bytes()
+                if entry.file_size != len(source):
+                    raise ConfigurationError(f"Changed candidate ZIP member: {entry.filename!r}")
+                content = candidate.read(entry)
+                if content != source:
+                    raise ConfigurationError(f"Changed candidate ZIP member: {entry.filename!r}")
+                payload[relative] = content
+        if set(payload) != set(expected):
+            raise ConfigurationError("Missing candidate ZIP members")
+    except (OSError, zipfile.BadZipFile, RuntimeError, NotImplementedError) as exc:
+        if isinstance(exc, ConfigurationError):
+            raise
+        raise ConfigurationError(f"Could not read candidate ZIP: {exc}") from exc
+    report["plugin_zip_sha256"] = hashlib.sha256(raw).hexdigest()
+    report["plugin_zip_members"] = len(payload)
+    return payload
+
+
 @contextmanager
-def _temporary_install(install: Path, build: str, report: dict, helper_source: Path):
+def _temporary_install(
+    install: Path, build: str, report: dict, helper_source: Path, *, plugin_zip: Path | None = None
+):
     """Back up the two installation targets and restore them after the run.
 
     The backup is kept outside the plugin discovery directory. A failed
@@ -138,6 +186,7 @@ def _temporary_install(install: Path, build: str, report: dict, helper_source: P
         deploy.deploy(str(install), dry_run=True, build_id=build)
     except deploy.DeployError as exc:
         raise ConfigurationError(str(exc)) from exc
+    payload = _candidate_payload(plugin_zip, report) if plugin_zip is not None else None
     _idle()
     backup.mkdir()
     moved = []
@@ -148,7 +197,18 @@ def _temporary_install(install: Path, build: str, report: dict, helper_source: P
                 path.rename(backup / path.name)
                 moved.append(path)
             prepared.append(path)
-        deploy.deploy(str(install), build_id=build)
+        if payload is None:
+            deploy.deploy(str(install), build_id=build)
+        else:
+            for relative, content in payload.items():
+                target = plugin / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with target.open("xb") as output:
+                    output.write(content)
+            (plugin / "BUILD").write_text(build + "\n", encoding="utf-8", newline="\n")
+            if any((plugin / name).read_bytes() != content for name, content in payload.items()):
+                raise WorkflowError("Installed candidate ZIP differs from validated archive")
+            report["plugin_zip_verified"] = True
         with helper.open("xb") as output:
             output.write(helper_source.read_bytes())
         yield
