@@ -185,6 +185,14 @@ def check_native_hover(parent):
     sample.show()
     QApplication.processEvents()
 
+    def luminance(rgb):
+        def linear(channel):
+            value = channel / 255
+            return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+
+        red, green, blue = map(linear, rgb)
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
     def check_fill(token, extra):
         QApplication.processEvents()
         option = QStyleOptionButton()
@@ -198,18 +206,41 @@ def check_native_hover(parent):
             pill.style().drawControl(QStyle.ControlElement.CE_PushButton, option, painter, pill)
         finally:
             painter.end()
-        require(
-            image.pixelColor(5, image.height() // 2).name() == theme.PALETTE[token],
-            f"Native summary pill has incorrect {token} fill",
+        background = image.pixelColor(5, image.height() // 2)
+        if token is not None:
+            require(
+                background.name() == theme.PALETTE[token],
+                f"Native summary pill has incorrect {token} fill: {background.name()}",
+            )
+        foreground = min(
+            (
+                image.pixelColor(x, y).getRgb()[:3]
+                for x in range(5, image.width() - 5)
+                for y in range(5, image.height() - 5)
+            ),
+            key=luminance,
         )
+        light, dark = sorted(
+            (luminance(background.getRgb()[:3]), luminance(foreground)), reverse=True
+        )
+        contrast = (light + 0.05) / (dark + 0.05)
+        require(
+            contrast >= 4.5,
+            f"Native summary pill contrast too low: {background.name()}, {contrast:.2f}:1",
+        )
+        return {"fill": background.name(), "contrast": round(contrast, 2)}
 
     try:
         # The installed MO2's QtTest extension may lack its native QtTest DLL.
         # Set the real widget's style states directly and inspect its paint.
         pill.setChecked(True)
-        check_fill("gold", QStyle.StateFlag.State_Raised)
-        check_fill("gold_hi", QStyle.StateFlag.State_Raised | QStyle.StateFlag.State_MouseOver)
-        check_fill("gold_lo", QStyle.StateFlag.State_Sunken | QStyle.StateFlag.State_MouseOver)
+        checked = check_fill("gold", QStyle.StateFlag.State_Raised)
+        hovered = check_fill(
+            "gold_hi", QStyle.StateFlag.State_Raised | QStyle.StateFlag.State_MouseOver
+        )
+        pill.setDown(True)
+        pressed = check_fill(None, QStyle.StateFlag.State_Sunken | QStyle.StateFlag.State_MouseOver)
+        return {"checked": checked, "hovered": hovered, "pressed": pressed}
     finally:
         sample.close()
         sample.deleteLater()
@@ -331,8 +362,11 @@ def run(org, parent, request, report):
         )
 
     try:
-        check_native_hover(parent)
-        report["native_hover"] = True
+        try:
+            report["native_hover_colors"] = check_native_hover(parent)
+            report["native_hover"] = True
+        except Exception as exc:
+            report["blockers"].append(f"Native hover check: {exc}")
         checkpoint()
         window = open_tool(parent)
         page = window.web.page
