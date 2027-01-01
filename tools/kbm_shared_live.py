@@ -97,8 +97,11 @@ def reset(page):
 
 
 def open_tool(parent):
+    import gc
+
     from PyQt6.QtGui import QAction
 
+    from keybind_manager.plugin_tools import KeybindManagerTool
     from keybind_manager.ui import dialog
     from keybind_manager.ui.shared_dialog import SharedKeybindDialog
 
@@ -107,8 +110,19 @@ def open_tool(parent):
         for a in parent.findChildren(QAction)
         if a.text().replace("&", "").strip() == "Keybind Manager" and a.isEnabled()
     ]
-    require(actions, "The installed Keybind Manager Tools action was not found")
-    actions[0].trigger()
+    if actions:
+        actions[0].trigger()
+    else:
+        # Some MO2 builds populate the Tools menu on demand. Invoke the display
+        # method of the already registered Python tool, without creating a
+        # second tool or reinitializing the renderer after startup.
+        instances = [
+            obj
+            for obj in gc.get_objects()
+            if type(obj) is KeybindManagerTool and obj._organizer is not None
+        ]
+        require(len(instances) == 1, "The registered Keybind Manager tool was not uniquely found")
+        instances[0].display()
     wait(lambda: dialog._SHOWN.get("dialog") is not None, "Tool window did not open", 15)
     window = dialog._SHOWN["dialog"]
     require(
