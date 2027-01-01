@@ -411,6 +411,43 @@ async function tableUsabilitySmoke(cdp) {
   assert.ok(Math.abs(await width() - resized) < 2, "Wide layout restores the chosen inspector width");
 }
 
+async function inspectorProfileSwitchSmoke(cdp) {
+  const snapshot = fixture.projection;
+  const alternate = {...snapshot, profile: "Other synthetic resize profile", generation: snapshot.generation + 1};
+  await cdp.evaluate(`(() => {
+    const snapshot = ${JSON.stringify(snapshot)}, alternate = ${JSON.stringify(alternate)};
+    window.resizePreferences = new Map([[snapshot.profile, {inspectorWidth: 360}],
+      [alternate.profile, {inspectorWidth: 500}]]);
+    unifiedViewer.start({mode: 'game', snapshot,
+      readPreferences: profile => resizePreferences.get(profile),
+      onPreferences: (saved, profile) => resizePreferences.set(profile, saved),
+      refresh: () => new Promise(resolve => { window.finishProfileRefresh = () => resolve(alternate); })});
+    document.getElementById('refresh').click();
+  })()`);
+  const width = () => cdp.evaluate(`document.getElementById('inspector').getBoundingClientRect().width`);
+  const grip = await cdp.evaluate(`(() => {
+    const bounds = document.getElementById('inspectorDivider').getBoundingClientRect();
+    return {x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2};
+  })()`);
+  assert.ok(Math.abs(await width() - 360) < 2, "Starting profile restores its inspector width");
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", ...grip});
+  await cdp.send("Input.dispatchMouseEvent", {type: "mousePressed", button: "left", clickCount: 1, ...grip});
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", button: "left", buttons: 1, x: grip.x - 40, y: grip.y});
+  const previousWidth = await width();
+  assert.ok(Math.abs(previousWidth - 400) < 2, "Divider drag changes the original profile width");
+  await cdp.evaluate("finishProfileRefresh()");
+  await waitFor(async () => Math.abs(await width() - 500) < 2, "refresh loads the new profile width");
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", button: "left", buttons: 1, x: grip.x - 80, y: grip.y});
+  await cdp.send("Input.dispatchMouseEvent", {type: "mouseReleased", button: "left", clickCount: 1, x: grip.x - 80, y: grip.y});
+  const saved = await cdp.evaluate(`({old: resizePreferences.get(${JSON.stringify(snapshot.profile)}).inspectorWidth,
+    current: resizePreferences.get(${JSON.stringify(alternate.profile)}).inspectorWidth})`);
+  assert.ok(Math.abs(await width() - 500) < 2, "Old drag cannot resize the newly loaded profile");
+  assert.equal(saved.current, 500, "Old drag cannot overwrite the new profile's saved width");
+  assert.ok(Math.abs(saved.old - previousWidth) < 2, "Profile switch saves the old drag width to the original profile");
+  assert.equal(await cdp.evaluate("document.getElementById('workspace').classList.contains('resizing')"), false,
+    "Profile switch ends the active inspector drag");
+}
+
 async function gameStateSmoke(cdp) {
   const result = await cdp.evaluate(`(async () => {
     const snapshot = ${JSON.stringify(fixture.projection)};
@@ -527,6 +564,7 @@ test("shared browsing DOM in real Chromium across hosts and viewport sizes", { t
               readPreferences: () => tablePreferences});
           })()`);
           assert.deepEqual(await order(), expectedOrder, "In-game column order survives reopening");
+          await inspectorProfileSwitchSmoke(cdp);
           await gameStateSmoke(cdp);
         }
         assert.deepEqual(cdp.errors, [], "Uncaught browser exceptions");

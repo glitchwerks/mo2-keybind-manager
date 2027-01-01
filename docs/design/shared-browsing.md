@@ -67,10 +67,12 @@ the report. Capture the report, viewport and screenshot locally.
 
 Record actual device-input checks separately from DOM-generated events. A
 passing shared scenario report confirms renderer and component behavior.
-On wide layouts, reorder columns and resize the inspector with actual input,
-then collapse and reopen the inspector and reopen the viewer to check that
-the layout preferences survive. Verify each grouping field and confirm the
-Binds and Sources totals have no selection action.
+On wide layouts in the synthetic review, reorder columns and resize the
+inspector with actual input, then collapse and reopen the inspector to check
+that its width is retained. Verify each grouping field and confirm the Binds
+and Sources totals have no selection action. Check layout preferences across
+viewer close and reopen in the packaged MO2 or Magelight viewer, where the
+host provides persistent preference storage.
 Real host actions, lifecycle and input capture are additional acceptance
 checks for #142 and #143. Preserve local reports without publishing private
 instance paths, screenshots or save details.

@@ -1,5 +1,6 @@
 """Exercise the desktop scanner through stamped native requests."""
 
+import json
 import os
 import unittest
 from contextlib import nullcontext
@@ -197,6 +198,37 @@ class TestSharedDialog(unittest.TestCase):
         self.assertEqual(restored["grouping"], "Context")
         self.assertEqual(restored["columns"], order)
         self.assertEqual(restored["inspectorWidth"], 416)
+
+    def test_invalid_stored_layout_preserves_valid_sibling_preferences(self):
+        order = ["action", "mod", "key", "source", "context", "setIn"]
+        defaults = ["key", "mod", "action", "context", "source", "setIn"]
+        dialog = self.open()
+        saved = {
+            **dialog.web.messages[-1]["preferences"],
+            "sort": "action",
+            "descending": True,
+            "columns": order,
+            "inspectorWidth": 416,
+        }
+        dialog.reject()
+        cases = (
+            ({"columns": ["key"] * 6}, defaults, 416),
+            ({"inspectorWidth": -1}, order, None),
+            ({"columns": ["key"] * 6, "inspectorWidth": -1}, defaults, None),
+        )
+        for invalid, expected_columns, expected_width in cases:
+            with self.subTest(invalid=invalid):
+                store = MemoryStore({"shared_browse_preferences": json.dumps({**saved, **invalid})})
+                reopened = self.open(store)
+                restored = reopened.web.messages[-1]["preferences"]
+                self.assertEqual(restored["sort"], "action")
+                self.assertTrue(restored["descending"])
+                self.assertEqual(restored["columns"], expected_columns)
+                if expected_width is None:
+                    self.assertNotIn("inspectorWidth", restored)
+                else:
+                    self.assertEqual(restored["inspectorWidth"], expected_width)
+                reopened.reject()
 
     def test_partial_shared_construction_releases_parented_dialog(self):
         for failure in ("preferences", "web host", "profile timer"):

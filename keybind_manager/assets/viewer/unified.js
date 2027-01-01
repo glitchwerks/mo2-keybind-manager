@@ -183,6 +183,9 @@ window.unifiedViewer = (() => {
         Boolean(legacyInfo) !== Boolean(reduced);
       legacyInfo = mode === "game" ? reduced : null;
       if (switched) {
+        // Finish the old drag while its profile still owns the preferences.
+        endInspectorDrag();
+        endColumnDrag();
         const retained = mode === "mo2" && data && data.profile === next.profile ? preferences().facets : null;
         clearBrowse();
         if (retained) Object.assign(state.filters, retained);
@@ -221,6 +224,8 @@ window.unifiedViewer = (() => {
     }
 
     function clearSnapshot() {
+      endInspectorDrag();
+      endColumnDrag();
       clearBrowse();
       state.selected = null;
       data = null;
