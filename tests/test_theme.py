@@ -8,7 +8,9 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
-    from PyQt6.QtWidgets import QApplication
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication, QDialog, QPushButton, QVBoxLayout
 
     from keybind_manager.ui import theme
     from keybind_manager.ui.dialog import KeybindDialog
@@ -203,6 +205,55 @@ class TestToolbarHeights(unittest.TestCase):
             dialog.tools_button,
         )
         self.assertEqual({w.height() for w in controls}, {theme.CONTROL_H})
+
+    def test_checked_summary_pill_has_readable_hover_and_pressed_states(self):
+        dialog = QDialog()
+        self.addCleanup(dialog.deleteLater)
+        self.addCleanup(dialog.close)
+        dialog.setStyleSheet(theme.stylesheet())
+        layout = QVBoxLayout(dialog)
+        pill = QPushButton("5 conflicts · 10 binds", dialog)
+        pill.setObjectName("pill")
+        pill.setProperty("tone", "conflict")
+        pill.setCheckable(True)
+        pill.setMinimumWidth(200)
+        layout.addWidget(pill)
+        other = QPushButton("Other", dialog)
+        layout.addWidget(other)
+        dialog.show()
+        self.app.processEvents()
+
+        def check_fill(*tokens):
+            self.app.processEvents()
+            image = pill.grab().toImage()
+            background = image.pixelColor(5, image.height() // 2)
+            self.assertIn(background.name(), [theme.PALETTE[token] for token in tokens])
+            # Inspect the actual painted label, excluding the border and focus ring.
+            darkest = min(
+                (
+                    image.pixelColor(x, y).getRgb()[:3]
+                    for x in range(5, image.width() - 5)
+                    for y in range(5, image.height() - 5)
+                ),
+                key=luminance,
+            )
+            self.assertGreaterEqual(contrast(darkest, background.getRgb()[:3]), MIN_CONTRAST)
+
+        QTest.mouseMove(pill)
+        QTest.mouseClick(pill, Qt.MouseButton.LeftButton)
+        self.assertTrue(pill.isChecked())
+        QTest.mouseMove(other)
+        check_fill("gold")
+        QTest.mouseMove(pill)
+        self.assertTrue(pill.underMouse())
+        check_fill("gold_hi")
+        QTest.mousePress(pill, Qt.MouseButton.LeftButton)
+        try:
+            self.assertTrue(pill.isDown())
+            # Qt 6.7 can retain the checked hover fill during a press.
+            check_fill("gold_lo", "gold_hi")
+        finally:
+            QTest.mouseRelease(pill, Qt.MouseButton.LeftButton)
 
 
 if __name__ == "__main__":

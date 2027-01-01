@@ -14,8 +14,15 @@ from typing import Literal, TypedDict
 
 from .model import Keybind, ScanResult, SourceRef
 
-Operation = Literal["inspect", "openSource"]
-_OPERATIONS: tuple[Operation, ...] = ("inspect", "openSource")
+Operation = Literal["inspect", "openSource", "copyPath", "showFolder", "setContext"]
+_OPERATIONS: tuple[Operation, ...] = (
+    "inspect",
+    "openSource",
+    "copyPath",
+    "showFolder",
+    "setContext",
+)
+_SOURCE_OPERATIONS = ("openSource", "copyPath", "showFolder")
 _REQUEST_FIELDS = {
     "session",
     "profile",
@@ -65,6 +72,7 @@ class HostStamp:
 class SourceHandle(TypedDict):
     sourceHandle: str
     canOpen: bool
+    canLocate: bool
 
 
 class RowHandles(TypedDict):
@@ -123,7 +131,11 @@ class HostProjection:
             row.bind.id: {
                 "rowHandle": token,
                 "sourceHandles": [
-                    {"sourceHandle": source_token, "canOpen": source.can_open}
+                    {
+                        "sourceHandle": source_token,
+                        "canOpen": source.can_open,
+                        "canLocate": bool(source.real_path),
+                    }
                     for source_token, source in row.sources.items()
                 ],
             }
@@ -141,7 +153,9 @@ class HostProjection:
         if operation not in _OPERATIONS:
             raise HostRequestError("Unsupported desktop operation")
         fields = (
-            _REQUEST_FIELDS | {"sourceHandle"} if operation == "openSource" else _REQUEST_FIELDS
+            _REQUEST_FIELDS | {"sourceHandle"}
+            if operation in _SOURCE_OPERATIONS
+            else _REQUEST_FIELDS
         )
         if request.keys() != fields:
             raise HostRequestError("Invalid desktop request fields")
@@ -158,13 +172,13 @@ class HostProjection:
 
         row = self._rows[row_token]
         source = None
-        if operation == "openSource":
+        if operation in _SOURCE_OPERATIONS:
             source_token = request["sourceHandle"]
             if not isinstance(source_token, str) or source_token not in row.sources:
                 raise HostRequestError("Unknown desktop source handle")
             source = row.sources[source_token]
-            if not source.can_open:
-                raise HostRequestError("Source cannot be opened")
+            if not source.real_path or (operation == "openSource" and not source.can_open):
+                raise HostRequestError("Source cannot be accessed")
         return ResolvedRequest(self._stamp, request_id, operation, row.bind, source, self._owner)
 
     def accepts(self, request: ResolvedRequest) -> bool:

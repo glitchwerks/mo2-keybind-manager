@@ -248,6 +248,9 @@ h1 {
 .finding-card p { color: var(--text); overflow-wrap: anywhere; margin: .26rem 0; font-size: .88rem; }
 .peer-link { display: block; width: 100%; color: var(--gold); border-color: transparent; text-align: left; background: transparent; white-space: normal; overflow-wrap: anywhere; padding-inline: .22rem; }
 .inspector-actions { display: flex; flex-wrap: wrap; gap: .38rem; padding: .65rem; border-top: 1px solid var(--line); }
+.source-actions { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .35rem; }
+.source-actions button { min-height: 1.8rem; font-size: .82rem; }
+.native-details { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .layer { margin-top: .38rem; border-top: 1px solid var(--line); padding-top: .38rem; }
 .foot { justify-content: space-between; padding: .48rem 1.25rem; flex: 0 0 auto; border-top: 1px solid var(--line); }
 .foot-status { display: grid; font-size: .85rem; overflow: hidden; }

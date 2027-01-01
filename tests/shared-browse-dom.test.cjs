@@ -169,6 +169,57 @@ async function nativeInputSmoke(cdp) {
     "native reset click restores all rows");
 }
 
+async function desktopActionSmoke(cdp) {
+  const result = await cdp.evaluate(`(async () => {
+    const calls = [], prefs = [];
+    let finishOpen;
+    const controller = unifiedViewer.start({mode: 'mo2', snapshot: ${JSON.stringify(fixture.projection)},
+      capabilities: {openSource: true, showFolder: true, copyPath: true, inspect: true,
+        clearSave: true, scanWarnings: true, coverageDetails: true, selectSave: true},
+      actions: {
+        openSource: args => { calls.push(['open', args]); return new Promise(resolve => { finishOpen = () => resolve({}); }); },
+        copyPath: args => calls.push(['copy', args]), showFolder: args => calls.push(['folder', args]),
+        inspect: () => ({details: '<untrusted details>\\nAnother line'}),
+        scanWarnings: () => { calls.push(['warnings']); return {notice: 'Warnings reviewed.'}; }, coverageDetails: () => calls.push(['coverage']),
+        selectSave: () => calls.push(['selectSave']), clearSave: () => calls.push(['clearSave'])
+      }, rowCapability: (action, row, layer) => layer !== 0 || action !== 'openSource',
+      onPreferences: value => prefs.push(value) });
+    controller.restorePreferences({grouping: 'Mod', sort: 'action', descending: true,
+      facets: {devices: ['Mouse']}});
+    const restored = controller.state.group === 'Mod' && controller.state.sort === 'action' &&
+      controller.state.descending && controller.state.filters.devices[0] === 'Mouse';
+    document.getElementById('reset').click();
+    const row = ${JSON.stringify(fixture.projection.rows.find(row => row.layers.length > 0).id)};
+    document.querySelector('[data-row="' + row + '"]').click();
+    const layer = document.querySelector('[data-action="openSource"][data-source-index="1"]');
+    const winner = document.querySelector('[data-action="openSource"][data-source-index="0"]');
+    layer.click();
+    const disabledDuringAction = document.getElementById('saveBrowse').disabled && layer.disabled;
+    document.getElementById('saveBrowse').click();
+    finishOpen();
+    await Promise.resolve(); await Promise.resolve();
+    const emptyActionOk = document.getElementById('snapshotStatus').dataset.error !== 'true';
+    document.querySelector('[data-action="inspect"]').click();
+    await Promise.resolve(); await Promise.resolve();
+    const modal = document.getElementById('modalBody');
+    const detailsAsText = modal.textContent.includes('<untrusted details>') && !modal.querySelector('untrusted');
+    document.getElementById('modalDone').click();
+    document.getElementById('warnings').click(); await Promise.resolve(); await Promise.resolve();
+    document.getElementById('coverage').click(); await Promise.resolve(); await Promise.resolve();
+    return {restored, winnerHidden: !winner, disabledDuringAction, calls, prefs, detailsAsText, emptyActionOk,
+      notice: document.getElementById('snapshotStatus').textContent};
+  })()`);
+  assert.equal(result.restored, true, "Desktop preferences restored");
+  assert.equal(result.winnerHidden, true, "Source capability evaluated for each layer");
+  assert.equal(result.disabledDuringAction, true, "Concurrent native actions disabled");
+  assert.equal(result.calls[0][1].sourceIndex, 1);
+  assert.deepEqual(result.calls.map(call => call[0]), ["open", "warnings", "coverage"]);
+  assert.ok(result.prefs.some(p => p.grouping === "Mod" && p.facets.devices.length === 0));
+  assert.equal(result.detailsAsText, true, "Native details rendered as plain text");
+  assert.equal(result.emptyActionOk, true, "Empty native action acknowledgement is accepted");
+  assert.equal(result.notice, "Warnings reviewed.", "Native action notice displayed");
+}
+
 test("shared browsing DOM in real Chromium across hosts and viewport sizes", { timeout: 210000 }, async context => {
   const suite = await readFile(join(__dirname, "shared-browse-dom.cjs"), "utf8");
   await withBrowser(async (cdp, profile) => {
@@ -206,6 +257,7 @@ test("shared browsing DOM in real Chromium across hosts and viewport sizes", { t
           assert.ok(result.metrics.fonts.some(face => face.family === family && face.status === "loaded"), `${family} font not loaded`);
         }
         await nativeInputSmoke(cdp);
+        if (mode === "mo2" && width === 1280) await desktopActionSmoke(cdp);
         assert.deepEqual(cdp.errors, [], "Uncaught browser exceptions");
         context.diagnostic(`${result.passedCount}/${result.total} checks, ${JSON.stringify(result.metrics)}`);
       });

@@ -137,14 +137,19 @@ def _restore_profile(ini: Path, original: bytes) -> None:
 
 
 @contextmanager
-def _temporary_install(install: Path, build: str, report: dict):
+def _temporary_install(install: Path, build: str, report: dict, helper_source: Path | None = None):
     """Back up the two installation targets and restore them after the run.
 
     The backup is kept outside the plugin discovery directory. A failed
     cleanup records its location without replacing any failure from the run.
     """
     plugin = install / "plugins" / deploy.PLUGIN_NAME
-    helper = install / "plugins" / "kbm_live_checks.py"
+    helper_source = helper_source or Path(__file__).with_name("kbm_live_checks.py")
+    helper = install / "plugins" / helper_source.name
+    for name in ("kbm_live_checks.py", "kbm_shared_live.py"):
+        other = helper.with_name(name)
+        if other != helper and (other.exists() or other.is_symlink()):
+            raise ConfigurationError(f"Other live helper is already installed: {name}")
     backup = install / (".kbm-live-backup-" + report["run_id"])
     targets = (plugin, helper)
     if any(p.is_symlink() or p.resolve() != p for p in targets):
@@ -169,7 +174,7 @@ def _temporary_install(install: Path, build: str, report: dict):
             prepared.append(path)
         deploy.deploy(str(install), build_id=build)
         with helper.open("xb") as output:
-            output.write(Path(__file__).with_name(helper.name).read_bytes())
+            output.write(helper_source.read_bytes())
         yield
     finally:
         try:
@@ -203,6 +208,14 @@ def _launch(
     request_path.write_text(json.dumps(request), encoding="utf-8")
     env = os.environ.copy()
     env.pop("QT_QPA_PLATFORM", None)
+    if request["phase"] == "shared":
+        env["PATH"] = str(exe.parent / "dlls") + os.pathsep + env.get("PATH", "")
+        for flag in (
+            "QTWEBENGINE_CHROMIUM_FLAGS",
+            "QTWEBENGINE_DISABLE_SANDBOX",
+            "QTWEBENGINE_REMOTE_DEBUGGING",
+        ):
+            env.pop(flag, None)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env[REQUEST_ENV] = str(request_path)
     process = subprocess.Popen(

@@ -216,7 +216,9 @@ QPushButton#pill {{ margin: 0; padding: 0 {sp_s}px; border-color: {line_hi}; }}
 QPushButton#pill:hover {{ border-color: {gold}; background: {hover}; }}
 QPushButton#pill:focus {{ border: {focus_w}px solid {gold_hi}; padding: 0 {sp_s_f}px; }}
 QPushButton#pill:checked {{ background: {gold}; color: {ink}; border-color: {gold_hi}; }}
+QPushButton#pill:checked:hover {{ background: {gold_hi}; color: {ink}; }}
 QPushButton#pill:checked:focus {{ border-color: {ink}; }}
+QPushButton#pill:checked:pressed {{ background: {gold_lo}; color: {ink}; }}
 QLabel#pill[stale="true"], QPushButton#pill[stale="true"] {{ background: {panel}; color: {mute}; }}
 QPushButton#filterChip {{ background: {head}; color: {soft}; padding: 0 {sp_s}px;
   border-top-right-radius: 0; border-bottom-right-radius: 0; }}
