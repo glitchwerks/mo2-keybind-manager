@@ -128,6 +128,28 @@ class TestDialog(unittest.TestCase):
         self.assertIsNotNone(dialog.result)
         return dialog
 
+    def test_native_scan_host_runs_without_classic_browse_widgets(self):
+        from importlib.util import find_spec
+
+        from PyQt6.QtWidgets import QTreeView
+
+        self.assertIsNotNone(find_spec("keybind_manager.ui.native_host"))
+        from keybind_manager.ui.native_host import NativeHostDialog
+
+        host = NativeHostDialog(lambda: DirVfs(GOLDEN), "Test profile", MemoryStore())
+        self.addCleanup(host.deleteLater)
+        self.addCleanup(host.reject)
+        self.assertEqual(host.findChildren(QTreeView), [])
+        self.assertIsNone(host._full)
+        host.rescan()
+        self.assertTrue(host._scan_active)
+        self.assertEqual(host._status, "Scanning…")
+        wait_for(lambda: not host._scan_active, "widget-free host scan")
+        self.assertIsNotNone(host._full)
+        self.assertEqual(host._status, "")
+        self.assertEqual(host.findChildren(QTreeView), [])
+        self.assertEqual(host._full.binds, scan(DirVfs(GOLDEN), profile="Test profile").binds)
+
     def rows(self, dialog, depth=False):
         """[(kind, text)] top to bottom, children under their header.
 
@@ -2362,7 +2384,7 @@ class TestDialog(unittest.TestCase):
     def test_closing_mid_scan_does_not_block(self):
         from threading import Event
 
-        from keybind_manager.ui import dialog as dialog_module
+        from keybind_manager.ui import native_host as dialog_module
 
         release = Event()
 
@@ -2405,7 +2427,7 @@ class TestDialog(unittest.TestCase):
     def test_save_and_rescan_wait_for_worker_exit_after_success_or_failure(self):
         from threading import Event
 
-        from keybind_manager.ui import dialog as dialog_module
+        from keybind_manager.ui import native_host as dialog_module
 
         for failed in (False, True):
             with self.subTest(failed=failed):
@@ -2476,7 +2498,7 @@ class TestDialog(unittest.TestCase):
     def test_initial_scan_reveals_main_interface_after_result(self):
         from threading import Event
 
-        from keybind_manager.ui import dialog as dialog_module
+        from keybind_manager.ui import native_host as dialog_module
 
         entered, release = Event(), Event()
 
@@ -2557,7 +2579,7 @@ class TestDialog(unittest.TestCase):
 
     def test_initial_empty_scan_reveals_normal_empty_state(self):
         from keybind_manager.model import ScanResult
-        from keybind_manager.ui import dialog as dialog_module
+        from keybind_manager.ui import native_host as dialog_module
 
         d = KeybindDialog(lambda: DirVfs(GOLDEN), "Test profile")
         self.addCleanup(d.deleteLater)
@@ -2571,7 +2593,7 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(d.pills["binds"].text(), "0 binds")
 
     def test_initial_failure_can_retry_capture_or_worker(self):
-        from keybind_manager.ui import dialog as dialog_module
+        from keybind_manager.ui import native_host as dialog_module
 
         for capture_fails in (True, False):
             with self.subTest(capture_fails=capture_fails):
@@ -4384,7 +4406,7 @@ class TestDialogTitle(unittest.TestCase):
         with (
             unittest.mock.patch("keybind_manager.build_info.read_build", return_value=build),
             unittest.mock.patch(
-                "keybind_manager.ui.dialog.read_build", return_value=build, create=True
+                "keybind_manager.ui.native_host.read_build", return_value=build, create=True
             ),
         ):
             d = KeybindDialog(lambda: DirVfs(GOLDEN), "Test profile", MemoryStore(), **kwargs)

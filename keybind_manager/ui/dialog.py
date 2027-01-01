@@ -7,7 +7,6 @@ only ever reads the one ScanResult the worker hands back.
 
 from __future__ import annotations
 
-import copy
 import os
 import subprocess
 import sys
@@ -19,10 +18,8 @@ from PyQt6.QtCore import (
     QModelIndex,
     QSignalBlocker,
     Qt,
-    QThread,
     QTimer,
     QUrl,
-    pyqtSignal,
 )
 from PyQt6.QtGui import (
     QDesktopServices,
@@ -60,18 +57,15 @@ from PyQt6.QtWidgets import (
 )
 
 from .. import opener, view
-from ..build_info import read_build, window_title
 from ..model import ScanResult, Severity
 from ..scanner import (
     Overrides,
     dump_overrides,
     load_overrides,
     reapply,
-    scan,
     summary_with_rows,
     with_override,
 )
-from ..snapshot import capture
 from ..vfs import Vfs
 from ..viewer import save_revision
 from . import theme
@@ -90,51 +84,15 @@ from .bind_model import (
 )
 from .filter_panel import FilterPanel, ScopePane, VisibilityDialog
 from .mod_contexts import ModContextsWindow
+from .native_host import NativeHostDialog, Store
 from .paint import make_icon
 from .save_browser import SaveBrowserDialog
 from .sidebar import ContextSidebar, ModList
 from .source_filters import SourceFacet
 from .widgets import DetailPane, DiamondDivider, KeysPopup
 
-# Workers still running when their dialog closed: kept alive until they finish,
-# so closing never blocks MO2 and a running QThread is never destroyed.
-_ORPHANS: set["ScanWorker"] = set()
 
-
-class ScanWorker(QThread):
-    """Runs the Qt-free scan over a snapshot; never touches MO2."""
-
-    done = pyqtSignal(object)
-    failed = pyqtSignal(str)
-
-    def __init__(
-        self, snap, overrides: Overrides, parent=None, *, save_path: str = "", profile: str = ""
-    ):
-        super().__init__(parent)
-        self._snap = snap
-        self._overrides = overrides
-        self._save_path = save_path
-        self._profile = profile
-
-    def run(self):
-        try:
-            result = scan(self._snap, save_path=self._save_path, profile=self._profile)
-            self.done.emit(reapply(result, self._overrides))
-        except Exception as exc:  # noqa: BLE001 - shown in the dialog, not raised into Qt
-            self.failed.emit(f"{type(exc).__name__}: {exc}")
-
-
-class Store:
-    """Where the dialog keeps geometry and choices; MO2 passes organizer.persistent."""
-
-    def get(self, key: str, default=None):
-        return default
-
-    def set(self, key: str, value) -> None:
-        pass
-
-
-class KeybindDialog(QDialog):
+class KeybindDialog(NativeHostDialog):
     _handle = None  # the splitter handle, set once the body is built
     sidebar_collapsed = True
 
@@ -153,36 +111,19 @@ class KeybindDialog(QDialog):
         viewer_selection_changed=None,
         start_scan=True,
     ):
-        super().__init__(parent)
-        self._editor_command = editor_command
-        self._viewer_settings = viewer_settings
-        self._publish_viewer = publish_viewer
-        self._viewer_selection_changed = viewer_selection_changed
-        self._open_at = open_at
-        theme.load_fonts()
-        self.setObjectName("KeybindDialog")
-        self.setWindowTitle(window_title(version, read_build()))
-        self.setStyleSheet(theme.stylesheet())
-        self.setFont(theme.font(theme.BODY, theme.FS_SM))
-        self.resize(1280, 860)
-        self._vfs_source = vfs_source
-        self._profile = profile
-        self._saves = saves
-        self.selected_save = ""
-        self._scan_save_revision = None
-        self._save_browser: SaveBrowserDialog | None = None
-        self._save_warning = ""
-        self._store = store or Store()
-        self.result: ScanResult | None = None  # visible contexts and mods
-        self._full: ScanResult | None = None  # the whole scan
-        self._hidden: set[str] = set()  # contexts the user hid
-        self._hidden_mods: set[str] = set()
-        self._overrides: Overrides = {"binds": {}, "mods": {}}  # the user's contexts
-        self._by_id = {}
-        self._worker: ScanWorker | None = None
-        self._scan_active = False  # includes UI-thread capture before the worker starts
-        self._closing = False
-        self._status = ""  # "Scanning…" or a failure: shown instead of the table
+        super().__init__(
+            vfs_source,
+            profile,
+            store,
+            parent,
+            editor_command=editor_command,
+            open_at=open_at,
+            version=version,
+            viewer_settings=viewer_settings,
+            saves=saves,
+            publish_viewer=publish_viewer,
+            viewer_selection_changed=viewer_selection_changed,
+        )
         self._valid_text = ""  # the last filter text that parsed
         self._query_committed = False  # Enter makes the current query an active chip
         self._key_activation = False  # set by eventFilter for Enter on the tree
@@ -912,19 +853,7 @@ class KeybindDialog(QDialog):
     # ---- scanning -----------------------------------------------------------
 
     def _refresh_saves(self) -> str:
-        """Preserve selection by path when saves change order on disk."""
-        self._save_warning = ""
-        try:
-            paths = self._saves() if self._saves else []
-        except OSError:
-            paths = []
-            self._save_warning = "Unable to list saves for this profile."
-        if self.selected_save and self.selected_save not in paths:
-            if not self._save_warning:
-                self._save_warning = (
-                    f"{os.path.basename(self.selected_save)} is no longer in this profile."
-                )
-            self._select_save("")
+        super()._refresh_saves()
         if self.selected_save:
             caption = view.save_caption(os.path.basename(self.selected_save))
             metrics = self.save_button.fontMetrics()
@@ -942,16 +871,6 @@ class KeybindDialog(QDialog):
             else "Publish profile-only snapshot to viewer"
         )
         return self.selected_save
-
-    def _select_save(self, path: str) -> None:
-        """Change the transient selection and invalidate a different published save."""
-        self.selected_save = path
-        self._scan_save_revision = None
-        if self._viewer_selection_changed is not None:
-            try:
-                self._viewer_selection_changed(path)
-            except Exception as exc:  # noqa: BLE001 - organizer or output failure
-                QMessageBox.warning(self, "Cannot invalidate viewer snapshot", str(exc))
 
     def _open_save_browser(self) -> None:
         if self._closing or self._scan_active or self._save_browser or self._saves is None:
@@ -1013,10 +932,7 @@ class KeybindDialog(QDialog):
         notes = [c.picker_note for c in self._full.cant_read if c.picker_note]
         ViewerKeyDialog(self, settings, self._full.binds, " ".join(notes)).open()
 
-    def rescan(self) -> None:
-        if self._closing or self._scan_active or self._save_browser is not None:
-            return
-        self._scan_active = True
+    def _prepare_scan_controls(self) -> None:
         self.rescan_btn.setEnabled(False)
         self.save_button.setEnabled(False)
         self.viewer_button.setEnabled(False)
@@ -1025,38 +941,10 @@ class KeybindDialog(QDialog):
             self.retry_btn.setEnabled(False)
             self.retry_btn.hide()
             self.initial_progress.show()
-        self._show_message("Scanning…")
-        QGuiApplication.processEvents()
-        if self._closing:
-            return
-        try:
-            path = self._refresh_saves()
-            revision = save_revision(path) if path and self._publish_viewer else None
-            if (
-                path
-                and self._scan_save_revision is not None
-                and self._scan_save_revision != revision
-            ):
-                self._select_save(path)
-            self._scan_save_revision = revision
-            snap = capture(self._vfs_source(), include_save_sources=bool(path))
-        except Exception as exc:  # noqa: BLE001 - an organizer failure must not close MO2
-            self._failed(f"{type(exc).__name__}: {exc}")
-            self._enable_scan_controls()
-            return
-        if self._closing:
-            return
-        self._worker = ScanWorker(
-            snap, copy.deepcopy(self._overrides), save_path=path, profile=self._profile
-        )
-        self._worker.done.connect(self._scanned)
-        self._worker.failed.connect(self._failed)
-        self._worker.finished.connect(self._enable_scan_controls)
-        self._worker.start()
 
     def _enable_scan_controls(self) -> None:
         """Restore controls only when rescan() can accept the next selection."""
-        self._scan_active = False
+        super()._enable_scan_controls()
         self.rescan_btn.setEnabled(True)
         self.save_button.setEnabled(self._saves is not None)
         self.retry_btn.setEnabled(True)
@@ -1065,12 +953,7 @@ class KeybindDialog(QDialog):
         )
 
     def _scanned(self, result: ScanResult) -> None:
-        if self._save_warning:
-            result.warnings.append(self._save_warning)
-        self._status = ""
-        self._set_stale(False)
-        # The worker saw the overrides as of scan start; keep any made since.
-        self._full = reapply(result, self._overrides)
+        super()._scanned(result)
         self._resize_key_column()
         for col, label in (
             (COL_CONTEXT, "context"),
@@ -1247,7 +1130,7 @@ class KeybindDialog(QDialog):
         self._refresh()
 
     def _failed(self, message: str) -> None:
-        self._show_message(f"The scan failed: {message}")
+        super()._failed(message)
         if self._pages.currentWidget() is self._initial_page:
             self.initial_progress.hide()
             self.retry_btn.show()
@@ -1267,7 +1150,7 @@ class KeybindDialog(QDialog):
             pill.setEnabled(not stale)
 
     def _show_message(self, text: str) -> None:
-        self._status = text
+        super()._show_message(text)
         self._set_stale(self.result is not None)
         self.detail.show_detail(None)
         self.message.setText(text)
@@ -1730,25 +1613,10 @@ class KeybindDialog(QDialog):
             "1" if self.contexts_window.overridden_only.isChecked() else "",
         )
 
-    def done(self, code: int) -> None:
-        self._closing = True
-        if self._save_browser is not None:
-            self._save_browser.reject()
-        self._save()
+    def _close_host_ui(self) -> None:
         self.contexts_window.hide()
         self.filter_panel.reject()
         self.visibility_dialog.reject()
-        worker = self._worker
-        if worker is not None and worker.isRunning():
-            worker.done.disconnect()
-            worker.failed.disconnect()
-            worker.finished.disconnect(self._enable_scan_controls)
-            worker.finished.connect(lambda: _ORPHANS.discard(worker))
-            # Prune too, in case one finished before its cleanup was connected.
-            _ORPHANS.difference_update([w for w in _ORPHANS if w.isFinished()])
-            if not worker.isFinished():
-                _ORPHANS.add(worker)
-        super().done(code)
 
 
 _SHOWN: dict[str, object] = {}  # "dialog": the open KeybindDialog, "key": its profile

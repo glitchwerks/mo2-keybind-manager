@@ -297,7 +297,9 @@ class TestSharedDialog(unittest.TestCase):
         )
 
     def test_initial_scan_failure_is_recoverable(self):
-        with patch("keybind_manager.ui.dialog.capture", side_effect=OSError("fixture unavailable")):
+        with patch(
+            "keybind_manager.ui.native_host.capture", side_effect=OSError("fixture unavailable")
+        ):
             dialog = self.open()
         first = dialog.web.messages[-1]
         self.assertIsNone(first["snapshot"])
@@ -308,7 +310,9 @@ class TestSharedDialog(unittest.TestCase):
         self.assertTrue(dialog.web.replies[-1][1]["snapshot"]["rows"])
 
     def test_initial_scan_failure_remains_recoverable_after_renderer_fallback(self):
-        with patch("keybind_manager.ui.dialog.capture", side_effect=OSError("fixture unavailable")):
+        with patch(
+            "keybind_manager.ui.native_host.capture", side_effect=OSError("fixture unavailable")
+        ):
             dialog = self.open()
 
         dialog._web_failed("Synthetic renderer failure")
@@ -328,7 +332,7 @@ class TestSharedDialog(unittest.TestCase):
         self.assertTrue(dialog.result.binds)
 
     def test_renderer_fallback_during_initial_scan_keeps_progress_until_results(self):
-        from keybind_manager.ui.dialog import capture
+        from keybind_manager.ui.native_host import capture
 
         dialog = SharedKeybindDialog(
             lambda: DirVfs(GOLDEN),
@@ -351,7 +355,7 @@ class TestSharedDialog(unittest.TestCase):
             self.assertTrue(dialog.retry_btn.isHidden())
             return capture(*args, **kwargs)
 
-        with patch("keybind_manager.ui.dialog.capture", side_effect=capture_with_fallback):
+        with patch("keybind_manager.ui.native_host.capture", side_effect=capture_with_fallback):
             wait_for(lambda: dialog._full is not None and not dialog._scan_active, "classic scan")
         self.assertIs(dialog._pages.currentWidget(), dialog._main_page)
         self.assertTrue(dialog.result.binds)
@@ -360,7 +364,7 @@ class TestSharedDialog(unittest.TestCase):
         dialog = self.open()
         env = dialog.web.messages[-1]
         with patch(
-            "keybind_manager.ui.dialog.QGuiApplication.processEvents",
+            "keybind_manager.ui.native_host.QGuiApplication.processEvents",
             side_effect=lambda: setattr(self, "profile", "Other profile"),
         ):
             dialog.web.dispatch(self.request(env, "rescan"))
