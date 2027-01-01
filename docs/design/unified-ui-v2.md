@@ -87,6 +87,13 @@ Desktop RPC should allow a small set of explicit actions such as rescan, browse/
 
 During coexistence, freeze new feature development in the old Qt presentation and use its behavior as a regression oracle. Retire redundant Python presentation functions once all production callers transition. Keep Python scanner, conflict, source and save tests. This makes the temporary compatibility route removable, rather than turning the migration into a permanent second UI. [Sources: `keybind_manager/view.py:L604-L773`, `L841-L893`, `keybind_manager/ui/dialog.py:L1390-L1560`, `tests/test_view.py`, `tests/test_view_key_filter.py`, `tests/test_dialog.py`, `.github/workflows/test.yml:L30-L63`.]
 
+### Cutover qualification (#144)
+
+- Establish the semantic and timing baseline on the frozen synthetic parity corpus. Record the operation measured, row and finding parity, serialized publication sizes and repeated timing samples. The installed-host verification remains a separate measurement of actual WebEngine open, scan, input and lifecycle behavior. [Sources: `tests/fixtures/shared_projection.json`, `tests/test_projection_publication.py`, `tests/browse-model.test.cjs`, `tests/shared-browse-dom.test.cjs`, #144.]
+- Extract the shared native host lifecycle from the classic presentation in a behavior-preserving change. Keep scan/state transitions, save revision checks, worker cancellation, native dialogs and publication covered by Python tests. The classic UI remains the comparison route during this extraction. [Sources: `keybind_manager/ui/dialog.py`, `keybind_manager/ui/shared_dialog.py`, `tests/test_dialog.py`, `tests/test_shared_dialog.py`, PR #151.]
+- After comparing the shared-only host with that baseline and the representative live scan, retire the classic table, filters, sidebar and comparison route. Preserve the necessary native controls and authoritative projection helpers, the paired legacy schema 2 commit marker and a recoverable WebEngine initialization/renderer failure state. [Sources: `keybind_manager/projection.py`, `keybind_manager/projection_publication.py`, `keybind_manager/plugin_tools.py`, #144.]
+- Qualify matched support bundles for the supported MO2 hosts, verify the candidate packages and rollback, and record outstanding hardware and redistribution checks before publishing 2.0. [Sources: `tools/webview_dependencies.py`, `tools/package_plugin.py`, `tools/package_viewer.py`, [prototype qualification](mo2-webview-prototype.md), #144.]
+
 ## Testing and release qualification
 
 | Test layer | Coverage |

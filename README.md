@@ -453,6 +453,16 @@ the file-read adapter contract and packaged shared browsing behavior. Set
 `KEYBIND_PYTHON` to the project interpreter when the active `python` command is
 not the project environment.
 
+### v2.0 cutover qualification (#144)
+
+Run `python -m tools.cutover_baseline --output dist/cutover-baseline.json`
+with Node.js available. The report compares the frozen v1.8 parity corpus
+against the Python analysis and shared JavaScript browse model, measures
+specific synthetic scan, projection and browse operations, and records
+publication sizes. Use a new output file for each run. The report is a
+synthetic baseline; installed-host renderer and physical input measurements
+are tracked separately in #144.
+
 ### Offline keybind discovery (#103)
 
 Run `python -m tools.probe_cosave_records --help` to inventory all co-save

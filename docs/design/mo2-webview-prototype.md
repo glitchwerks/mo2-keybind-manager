@@ -18,8 +18,10 @@ and zero uncaught JavaScript exceptions.
 - The matching official PyQt6-WebEngine Windows ABI3 wheel, extracted into a
   separate local directory. The prototype pins the two extension hashes in
   `tools/webview_dependencies.py` and copies only QtWebEngineCore.pyd and
-  QtWebEngineWidgets.pyd. The other wheel contents are unnecessary for the
-  probe, including its bundled Qt runtime.
+  QtWebEngineWidgets.pyd. The pinned wheels contain the bindings and metadata;
+  they declare the native Qt runtime as a separate dependency. The prototype
+  uses MO2's installed native runtime. [PyQt6-WebEngine 6.5.0](https://pypi.org/project/PyQt6-WebEngine/6.5.0/)
+  and [6.7.0](https://pypi.org/project/PyQt6-WebEngine/6.7.0/), retrieved 2027-01-01.
 - The matching official CPython Windows x64 embeddable archive's `python3.dll`,
   the stable-ABI forwarder imported by the two extensions. The runner pins
   its SHA-256 and stages only that DLL. MO2's installed versioned Python DLL supplies
@@ -329,6 +331,22 @@ including behavior if MO2's other native web views are already initialized.
 Phase #144 must complete the v2.0 distribution, corresponding-source and
 license review and final release verification. The support ZIPs generated for
 this prototype are local qualification artifacts.
+
+### Cutover support-bundle audit (#144)
+
+The two pinned local qualification ZIPs were rebuilt from their verified vendor
+inputs and matched byte-for-byte on 2027-01-01. Their seven-member archive
+boundary excludes native Qt, renderer resources and a Python interpreter.
+The extracted support directory may also contain a host-generated native cache;
+use the builder's ZIP output for package qualification. The wheel-generated
+binding metadata and version-specific build-tool information are available for
+the next provenance/notice pass. The corresponding-source and full build-source
+review, public redistribution decision and qualification of the final v2.0
+artifacts remain open. [Sources: `tools/webview_dependencies.py`,
+`keybind_manager/webview_dependencies.py`, #139, PR #145, #144;
+[Riverbank licensing](https://www.riverbankcomputing.com/software/pyqtwebengine/intro),
+[PyQt-builder](https://pyqt-builder.readthedocs.io/en/stable/introduction.html),
+retrieved 2027-01-01.]
 
 ## Local support for the integrated MO2 tool
 
