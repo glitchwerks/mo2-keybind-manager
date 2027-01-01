@@ -172,7 +172,7 @@ def main(argv=None):
             execute(args, report)
     except Exception as exc:
         report["blockers"].append(str(exc) or type(exc).__name__)
-    required = ("preferences_reopened", "reopened", "browser_action", "native_hover")
+    required = ("preferences_reopened", "reopened", "browser_actions_absent", "native_hover")
     if not args.reopen_only:
         required += (
             "source_open",
@@ -181,7 +181,8 @@ def main(argv=None):
             "native_editors",
             "shortcut_preview",
             "published",
-            "exported",
+            "paired_publication",
+            "publication_invalidated",
         )
     report["passed"] = (
         not report["blockers"]

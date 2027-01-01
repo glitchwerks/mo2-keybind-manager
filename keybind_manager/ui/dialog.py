@@ -11,7 +11,6 @@ import copy
 import os
 import subprocess
 import sys
-from pathlib import Path
 from typing import Callable
 
 from PyQt6.QtCore import (
@@ -39,7 +38,6 @@ from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
-    QFileDialog,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -153,14 +151,12 @@ class KeybindDialog(QDialog):
         saves: Callable[[], list[str]] | None = None,
         publish_viewer=None,
         viewer_selection_changed=None,
-        export_browser=None,
         start_scan=True,
     ):
         super().__init__(parent)
         self._editor_command = editor_command
         self._viewer_settings = viewer_settings
         self._publish_viewer = publish_viewer
-        self._export_browser = export_browser
         self._viewer_selection_changed = viewer_selection_changed
         self._open_at = open_at
         theme.load_fonts()
@@ -321,13 +317,6 @@ class KeybindDialog(QDialog):
         self.publish_viewer_button.setVisible(self._publish_viewer is not None)
         self.publish_viewer_button.setEnabled(False)
         self.publish_viewer_button.triggered.connect(self._publish_viewer_snapshot)
-        self.open_browser_button = menu.addAction("Open in browser")
-        self.export_browser_button = menu.addAction("Export browser viewer…")
-        for action in (self.open_browser_button, self.export_browser_button):
-            action.setVisible(self._export_browser is not None)
-            action.setEnabled(False)
-        self.open_browser_button.triggered.connect(self._open_browser)
-        self.export_browser_button.triggered.connect(self._export_browser_viewer)
         self.contexts_button = menu.addAction("Context rules…")
         self.contexts_button.setToolTip("Set where a mod's keys work (Ctrl+M)")
         self.contexts_button.triggered.connect(self.open_contexts)
@@ -998,6 +987,7 @@ class KeybindDialog(QDialog):
                 self._hidden,
                 self._hidden_mods,
                 self._scan_save_revision,
+                assume_defaults=self.assume_defaults.isChecked(),
             )
         except Exception as exc:  # noqa: BLE001 - organizer or output failure
             if self.selected_save and save_revision(self.selected_save) != self._scan_save_revision:
@@ -1010,54 +1000,6 @@ class KeybindDialog(QDialog):
             "Viewer snapshot published",
             f"{mode} snapshot published. Refresh the viewer to read it or relaunch to rescan.",
         )
-
-    def _write_browser_snapshot(self, target: Path | None = None) -> Path | None:
-        """Export the current successful scan with its visibility and save selection."""
-        if (
-            self._export_browser is None
-            or self._full is None
-            or self._scan_active
-            or self._status
-            or self._closing
-        ):
-            return None
-        if self.selected_save and (
-            self._scan_save_revision is None
-            or save_revision(self.selected_save) != self._scan_save_revision
-        ):
-            QMessageBox.warning(self, "Save changed", "Rescan the selected save before exporting.")
-            return None
-        try:
-            return self._export_browser(
-                self._full,
-                self.selected_save,
-                self._hidden,
-                self._hidden_mods,
-                self._scan_save_revision,
-                target,
-            )
-        except Exception as exc:  # noqa: BLE001 - organizer or output failure
-            QMessageBox.warning(self, "Cannot export browser viewer", str(exc))
-            return None
-
-    def _open_browser(self) -> None:
-        path = self._write_browser_snapshot()
-        if path is not None and not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
-            QMessageBox.warning(
-                self, "Cannot open browser viewer", "The browser could not be opened."
-            )
-
-    def _export_browser_viewer(self) -> None:
-        filename, _ = QFileDialog.getSaveFileName(
-            self, "Export browser viewer", "keybind-viewer.html", "HTML documents (*.html)"
-        )
-        if not filename:
-            return
-        target = Path(filename)
-        if not target.suffix:
-            target = target.with_suffix(".html")
-        if self._write_browser_snapshot(target) is not None:
-            QMessageBox.information(self, "Browser viewer exported", "Browser viewer saved.")
 
     def _open_viewer_key(self):
         from ..viewer_key import load
@@ -1079,8 +1021,6 @@ class KeybindDialog(QDialog):
         self.save_button.setEnabled(False)
         self.viewer_button.setEnabled(False)
         self.publish_viewer_button.setEnabled(False)
-        self.open_browser_button.setEnabled(False)
-        self.export_browser_button.setEnabled(False)
         if self._pages.currentWidget() is self._initial_page:
             self.retry_btn.setEnabled(False)
             self.retry_btn.hide()
@@ -1091,11 +1031,7 @@ class KeybindDialog(QDialog):
             return
         try:
             path = self._refresh_saves()
-            revision = (
-                save_revision(path)
-                if path and (self._publish_viewer or self._export_browser)
-                else None
-            )
+            revision = save_revision(path) if path and self._publish_viewer else None
             if (
                 path
                 and self._scan_save_revision is not None
@@ -1127,10 +1063,6 @@ class KeybindDialog(QDialog):
         self.publish_viewer_button.setEnabled(
             self._publish_viewer is not None and self._full is not None and not self._status
         )
-        for action in (self.open_browser_button, self.export_browser_button):
-            action.setEnabled(
-                self._export_browser is not None and self._full is not None and not self._status
-            )
 
     def _scanned(self, result: ScanResult) -> None:
         if self._save_warning:

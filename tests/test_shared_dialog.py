@@ -77,6 +77,20 @@ class TestSharedDialog(unittest.TestCase):
         self.assertIs(dialog._pages.currentWidget(), dialog.web)
         self.assertNotIn("rowHandle", str(env["snapshot"]))
 
+    def test_shared_tools_omit_external_browser_actions_and_keep_publication(self):
+        publish = Mock()
+        dialog = self.open(publish_viewer=publish)
+        env = dialog.web.messages[-1]
+        self.assertNotIn("openBrowser", env["capabilities"])
+        self.assertNotIn("exportHtml", env["capabilities"])
+        for operation in ("openBrowser", "exportHtml"):
+            with self.assertRaises(HostRequestError):
+                dialog.web.dispatch(self.request(env, operation, id=operation))
+        self.assertTrue(env["capabilities"]["publish"])
+        with patch.object(QMessageBox, "information"):
+            dialog.web.dispatch(self.request(env, "publish"))
+        publish.assert_called_once()
+
     def test_assumed_defaults_invalidates_previous_handle(self):
         dialog = self.open()
         old = dialog.web.messages[-1]

@@ -62,6 +62,23 @@ test("MO2 bridge bootstraps a stamped snapshot and uses only opaque source handl
   } finally { adapter.dispose(); }
 });
 
+test("retired external browser operations are ignored even if an older host advertises them", async () => {
+  const {adapter, requests, config, reply} = setup();
+  try {
+    reply(requests[0], envelope(3, {publish: true, openBrowser: true, exportHtml: true}));
+    await adapter.ready;
+    for (const operation of ["openBrowser", "exportHtml"]) {
+      assert.equal(config.actions[operation], undefined);
+      assert.equal(config.capabilities[operation], undefined);
+    }
+    assert.equal(config.capabilities.publish, true);
+    const published = config.actions.publish({generation: 3});
+    assert.equal(requests.at(-1).operation, "publish");
+    reply(requests.at(-1), {});
+    await published;
+  } finally { adapter.dispose(); }
+});
+
 test("new publication invalidates outstanding row operations and older publications", async () => {
   const {host, adapter, requests, applied, config, reply} = setup();
   try {
