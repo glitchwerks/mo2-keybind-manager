@@ -201,7 +201,7 @@ class SharedKeybindDialog(NativeHostDialog):
             prefs = _validate_preferences(json.loads(saved) if isinstance(saved, str) else saved)
         except (HostRequestError, ValueError):
             prefs = {"sort": "key", "descending": False}
-        # A visit to the comparison dialog may have changed the shared legacy keys.
+        # Read the durable keys used by v1.8, including changes after a rollback.
         grouping = self._store.get("group_by", "Key")
         modifiers = {name.casefold() for name in self._store_names("modifiers")}
         prefs.update(
@@ -220,7 +220,7 @@ class SharedKeybindDialog(NativeHostDialog):
         return prefs
 
     def _store_preferences(self) -> None:
-        # Mirror the legacy keys so the temporary comparison route sees these choices.
+        # Mirror the legacy keys so a rollback to v1.8 retains these choices.
         prefs = self._preferences
         self._store.set("shared_browse_preferences", json.dumps(prefs, ensure_ascii=False))
         self._store.set("group_by", prefs["grouping"])
