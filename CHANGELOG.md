@@ -5,6 +5,8 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+## [2.0.0] - 2027-01-01
+
 ### Added
 
 - Use the shared responsive browsing interface in MO2 with a matching local
@@ -12,7 +14,11 @@ All notable changes to this project are documented here. This project adheres to
   remain available (#142).
 - Use the same responsive browsing application in Magelight with a read-only
   paired publication, legacy snapshot compatibility, profile-scoped browsing
-  preferences, coverage and binding details (#143).
+  preferences, coverage and binding details. Requires Magelight viewer 0.4.0
+  for the shared interface (#143).
+- Provide a source-only WebEngine support preparation tool for official MO2
+  2.5.0 and 2.5.2. It verifies pinned upstream vendor inputs and prepares the
+  matched local support directory, including vendor source and notices (#144).
 
 ### Removed
 

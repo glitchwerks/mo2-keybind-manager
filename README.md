@@ -21,6 +21,9 @@ additional saved-key discovery, unified browsing filters and source provenance f
 [Version 1.8.0](CHANGELOG.md#180---2026-12-31) adds save-aware in-game and
 standalone offline browser viewers, multi-device and File/Disk filters, and
 more compact key-group rows.
+[Version 2.0.0](CHANGELOG.md#200---2027-01-01) shares one browsing interface
+between MO2 and Magelight and introduces local WebEngine support preparation
+for the two supported MO2 releases.
 
 ## Finding a conflict
 
@@ -60,17 +63,22 @@ them to one key table, and shows where the same key is claimed twice.
 
 ## Install
 
-The current development branch uses the shared WebView and requires a matching
-local support bundle for MO2 2.5.0 or 2.5.2. [Prepare and configure the bundle](docs/webview-support-setup.md)
-before opening the development build. The published v1.8.0 release uses MO2
-2.5 or later (PyQt6). Download the ZIPs you need from
+Version 2.0.0 uses the shared WebView and supports official MO2 2.5.0 and
+2.5.2 on 64-bit Windows. Prepare the matching local WebEngine support with
+Python 3.11 or newer. Download the ZIPs you need from
 [Releases](https://github.com/glitchwerks/mo2-keybind-manager/releases).
 
-1. **MO2 plugin** — Close MO2 and extract `keybind-manager-1.8.0.zip` into
-   MO2's `plugins/` folder. Check that `plugins/keybind_manager/__init__.py`
-   exists, then restart MO2 and open **Tools → Keybind Manager**.
-2. **Optional in-game viewer** — With Magelight UI 1.12.0 or newer installed,
-   install `keybind-viewer-magelight-0.3.0.zip` as a mod and enable it in your
+1. **WebEngine support** — Close MO2 and extract `keybind-manager-support-2.0.0.zip`
+   outside its installation. Follow the [support setup guide](docs/webview-support-setup.md)
+   to run the source-only preparation tool for your MO2 version. It downloads
+   pinned vendor inputs and verifies their SHA-256 hashes locally.
+2. **MO2 plugin** — Extract `keybind-manager-2.0.0.zip` into MO2's `plugins/`
+   folder. Check that `plugins/keybind_manager/__init__.py` exists. Start MO2,
+   set `webview_support` in **Settings → Plugins → Keybind Manager** to the
+   absolute prepared support directory, then restart MO2 and open
+   **Tools → Keybind Manager**.
+3. **Optional in-game viewer** — With Magelight UI 1.12.0 or newer installed,
+   install `keybind-viewer-magelight-0.4.0.zip` as a mod and enable it in your
    profile. The MO2 plugin already includes the exporter. See
    [viewer setup](#optional-in-game-viewer) to check the shortcut before launch.
 
@@ -293,7 +301,7 @@ an eligible key is checked. A context change alone cannot confirm a plugin defau
 
 ## Shared browsing interface
 
-The v2.0 development build uses the same browsing application in MO2 and
+Version 2.0.0 uses the same browsing application in MO2 and
 Magelight. Search, filters, grouping, findings and the binding inspector use
 the shared components. The desktop host supplies native scan, save selection,
 source and settings actions. The game reads the published snapshot.
@@ -390,7 +398,8 @@ coding conventions, test commands, branches, commits, pull requests and releases
 Use its [issue planning and triage](docs/CONTRIBUTING.md#planning-work) and
 [draft PR workflow](docs/CONTRIBUTING.md#draft-pr-workflow) for contributions.
 
-The core uses the Python standard library. The dialog uses PyQt6 (MO2 2.5+).
+The core uses the Python standard library. The dialog uses PyQt6 and the
+locally prepared WebEngine support for MO2 2.5.0 or 2.5.2.
 Follow the [testing instructions](docs/CONTRIBUTING.md#testing) to run the
 Python and viewer suites with the same settings as CI.
 Install the pinned Ruff development tool with
@@ -426,7 +435,7 @@ describes the portable synthetic host review and the MO2/Magelight checks.
 
 ### Shared desktop integration (#142)
 
-To use the shared interface inside a supported MO2 2.5-series installation,
+To use the shared interface inside a supported MO2 2.5.0 or 2.5.2 installation,
 follow the [local support setup guide](docs/webview-support-setup.md). Build the
 source-only preparation ZIP with `python -m tools.package_support`, or run the
 preparation tool from the checkout. Its `--vendor-cache` mode downloads the
@@ -568,7 +577,9 @@ See [plugin assets](keybind_manager/assets/README.md) for the vanilla table.
 Run `python tools/build_vanilla_table.py "path/to/controlmap.txt"` to rebuild
 it from a local file. Additional input paths enable consensus mode.
 
-Build the release zip with `python tools/package_plugin.py`.
+Build the release plugin ZIP with `python tools/package_plugin.py`, the
+Magelight viewer with `python tools/package_viewer.py`, and the source-only
+support preparation ZIP with `python -m tools.package_support`.
 
 ### Deploying to MO2
 
@@ -591,7 +602,7 @@ deployed and the script exits 1. `--dry-run` previews every target.
 
 Deploy also writes a `BUILD` stamp into the installed folder: the git short SHA of the
 working copy, with `-dirty` appended if tracked files have uncommitted changes. The
-dialog title shows it (for example `Keybind Manager 1.8.0.0 · abc1234-dirty`), so you can
+dialog title shows it (for example `Keybind Manager 2.0.0.0 · abc1234-dirty`), so you can
 tell which build MO2 is running. Release zips have no `BUILD` file, so their title shows
 only the version.
 

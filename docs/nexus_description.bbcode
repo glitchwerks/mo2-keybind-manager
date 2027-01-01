@@ -5,8 +5,9 @@ Find key conflicts in your active Mod Organizer 2 profile for Skyrim Special or 
 
 [size=4][b]Install[/b][/size]
 [list]
-[*]Close MO2 (2.5 or later). Extract [i]keybind-manager-1.8.0.zip[/i] into its [i]plugins[/i] folder. Check for [i]plugins\keybind_manager\__init__.py[/i] and restart MO2.
-[*]Optional in-game viewer. Install Magelight UI 1.12.0 or newer and enable [i]keybind-viewer-magelight-0.3.0.zip[/i] as a mod. The MO2 plugin includes the exporter. Check [b]Viewer key…[/b] before launching SKSE or Nolvus Launcher through MO2. Press F11 by default to browse the launch scan, including supported keys from an explicitly published save.
+[*]Use official MO2 2.5.0 or 2.5.2 on 64-bit Windows with Python 3.11 or newer for support preparation. Close MO2, extract [i]keybind-manager-support-2.0.0.zip[/i] outside MO2's installation, and follow the archive's README to prepare the matching local WebEngine support from verified vendor inputs.
+[*]Extract [i]keybind-manager-2.0.0.zip[/i] into MO2's [i]plugins[/i] folder. Check for [i]plugins\keybind_manager\__init__.py[/i]. Start MO2, set [i]webview_support[/i] in [b]Settings → Plugins → Keybind Manager[/b] to the absolute prepared support directory, and restart MO2.
+[*]Optional in-game viewer. Install Magelight UI 1.12.0 or newer and enable [i]keybind-viewer-magelight-0.4.0.zip[/i] as a mod. The MO2 plugin includes the exporter. Check [b]Viewer key…[/b] before launching SKSE or Nolvus Launcher through MO2. Press F11 by default to browse the launch scan, including supported keys from an explicitly published save.
 [/list]
 
 [size=4][b]What it reads[/b][/size]
@@ -22,7 +23,7 @@ Find key conflicts in your active Mod Organizer 2 profile for Skyrim Special or 
 [size=4][b]Investigate a conflict[/b][/size]
 Select a summary count to see the matching bindings. Select it again to clear the filter. Open [b]Visibility → Mods[/b] and clear a checkbox to hide that mod across all contexts. Check it again to restore it. [b]Space[/b] or [b]X[/b] toggles the focused mod. Mods excluded in 1.5.0 start hidden.
 
-Press Ctrl+F and try [i]key:g[/i] or [i]key:g modifier:shift[/i]. Pick a context or mod in [b]Add filter → Scope[/b] to narrow the list. Right-click the tree for [b]Expand All[/b] and [b]Collapse All[/b]. Global bindings can match every context. In [b]Visibility → Contexts[/b], click the eye to hide a context. Press Ctrl+M to correct a context for one key or a whole mod.
+Press Ctrl+F and try [i]key:g[/i] or [i]key:g modifier:shift[/i]. Toggle contexts or mods in [b]Add filter → Scope[/b] to narrow the list, or pin the scope beside the table on wide layouts. Global bindings can match every context. In [b]Visibility → Contexts[/b], click the eye to hide a context. Use the inspector's [b]Edit context[/b] for a binding and [b]Tools → Context rules[/b] for a mod-wide default.
 
 [list]
 [*][b]Conflict[/b] — different mods use the same key and modifiers in the same context.
