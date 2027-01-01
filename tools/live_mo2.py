@@ -254,9 +254,11 @@ def _launch(
             env.pop(flag, None)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env[REQUEST_ENV] = str(request_path)
-    process = subprocess.Popen(
-        [str(exe), "--instance", instance, "--profile", profile], cwd=exe.parent, env=env
-    )
+    command = [str(exe)]
+    if instance:
+        command.extend(("--instance", instance))
+    command.extend(("--profile", profile))
+    process = subprocess.Popen(command, cwd=exe.parent, env=env)
     try:
         code = process.wait(timeout=timeout)
     except (subprocess.TimeoutExpired, KeyboardInterrupt) as exc:

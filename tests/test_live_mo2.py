@@ -156,18 +156,25 @@ class TestWorkflow(unittest.TestCase):
         self.assert_original_install()
 
     def test_missing_phase_report_is_a_failure(self):
-        with patch.object(workflow.subprocess, "Popen") as popen:
-            popen.return_value.wait.return_value = 0
-            with self.assertRaisesRegex(workflow.EvidenceError, "No report"):
-                workflow._launch(
-                    self.install / "ModOrganizer.exe",
-                    "",
-                    "Test",
-                    {"phase": "shared", "run_id": "unique"},
-                    self.root,
-                    1,
+        exe = self.install / "ModOrganizer.exe"
+        for instance, arguments in (("", []), ("Named", ["--instance", "Named"])):
+            with (
+                self.subTest(instance=instance),
+                patch.object(workflow.subprocess, "Popen") as popen,
+            ):
+                popen.return_value.wait.return_value = 0
+                with self.assertRaisesRegex(workflow.EvidenceError, "No report"):
+                    workflow._launch(
+                        exe,
+                        instance,
+                        "Test",
+                        {"phase": "shared", "run_id": "unique"},
+                        self.root,
+                        1,
+                    )
+                self.assertEqual(
+                    popen.call_args.args[0], [str(exe), *arguments, "--profile", "Test"]
                 )
-        self.assertEqual(popen.call_args.args[0][-4:], ["--instance", "", "--profile", "Test"])
         request = json.loads((self.root / "shared-request.json").read_text())
         self.assertEqual(request["run_id"], "unique")
 
