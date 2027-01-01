@@ -449,12 +449,52 @@ def verify_browsing(window, timings):
     )
 
 
-def _dismiss_messages():
+PUBLICATION_SUCCESS = "Viewer snapshot published"
+
+
+def take_publication_message(window):
+    """Dismiss only an owned publication result, retaining its outcome and details."""
     from PyQt6.QtWidgets import QApplication, QMessageBox
 
     for widget in QApplication.topLevelWidgets():
-        if isinstance(widget, QMessageBox) and widget.isVisible():
+        if (
+            isinstance(widget, QMessageBox)
+            and widget.isVisible()
+            and widget.parent() is window
+            and widget.windowTitle()
+            in (PUBLICATION_SUCCESS, "Cannot publish viewer snapshot", "Save changed")
+        ):
+            result = widget.windowTitle(), widget.text()
             widget.accept()
+            return result
+    return None
+
+
+def wait_for_publication(window, completed):
+    """Service an owned, asynchronous publication confirmation until the action completes."""
+    from PyQt6.QtCore import QTimer
+
+    messages = []
+
+    def collect():
+        result = take_publication_message(window)
+        if result is not None:
+            messages.append(result)
+
+    timer = QTimer(window)
+    timer.timeout.connect(collect)
+    timer.start(100)
+    try:
+        action(window.web.page, "publish")
+        wait(
+            lambda: messages and (messages[-1][0] != PUBLICATION_SUCCESS or completed()),
+            "Selected-save publication did not complete",
+            20,
+        )
+    finally:
+        timer.stop()
+    for title, detail in messages:
+        require(title == PUBLICATION_SUCCESS, f"{title}: {detail}")
 
 
 def publication_id(path):
@@ -607,7 +647,7 @@ def check_process_preferences(parent, request, report):
 
 
 def run(org, parent, request, report):
-    from PyQt6.QtCore import QCoreApplication, Qt, QTimer
+    from PyQt6.QtCore import QCoreApplication, Qt
     from PyQt6.QtWidgets import QApplication
 
     from keybind_manager import plugin_tools, projection, view, viewer
@@ -874,9 +914,8 @@ def run(org, parent, request, report):
         output = Path(org.overwritePath()) / viewer.EXPORT
         projected = Path(org.overwritePath()) / projection.EXPORT
         previous_id = publication_id(output)
-        QTimer.singleShot(200, _dismiss_messages)
-        action(page, "publish")
-        wait(
+        wait_for_publication(
+            window,
             lambda: (
                 (marker := publication_id(output))
                 and marker != previous_id
@@ -884,8 +923,6 @@ def run(org, parent, request, report):
                 and viewer.save_choice(store.get(viewer.SAVE_CHOICES, ""), target["profile"])
                 == Path(save).name
             ),
-            "Selected-save publication did not complete",
-            20,
         )
         data = json.loads(output.read_bytes())
         require(data["snapshot"]["mode"] == "save", "Published snapshot did not use selected save")

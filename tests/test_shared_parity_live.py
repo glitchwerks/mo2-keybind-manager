@@ -2,7 +2,7 @@
 
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from tools import kbm_shared_live as live
 
@@ -94,3 +94,59 @@ class TestSharedParityEvidence(unittest.TestCase):
             patch.object(live, "check_scan", side_effect=scan),
         ):
             live.check_renderer_recovery(window)
+
+    def test_publication_wait_handles_late_message_and_stops_timer(self):
+        window = SimpleNamespace(web=SimpleNamespace(page=object()))
+        for title in ("Viewer snapshot published", "Cannot publish viewer snapshot"):
+            with (
+                self.subTest(title=title),
+                patch("PyQt6.QtCore.QTimer") as timer_class,
+                patch.object(live, "action"),
+                patch.object(
+                    live, "take_publication_message", side_effect=[None, (title, "Details")]
+                ),
+                patch.object(live, "wait") as wait,
+            ):
+                timer = timer_class.return_value
+
+                def poll(predicate, *_args):
+                    callback = timer.timeout.connect.call_args.args[0]
+                    callback()
+                    self.assertFalse(predicate())
+                    callback()
+                    self.assertTrue(predicate())
+
+                wait.side_effect = poll
+                if title == "Viewer snapshot published":
+                    live.wait_for_publication(window, lambda: True)
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "Cannot publish viewer snapshot"):
+                        live.wait_for_publication(window, lambda: False)
+                timer.start.assert_called_once_with(100)
+                timer.stop.assert_called_once_with()
+
+    def test_publication_message_ignores_unowned_and_unrelated_dialogs(self):
+        owner = object()
+
+        class Message:
+            def __init__(self, parent, title):
+                self.parent = Mock(return_value=parent)
+                self.windowTitle = Mock(return_value=title)
+                self.text = Mock(return_value="Details")
+                self.isVisible = Mock(return_value=True)
+                self.accept = Mock()
+
+        unowned = Message(object(), "Viewer snapshot published")
+        unrelated = Message(owner, "Other message")
+        failure = Message(owner, "Save changed")
+        with (
+            patch("PyQt6.QtWidgets.QMessageBox", Message),
+            patch(
+                "PyQt6.QtWidgets.QApplication.topLevelWidgets",
+                return_value=[unowned, unrelated, failure],
+            ),
+        ):
+            self.assertEqual(live.take_publication_message(owner), ("Save changed", "Details"))
+        unowned.accept.assert_not_called()
+        unrelated.accept.assert_not_called()
+        failure.accept.assert_called_once_with()
