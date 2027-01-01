@@ -23,6 +23,8 @@ window.unifiedViewer = (() => {
   const toolActions = [["publish", "Publish snapshot to game"], ["contextRules", "Context rules"],
     ["viewerShortcut", "Viewer shortcut"]];
   const sortLabels = {key: "Key", mod: "Mod", action: "Action", context: "Context", source: "Source", setIn: "Set in"};
+  const defaultColumns = Object.keys(sortLabels);
+  const groupingChoices = [...Object.values(sortLabels), "None"];
   const persistentFacets = ["devices", "keys", "keyGroups", "sources", "setIns", "modifiers"];
 
   function element(tag, text = "", attributes = {}) {
@@ -94,6 +96,7 @@ window.unifiedViewer = (() => {
     let data = null, legacyInfo = null, view = null, tab = "scope", pinned = false, inspectorOpen = false;
     let modalReturn = null, compact = false, busy = false, destroyed = false, revision = 0;
     let rowIndex = new Map(), findingIndex = new Map();
+    let columns = [...defaultColumns], inspectorWidth = null, draggedColumn = null, resizeDrag = null;
     const can = action => mode === "mo2" && capabilities[action] === true && typeof actions[action] === "function";
     const canRow = (action, row, index = 0) => can(action) &&
       (typeof rowCapability !== "function" || rowCapability(action, row.id, index));
@@ -102,16 +105,25 @@ window.unifiedViewer = (() => {
 
     function preferences() {
       const saved = {grouping: state.group, sort: state.sort, descending: state.descending,
+        columns: [...columns],
         facets: Object.fromEntries(preferenceFacets.map(name => [name, [...state.filters[name]]]))};
-      if (mode === "game") Object.assign(saved, {query: state.query, issues: state.issues});
+      // An untouched inspector follows the responsive default rather than
+      // becoming a fixed pixel width after unrelated preference changes.
+      if (inspectorWidth !== null) saved.inspectorWidth = inspectorWidth;
+      if (mode === "game") saved.query = state.query;
       return saved;
     }
 
     function applyPreferences(saved) {
       if (!saved || typeof saved !== "object") return;
-      if (["Key", "Mod", "None"].includes(saved.grouping)) state.group = saved.grouping;
+      if (groupingChoices.includes(saved.grouping)) state.group = saved.grouping;
       if (Object.prototype.hasOwnProperty.call(sortLabels, saved.sort)) state.sort = saved.sort;
       if (typeof saved.descending === "boolean") state.descending = saved.descending;
+      if (Array.isArray(saved.columns) && saved.columns.length === defaultColumns.length &&
+          defaultColumns.every(column => saved.columns.includes(column))) columns = [...saved.columns];
+      if (Number.isFinite(saved.inspectorWidth) && saved.inspectorWidth >= 120 && saved.inspectorWidth <= 4096) {
+        inspectorWidth = saved.inspectorWidth;
+      }
       if (saved.facets) {
         for (const name of preferenceFacets) {
           if (Array.isArray(saved.facets[name]) && saved.facets[name].every(value => typeof value === "string")) {
@@ -121,7 +133,6 @@ window.unifiedViewer = (() => {
       }
       if (mode === "game") {
         if (typeof saved.query === "string") state.query = saved.query;
-        if (typeof saved.issues === "boolean") state.issues = saved.issues;
       }
       if (legacyInfo) {
         state.filters.findings = [];
@@ -178,6 +189,8 @@ window.unifiedViewer = (() => {
           state.group = "Key";
           state.sort = "key";
           state.descending = false;
+          columns = [...defaultColumns];
+          inspectorWidth = null;
           if (typeof readPreferences === "function") applyPreferences(readPreferences(next.profile));
         }
       }
@@ -279,7 +292,6 @@ window.unifiedViewer = (() => {
       $("saveBrowse").textContent = "Select save ▾";
       $("includeAssumed").hidden = !can("setAssumedDefaults");
       $("visibility").hidden = !can("setVisibility");
-      $("issuesOnly").hidden = Boolean(legacyInfo);
       $("gameCloseHint").hidden = mode !== "game" || typeof close === "function";
       for (const id of ["saveBrowse", "includeAssumed", "visibility"]) $(id).disabled = busy;
       if (!data) {
@@ -313,19 +325,21 @@ window.unifiedViewer = (() => {
         return;
       }
       const c = data.summary.counts;
-      metrics.appendChild(element("span", `${c.binds} binds`, {class: "metric info"}));
+      const counts = element("div", "", {class: "metric-counts"});
+      counts.appendChild(element("span", `${c.binds} binds`, {class: "metric info"}));
+      counts.appendChild(element("span", `${c.sources} sources`, {class: "metric info"}));
+      metrics.appendChild(counts);
       const definitions = [
         ["conflicts", `${c.conflicts} conflicts · ${c.conflict_binds} binds`, "severity-conflict"],
         ["overlaps", `${c.overlaps} overlaps`, "severity-overlap"],
-        [null, `${c.sources} sources`, ""],
         ["modifier", `${c.modifier_warnings} modifier warnings`, "severity-modifier"],
         ["unbound", `${c.unbound} unbound`, ""],
         ["unpaired", `${c.unpaired} unpaired`, "severity-unpaired"],
         ["assumed", `${c.assumed} assumed`, "severity-assumed"]
       ];
       for (const [name, label, css] of definitions) {
-        metrics.appendChild(name ? button(label, {class: "metric " + css, "data-finding": name,
-          "aria-pressed": state.filters.findings.includes(name)}) : element("span", label, {class: "metric info"}));
+        metrics.appendChild(button(label, {class: "metric " + css, "data-finding": name,
+          "aria-pressed": state.filters.findings.includes(name)}));
       }
     }
 
@@ -333,7 +347,7 @@ window.unifiedViewer = (() => {
       const chips = $("chips");
       clear(chips);
       function chip(facet, value, text) {
-        const label = facetLabels[facet] || (facet === "query" ? "Search" : "Issues");
+        const label = facetLabels[facet] || "Search";
         const control = button("", {class: "chip", "data-remove-facet": facet, "data-value": value,
           "aria-label": "Remove " + label + ": " + text});
         control.appendChild(element("b", label + ":"));
@@ -342,7 +356,6 @@ window.unifiedViewer = (() => {
         chips.appendChild(control);
       }
       if (state.query) chip("query", state.query, state.query);
-      if (state.issues) chip("issues", "true", "Only");
       for (const [facet, values] of Object.entries(state.filters)) {
         for (const value of values) chip(facet, value, facet === "scope" ? formatScope(value) :
           facet === "findings" ? findingLabels[value] || value : value);
@@ -352,7 +365,33 @@ window.unifiedViewer = (() => {
       $("filterCount").textContent = count ? `(${count})` : "";
     }
 
+    function displayedColumns() {
+      // Compact rows use fixed Key and Binding columns to retain all details.
+      return compact ? defaultColumns : columns;
+    }
+
     function renderGrouping() {
+      const order = displayedColumns();
+      for (const parent of $("tableWrap").querySelectorAll("colgroup, thead tr")) {
+        const nodes = Array.from(parent.children);
+        if (nodes.some((node, index) => node.dataset.column !== order[index])) {
+          for (const column of order) parent.appendChild(nodes.find(node => node.dataset.column === column));
+        }
+      }
+      for (const heading of $("tableWrap").querySelectorAll("th[data-column]")) {
+        heading.draggable = !compact;
+        const control = heading.querySelector("button");
+        // The sort button fills the header, so it must also initiate dragging
+        // when the gesture starts on the interactive child itself.
+        control.draggable = !compact;
+        if (compact) {
+          control.removeAttribute("title");
+          control.removeAttribute("aria-keyshortcuts");
+        } else {
+          control.title = `${sortLabels[heading.dataset.column]} · Drag to reorder or use Alt+Left/Right`;
+          control.setAttribute("aria-keyshortcuts", "Alt+ArrowLeft Alt+ArrowRight");
+        }
+      }
       $("groupValue").textContent = state.group;
       for (const control of $("groupMenu").querySelectorAll("[data-group]")) {
         control.setAttribute("aria-selected", String(control.dataset.group === state.group));
@@ -394,23 +433,24 @@ window.unifiedViewer = (() => {
           const tr = element("tr", "", {class: "bind-row", "data-row": row.id,
             "aria-selected": row.id === selected, tabindex: row.id === selected ? 0 : -1,
             "aria-label": `${row.keyText}, ${row.mod}, ${row.action}, ${row.contextText}${legacyInfo ? "" : ", " + row.status}`});
-          const key = element("td");
+          const key = element("td", "", {"data-column": "key"});
           const keyCell = element("div", "", {class: "key-cell", title: row.keyText + (legacyInfo ? "" : " · " + row.status)});
           keyCell.appendChild(mark(row.severity, legacyInfo ? "Status unavailable" : row.status));
           keyCell.appendChild(keycaps(row, state.group !== "Key"));
           key.appendChild(keyCell);
-          tr.appendChild(key);
-          const mod = element("td", "", {title: row.mod});
+          const mod = element("td", "", {title: row.mod, "data-column": "mod"});
           mod.appendChild(element("span", row.mod, {class: "desktop-mod"}));
           const compactDetails = element("span", "", {class: "compact-secondary"});
           compactDetails.appendChild(element("strong", row.action));
           compactDetails.appendChild(element("span", row.mod + " · " + row.contextText));
           compactDetails.appendChild(element("small", row.source.kind + " · " + row.setInText));
           mod.appendChild(compactDetails);
-          tr.appendChild(mod);
-          for (const value of [row.action, row.contextText, row.source.kind, row.setInText]) {
-            tr.appendChild(element("td", value, {title: value}));
+          const cells = {key, mod};
+          for (const [column, value] of Object.entries({action: row.action, context: row.contextText,
+            source: row.source.kind, setIn: row.setInText})) {
+            cells[column] = element("td", value, {title: value, "data-column": column});
           }
+          for (const column of displayedColumns()) tr.appendChild(cells[column]);
           rows.appendChild(tr);
         }
       }
@@ -452,8 +492,10 @@ window.unifiedViewer = (() => {
       $("inspectorActions").hidden = true;
       const row = rowIndex.get(state.selected);
       $("inspector").hidden = !inspectorOpen;
+      $("inspectorDivider").hidden = !inspectorOpen || compact;
       $("workspace").classList.toggle("no-inspector", !inspectorOpen);
       $("inspectorToggle").setAttribute("aria-expanded", String(inspectorOpen));
+      updateInspectorWidth();
       if (!row) {
         content.appendChild(element("p", "Select a binding to inspect it.", {class: "muted"}));
         return;
@@ -586,6 +628,7 @@ window.unifiedViewer = (() => {
       const visible = Boolean(view) && pinned && !compact;
       $("scopePanel").hidden = !visible;
       $("workspace").classList.toggle("pinned", visible);
+      updateInspectorWidth();
       if (!view) clear($("scopeTree"));
       else if (visible) scopeOptions($("scopeTree"));
     }
@@ -605,7 +648,6 @@ window.unifiedViewer = (() => {
       renderIdentity();
       renderTools();
       $("query").value = state.query;
-      $("issuesOnly").setAttribute("aria-checked", String(state.issues));
       view = data ? browseModel.project(data, state) : null;
       if (!view) {
         clear($("rows"));
@@ -648,15 +690,52 @@ window.unifiedViewer = (() => {
 
     function syncWidth() {
       const previous = compact;
-      const fontSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const fontSize = rootFontSize();
       compact = app.clientWidth < fontSize * 66;
       app.classList.toggle("is-compact", compact);
       $("compactSort").hidden = !compact;
       if (!compact && !$("sortMenu").hidden) closePopups();
       if (compact && !previous) inspectorOpen = false;
+      if (compact !== previous) {
+        renderGrouping();
+        if (view) renderRows();
+      }
       renderScope();
       renderInspector();
       if (!$("filterPanel").hidden) positionFilter();
+    }
+
+    function rootFontSize() {
+      return parseFloat(getComputedStyle(document.documentElement).fontSize);
+    }
+
+    function inspectorLimits() {
+      const unit = rootFontSize();
+      const minimum = Math.round(12 * unit);
+      const scopeWidth = $("workspace").classList.contains("pinned") ? 14 * unit : 0;
+      const maximum = Math.max(minimum, Math.min(4096, Math.floor(
+        $("workspace").clientWidth - scopeWidth - 22 * unit - .45 * unit)));
+      return {minimum, maximum};
+    }
+
+    function clampInspectorWidth(width) {
+      const {minimum, maximum} = inspectorLimits();
+      return Math.round(Math.max(minimum, Math.min(maximum, width)));
+    }
+
+    function updateInspectorWidth() {
+      const {minimum, maximum} = inspectorLimits();
+      const width = clampInspectorWidth(inspectorWidth ?? 21 * rootFontSize());
+      $("workspace").style.setProperty("--inspector-width", `${width}px`);
+      const divider = $("inspectorDivider");
+      divider.setAttribute("aria-valuemin", String(minimum));
+      divider.setAttribute("aria-valuemax", String(maximum));
+      divider.setAttribute("aria-valuenow", String(width));
+    }
+
+    function setInspectorWidth(width) {
+      inspectorWidth = clampInspectorWidth(width);
+      updateInspectorWidth();
     }
 
     function positionFilter() {
@@ -830,6 +909,120 @@ window.unifiedViewer = (() => {
       notifyPreferences();
     }
 
+    function moveColumn(column, target, after) {
+      if (column === target || !columns.includes(column) || !columns.includes(target)) return;
+      const order = columns.filter(name => name !== column);
+      order.splice(order.indexOf(target) + Number(after), 0, column);
+      if (order.every((name, index) => name === columns[index])) return;
+      columns = order;
+      renderGrouping();
+      if (view) renderRows();
+      notifyPreferences();
+    }
+
+    function clearColumnDrop() {
+      for (const heading of $("tableWrap").querySelectorAll(".drop-before, .drop-after")) {
+        heading.classList.remove("drop-before", "drop-after");
+      }
+    }
+
+    function endColumnDrag() {
+      draggedColumn = null;
+      for (const heading of $("tableWrap").querySelectorAll(".dragging")) heading.classList.remove("dragging");
+      clearColumnDrop();
+    }
+
+    function afterHeading(event, heading) {
+      const bounds = heading.getBoundingClientRect();
+      return event.clientX > bounds.left + bounds.width / 2;
+    }
+
+    const table = $("tableWrap");
+    on(table, "dragstart", event => {
+      const heading = event.target.closest("th[data-column]");
+      if (compact || !heading) return;
+      draggedColumn = heading.dataset.column;
+      heading.classList.add("dragging");
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", draggedColumn);
+      }
+    });
+    on(table, "dragover", event => {
+      const heading = event.target.closest("th[data-column]");
+      if (!draggedColumn || !heading) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+      clearColumnDrop();
+      if (heading.dataset.column !== draggedColumn) {
+        heading.classList.add(afterHeading(event, heading) ? "drop-after" : "drop-before");
+      }
+    });
+    on(table, "dragleave", event => {
+      if (!table.contains(event.relatedTarget)) clearColumnDrop();
+    });
+    on(table, "drop", event => {
+      const heading = event.target.closest("th[data-column]");
+      if (!draggedColumn || !heading) return;
+      event.preventDefault();
+      moveColumn(draggedColumn, heading.dataset.column, afterHeading(event, heading));
+      endColumnDrag();
+    });
+    on(table, "dragend", endColumnDrag);
+    on(table, "keydown", event => {
+      const heading = event.target.closest("th[data-column]");
+      if (compact || !heading || !event.altKey || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+      event.preventDefault();
+      const after = event.key === "ArrowRight";
+      const target = columns[columns.indexOf(heading.dataset.column) + (after ? 1 : -1)];
+      if (target) {
+        moveColumn(heading.dataset.column, target, after);
+        heading.querySelector("button").focus();
+      }
+    });
+
+    const divider = $("inspectorDivider");
+    on(divider, "pointerdown", event => {
+      if (event.button !== 0 || divider.hidden) return;
+      event.preventDefault();
+      resizeDrag = {pointerId: event.pointerId, startX: event.clientX,
+        width: $("inspector").getBoundingClientRect().width};
+      $("workspace").classList.add("resizing");
+      if (event.isTrusted && typeof divider.setPointerCapture === "function") divider.setPointerCapture(event.pointerId);
+    });
+    on(window, "pointermove", event => {
+      if (resizeDrag && event.pointerId === resizeDrag.pointerId) {
+        if (event.pointerType === "mouse" && !(event.buttons & 1)) {
+          endInspectorDrag(event);
+          return;
+        }
+        setInspectorWidth(resizeDrag.width + resizeDrag.startX - event.clientX);
+      }
+    });
+    function endInspectorDrag(event) {
+      if (!resizeDrag || (event && event.pointerId !== resizeDrag.pointerId)) return;
+      const pointerId = resizeDrag.pointerId;
+      resizeDrag = null;
+      $("workspace").classList.remove("resizing");
+      if (typeof divider.hasPointerCapture === "function" && divider.hasPointerCapture(pointerId)) {
+        divider.releasePointerCapture(pointerId);
+      }
+      if (!destroyed) notifyPreferences();
+    }
+    on(window, "pointerup", endInspectorDrag);
+    on(window, "pointercancel", endInspectorDrag);
+    on(divider, "lostpointercapture", endInspectorDrag);
+    on(window, "blur", () => endInspectorDrag());
+    on(divider, "keydown", event => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const {minimum, maximum} = inspectorLimits();
+      const width = Number(divider.getAttribute("aria-valuenow"));
+      setInspectorWidth(event.key === "Home" ? minimum : event.key === "End" ? maximum :
+        width + (event.key === "ArrowLeft" ? 16 : -16));
+      notifyPreferences();
+    });
+
     function refocusOption(facet, value, parent, groupName = "") {
       const match = Array.from(parent.querySelectorAll("[data-option]"))
         .find(control => control.dataset.option === facet && control.dataset.value === value && (control.dataset.keyGroup || "") === groupName);
@@ -870,7 +1063,6 @@ window.unifiedViewer = (() => {
         if (match) match.focus();
       } else if (d.removeFacet) {
         if (d.removeFacet === "query") { state.query = ""; state.lastValidQuery = ""; render(); if (mode === "game") notifyPreferences(); }
-        else if (d.removeFacet === "issues") { state.issues = false; render(); if (mode === "game") notifyPreferences(); }
         else setFilter(d.removeFacet, d.value);
         $("addFilter").focus();
       } else if (d.group) {
@@ -897,7 +1089,6 @@ window.unifiedViewer = (() => {
           case "closeFilter": case "filterDone": case "closeHelp": closePopups(true); break;
           case "pinScope": pinned = !pinned; renderScope(); renderFilterOptions(); break;
           case "unpinScope": pinned = false; renderScope(); $("addFilter").focus(); break;
-          case "issuesOnly": state.issues = !state.issues; collapsed.clear(); render(); if (mode === "game") notifyPreferences(); break;
           case "reset": reset(); break;
           case "inspectorToggle": if (inspectorOpen) closeInspector(); else if (state.selected !== null) selectRow(state.selected, true); break;
           case "closeInspector": closeInspector(); break;
@@ -1057,6 +1248,8 @@ window.unifiedViewer = (() => {
     on(window, "resize", syncWidth);
     function destroy() {
       destroyed = true;
+      endInspectorDrag();
+      endColumnDrag();
       for (const remove of listeners) remove();
       delete $("inspectorContent").dataset.scrollFocus;
       closePopups();

@@ -38,20 +38,39 @@ _FACETS = {
     "modifiers": "modifiers",
 }
 _SORTS = ("key", "mod", "action", "context", "source", "setIn")
+_GROUPINGS = ("Key", "Mod", "Action", "Context", "Source", "Set in", "None")
 _STAMP_FIELDS = {"session", "profile", "saveRevision", "generation"}
 _REQUEST_FIELDS = _STAMP_FIELDS | {"operation", "requestId"}
 
 
 def _validate_preferences(value: object) -> dict:
     """Accept only the bounded read-only browse state exposed by the shared UI."""
-    if not isinstance(value, dict) or set(value) != {"grouping", "sort", "descending", "facets"}:
+    required = {"grouping", "sort", "descending", "facets"}
+    if (
+        not isinstance(value, dict)
+        or not required <= value.keys()
+        or not value.keys() <= required | {"columns", "inspectorWidth"}
+    ):
         raise HostRequestError("Invalid browsing preferences")
     if (
-        value["grouping"] not in view.GROUPINGS
+        value["grouping"] not in _GROUPINGS
         or value["sort"] not in _SORTS
         or type(value["descending"]) is not bool
     ):
         raise HostRequestError("Invalid browsing preferences")
+    if "columns" in value:
+        columns = value["columns"]
+        if (
+            not isinstance(columns, list)
+            or len(columns) != len(_SORTS)
+            or not all(isinstance(column, str) for column in columns)
+            or set(columns) != set(_SORTS)
+        ):
+            raise HostRequestError("Invalid browsing columns")
+    if "inspectorWidth" in value:
+        width = value["inspectorWidth"]
+        if type(width) not in (int, float) or not 120 <= width <= 4096:
+            raise HostRequestError("Invalid inspector width")
     facets = value["facets"]
     if not isinstance(facets, dict) or set(facets) != set(_FACETS):
         raise HostRequestError("Invalid browsing facets")
@@ -201,11 +220,12 @@ class SharedKeybindDialog(NativeHostDialog):
             prefs = _validate_preferences(json.loads(saved) if isinstance(saved, str) else saved)
         except (HostRequestError, ValueError):
             prefs = {"sort": "key", "descending": False}
+        prefs.setdefault("columns", list(_SORTS))
         # Read the durable keys used by v1.8, including changes after a rollback.
         grouping = self._store.get("group_by", "Key")
         modifiers = {name.casefold() for name in self._store_names("modifiers")}
         prefs.update(
-            grouping=grouping if grouping in view.GROUPINGS else "Key",
+            grouping=grouping if grouping in _GROUPINGS else "Key",
             facets={
                 "devices": sorted(set(self._store_names("device")) & set(view.DEVICES)),
                 "keys": sorted(set(self._store.get("key_filter", None) or ())),

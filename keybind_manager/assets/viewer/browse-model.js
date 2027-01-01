@@ -299,7 +299,28 @@ const browseModel = (() => {
     if (group === "None") {
       return [{identity: null, title: "", device: "", rowIds: rows.map(row => row.id), rows, severity: null}];
     }
+    // Key and Mod have authoritative grouping identities. The other columns
+    // group by the same values that appear in the table.
     const definitions = data.groupings[group.toLowerCase()];
+    if (!definitions) {
+      const valueFor = {
+        Action: row => row.action,
+        Context: row => row.contextText,
+        Source: row => row.source.kind,
+        "Set in": row => row.setInText
+      }[group];
+      const buckets = new Map();
+      for (const row of rows) {
+        const title = valueFor(row);
+        if (!buckets.has(title)) buckets.set(title, []);
+        buckets.get(title).push(row);
+      }
+      return Array.from(buckets, ([title, members]) => ({
+        identity: [group, title], title, device: "", rows: members,
+        rowIds: members.map(row => row.id), severity: groupSeverity(members)
+      })).sort((a, b) => Number(a.severity !== "CONFLICT") - Number(b.severity !== "CONFLICT")
+        || compareText(casefold(a.title), casefold(b.title)));
+    }
     const rowToGroup = new Map();
     for (const definition of definitions) {
       for (const id of definition.rowIds) rowToGroup.set(id, definition);

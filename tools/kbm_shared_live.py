@@ -408,15 +408,18 @@ def shared_browse(window, choices, timings):
         }
         timings[f"{name}_web_click_readback_ms"] = _ms(start)
         reset(page)
-    click(page, "#issuesOnly")
-    evidence["issues"] = sorted(rows(page))
-    reset(page)
+    evidence["findings"] = {}
+    for finding in ("conflicts", "overlaps"):
+        click(page, f'[data-finding="{finding}"]')
+        evidence["findings"][finding] = sorted(rows(page))
+        reset(page)
     return evidence
 
 
 def verify_browsing(window, timings):
     """Compare the live page's displayed groups and facets to the engine result."""
     from keybind_manager import view
+    from keybind_manager.scanner import summary_with_rows
 
     result = window.result
     choices = _choices(result)
@@ -442,11 +445,9 @@ def verify_browsing(window, timings):
             facet["rowIds"] == sorted(b.id for b in result.binds if flt.accepts(b, result)),
             f"{name} facet rows differ from scan",
         )
-    flt = view.Filter(conflicts_only=True)
-    require(
-        observed["issues"] == sorted(b.id for b in result.binds if flt.accepts(b, result)),
-        "Issue rows differ from scan",
-    )
+    _, members = summary_with_rows(result)
+    for finding, selected in observed["findings"].items():
+        require(selected == sorted(members[finding]), f"{finding} rows differ from scan")
 
 
 PUBLICATION_SUCCESS = "Viewer snapshot published"
