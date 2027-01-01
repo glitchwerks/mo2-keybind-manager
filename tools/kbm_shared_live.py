@@ -31,17 +31,19 @@ def require(condition, message):
 
 def group_membership(groups):
     """Compare exact group identity and membership independently of sort order."""
-    return {
-        json.dumps(
+    membership = {}
+    for group in groups:
+        identity = json.dumps(
             [
                 int(value) if isinstance(value, float) and value.is_integer() else value
                 for value in group["identity"]
             ],
             ensure_ascii=False,
             separators=(",", ":"),
-        ): sorted(int(row) for row in group["rowIds"])
-        for group in groups
-    }
+        )
+        require(identity not in membership, f"Duplicate group identity: {identity}")
+        membership[identity] = sorted(int(row) for row in group["rowIds"])
+    return membership
 
 
 def check_shared_only(window):
@@ -123,8 +125,17 @@ def rows(page):
 
 def reset(page):
     click(page, "#reset")
-    click(page, "#groupButton")
-    click(page, '[data-group="None"]')
+    set_grouping(page, "None")
+
+
+def set_grouping(page, name):
+    if javascript(
+        page, f"document.querySelector('#groupValue').textContent.trim() === {json.dumps(name)}"
+    ):
+        return
+    if javascript(page, "document.querySelector('#groupMenu').hidden"):
+        click(page, "#groupButton")
+    click(page, f"[data-group={json.dumps(name)}]")
 
 
 def registered_tool():
@@ -176,6 +187,17 @@ def open_tool(parent):
         isinstance(window, SharedKeybindDialog),
         "Installed tool did not use the shared dialog",
     )
+    wait_page_ready(window)
+    return window
+
+
+def wait_page_ready(window):
+    """Wait for the real WebChannel connection and rendered host snapshot."""
+    wait(
+        lambda: window.web is not None and window.web._ready,
+        "WebEngine host did not connect",
+        30,
+    )
     wait(
         lambda: window.result is not None and not window._scan_active,
         "Initial shared scan did not finish",
@@ -188,7 +210,6 @@ def open_tool(parent):
         "Shared page did not receive live rows",
         30,
     )
-    return window
 
 
 def check_scan(window):
@@ -305,6 +326,7 @@ def check_renderer_recovery(window):
         ),
         "Retry did not create a new renderer and rescan",
     )
+    wait_page_ready(window)
     require(check_scan(window) == expected, "Recovered renderer changed the visible row count")
 
 

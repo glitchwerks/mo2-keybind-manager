@@ -20,6 +20,8 @@ class TestSharedParityEvidence(unittest.TestCase):
         # Qt's JS bridge may return an integral JSON number as a Python float.
         qt_members = [groups[1], {"identity": ["key", 2.0], "rowIds": [1.0, 3.0]}]
         self.assertEqual(live.group_membership(groups), live.group_membership(qt_members))
+        with self.assertRaisesRegex(RuntimeError, "Duplicate group identity"):
+            live.group_membership([groups[0], qt_members[1]])
 
     def test_shared_only_assertion_rejects_leftover_classic_widgets(self):
         self.assertTrue(hasattr(live, "check_shared_only"))
@@ -40,3 +42,55 @@ class TestSharedParityEvidence(unittest.TestCase):
             with patch("importlib.util.find_spec", return_value=object()):
                 with self.assertRaisesRegex(RuntimeError, "still installed"):
                     live.confirm_classic_retired()
+
+    def test_reset_does_not_toggle_group_menu_when_group_already_matches(self):
+        page = object()
+        with (
+            patch.object(live, "click") as click,
+            patch.object(live, "javascript", return_value=True),
+        ):
+            live.reset(page)
+        click.assert_called_once_with(page, "#reset")
+
+    def test_recovered_renderer_waits_for_actual_page_bootstrap_before_reset(self):
+        previous_result = SimpleNamespace(binds=[1])
+        previous = SimpleNamespace()
+        window = SimpleNamespace(
+            web=previous,
+            result=previous_result,
+            _session="old",
+            _web_unavailable=False,
+            _scan_active=False,
+            _recovery_page=object(),
+        )
+        window._pages = SimpleNamespace(currentWidget=lambda: window._recovery_page)
+
+        def fail(_message):
+            window.web = None
+            window._web_unavailable = True
+
+        def retry():
+            window.web = SimpleNamespace(_ready=False)
+            window.result = SimpleNamespace(binds=[1])
+            window._session = "new"
+
+        previous._failure = fail
+        window.retry_btn = SimpleNamespace(
+            isVisible=lambda: True, isEnabled=lambda: True, click=retry
+        )
+
+        def page_ready(current):
+            current.web._ready = True
+
+        def scan(current):
+            self.assertTrue(current.web._ready)
+            return 1
+
+        with (
+            patch.object(
+                live, "wait", side_effect=lambda predicate, *_args: self.assertTrue(predicate())
+            ),
+            patch.object(live, "wait_page_ready", side_effect=page_ready),
+            patch.object(live, "check_scan", side_effect=scan),
+        ):
+            live.check_renderer_recovery(window)
