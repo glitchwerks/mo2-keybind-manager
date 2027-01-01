@@ -11,10 +11,10 @@ from unittest.mock import patch
 
 try:
     from PyQt6.QtCore import QCoreApplication
-
-    from keybind_manager.ui import web_runtime
 except ImportError:
     web_runtime = None
+else:
+    from keybind_manager.ui import web_runtime
 
 
 def digest(data: bytes) -> str:
@@ -100,15 +100,21 @@ class WebRuntimeTest(unittest.TestCase):
             self.assertEqual(runtime.bindings, again.bindings)
 
     def test_mismatched_binary_and_manifest_are_rejected_before_mutating_environment(self):
-        (self.support / "PyQt6" / "QtWebEngineCore.pyd").write_bytes(b"wrong")
-        with self.assertRaises(web_runtime.RuntimeUnavailable):
+        binding = self.support / "PyQt6" / "QtWebEngineCore.pyd"
+        binding.write_bytes(b"wrong")
+        with self.assertRaisesRegex(web_runtime.RuntimeUnavailable, "pinned hash"):
             web_runtime.initialize(self.support, self.cache)
         self.assertNotIn("QTWEBENGINEPROCESS_PATH", os.environ)
         self.assertFalse(self.cache.exists())
+        binding.write_bytes(self.binding_bytes[binding.name])
         self.manifest["runtime"] = {"qt": "unknown"}
         self.write_manifest()
-        with self.assertRaises(web_runtime.RuntimeUnavailable):
+        with self.assertRaisesRegex(
+            web_runtime.RuntimeUnavailable, "does not match the embedded Python/Qt runtime"
+        ):
             web_runtime.initialize(self.support, self.cache)
+        self.assertNotIn("QTWEBENGINEPROCESS_PATH", os.environ)
+        self.assertFalse(self.cache.exists())
 
     def test_conflicting_renderer_path_is_preserved(self):
         os.environ["QTWEBENGINEPROCESS_PATH"] = "existing"

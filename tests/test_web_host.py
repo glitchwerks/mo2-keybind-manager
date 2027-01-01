@@ -8,12 +8,13 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 try:
+    from PyQt6.QtWebChannel import QWebChannel  # noqa: F401
     from PyQt6.QtWidgets import QApplication
-
-    from keybind_manager.projection_host import HostRequestError
-    from keybind_manager.ui.web_host import Bridge, WebHost, prepare_page
 except ImportError:
     Bridge = None
+else:
+    from keybind_manager.projection_host import HostRequestError
+    from keybind_manager.ui.web_host import Bridge, WebHost, prepare_page
 
 
 @unittest.skipIf(Bridge is None, "PyQt6 unavailable")
@@ -187,3 +188,37 @@ class WebHostTest(unittest.TestCase):
         )
         host.view.stop.assert_called_once_with()
         host.page.setWebChannel.assert_called_once_with(None)
+
+    def test_failed_renderer_shutdown_is_deferred_once(self):
+        host = SimpleNamespace(
+            _diagnostic_id="host-test",
+            _renderer_pid=1234,
+            _closed=False,
+            _failed=True,
+            _timeout=Mock(),
+            bridge=Mock(),
+            view=Mock(),
+            page=Mock(),
+            hide=Mock(),
+            setParent=Mock(),
+        )
+        retained = []
+        with (
+            patch("keybind_manager.ui.web_host._FAILED_HOSTS", retained),
+            patch("keybind_manager.ui.web_diagnostics.record") as diagnostic,
+        ):
+            WebHost.shutdown(host)
+            WebHost.shutdown(host)
+        self.assertTrue(host._closed)
+        self.assertEqual(len(retained), 1)
+        self.assertIs(retained[0], host)
+        host._timeout.stop.assert_called_once_with()
+        host.bridge.shutdown.assert_called_once_with()
+        host.hide.assert_called_once_with()
+        host.setParent.assert_called_once_with(None)
+        host.view.stop.assert_not_called()
+        host.page.setWebChannel.assert_not_called()
+        self.assertEqual(
+            [call.args[0] for call in diagnostic.call_args_list],
+            ["webhost.shutting_down", "webhost.shutdown_deferred"],
+        )
