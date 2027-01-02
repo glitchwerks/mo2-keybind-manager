@@ -25,7 +25,6 @@
     <div class="metrics-row">
       <div id="metrics" class="metrics" aria-label="Analysis summary"></div>
       <div class="analysis-actions">
-        <button id="issuesOnly" class="check-control" type="button" role="checkbox" aria-checked="false"><span class="check-mark" aria-hidden="true"></span>Issues only</button>
         <button id="includeAssumed" class="check-control" type="button" role="checkbox" aria-checked="false" hidden><span class="check-mark" aria-hidden="true"></span>Include assumed</button>
         <button id="visibility" type="button" hidden>Visibility</button>
         <span id="portableSettings" class="muted"></span>
@@ -52,6 +51,10 @@
         <div id="groupMenu" class="popover menu" role="listbox" aria-labelledby="groupLabel" hidden>
           <button type="button" role="option" data-group="Key" aria-selected="true">Key</button>
           <button type="button" role="option" data-group="Mod" aria-selected="false">Mod</button>
+          <button type="button" role="option" data-group="Action" aria-selected="false">Action</button>
+          <button type="button" role="option" data-group="Context" aria-selected="false">Context</button>
+          <button type="button" role="option" data-group="Source" aria-selected="false">Source</button>
+          <button type="button" role="option" data-group="Set in" aria-selected="false">Set in</button>
           <button type="button" role="option" data-group="None" aria-selected="false">None</button>
         </div>
       </div>
@@ -84,18 +87,19 @@
     </aside>
     <section id="tableWrap" class="table-wrap" aria-label="Bindings">
       <table class="bindings" aria-label="Binding table">
-        <colgroup><col><col><col><col><col><col></colgroup>
+        <colgroup><col data-column="key"><col data-column="mod"><col data-column="action"><col data-column="context"><col data-column="source"><col data-column="setIn"></colgroup>
         <thead><tr>
-          <th scope="col"><button type="button" data-sort="key">Key</button></th>
-          <th scope="col"><button type="button" data-sort="mod">Mod</button></th>
-          <th scope="col"><button type="button" data-sort="action">Action</button></th>
-          <th scope="col"><button type="button" data-sort="context">Context</button></th>
-          <th scope="col"><button type="button" data-sort="source">Source</button></th>
-          <th scope="col"><button type="button" data-sort="setIn">Set in</button></th>
+          <th scope="col" data-column="key"><button type="button" data-sort="key">Key</button></th>
+          <th scope="col" data-column="mod"><button type="button" data-sort="mod">Mod</button></th>
+          <th scope="col" data-column="action"><button type="button" data-sort="action">Action</button></th>
+          <th scope="col" data-column="context"><button type="button" data-sort="context">Context</button></th>
+          <th scope="col" data-column="source"><button type="button" data-sort="source">Source</button></th>
+          <th scope="col" data-column="setIn"><button type="button" data-sort="setIn">Set in</button></th>
         </tr></thead>
         <tbody id="rows"></tbody>
       </table>
     </section>
+    <div id="inspectorDivider" class="inspector-divider" role="separator" aria-label="Resize inspector" aria-controls="inspector" aria-orientation="vertical" tabindex="0" hidden></div>
     <aside class="inspector" id="inspector" aria-label="Binding inspector" hidden>
       <div class="panel-head"><h2>Inspector</h2><button type="button" id="closeInspector">Collapse</button></div>
       <div id="inspectorContent" class="inspector-content" tabindex="0" role="region" aria-label="Binding details"></div>

@@ -266,6 +266,20 @@
         await expectIds([20, 21, 22, 23], "Re-expanded key group");
         await group("Mod");
         await expectIds([20, 21, 22, 23], "Group by mod");
+        for (const [name, field, expected] of [
+          ["Action", row => row.action, 4],
+          ["Context", row => row.contextText, 1],
+          ["Source", row => row.source.kind, 1],
+          ["Set in", row => row.setInText, 1]
+        ]) {
+          await group(name);
+          await expectIds([20, 21, 22, 23], "Group by " + name);
+          const headings = $$("#rows [data-group-key]").filter(visible);
+          requireCondition(headings.length === expected, name + " grouped the wrong number of bindings");
+          const labels = headings.map(heading => text(heading.querySelector(".group-name"))).sort();
+          const values = [...new Set(initial.rows.filter(row => [20, 21, 22, 23].includes(row.id)).map(field))].sort();
+          requireCondition(JSON.stringify(labels) === JSON.stringify(values), name + " group headings differ from displayed values");
+        }
         await group("None");
         await expectIds([20, 21, 22, 23], "Ungrouped rows");
         await search("", ALL_IDS);
@@ -285,14 +299,24 @@
         await expectIds(ALL_IDS, "Sorted rows");
         await group("Key");
       });
-      await check("Issues-only checkbox and fixed findings totals", async () => {
+      await check("Passive counts and independent finding controls", async () => {
         await reset();
-        await click("#issuesOnly");
-        requireCondition(get("#issuesOnly").getAttribute("aria-checked") === "true", "Issues-only checkbox did not select");
-        await expectIds([1, 2, 4, 5, 7, 10, 11, 14, 15, 16, 17, 19, 22, 23], "Issues-only rows");
-        requireCondition(/\b4\s+conflicts?/i.test(summaryText()), "Issues-only changed authoritative summary");
-        await click("#issuesOnly");
-        await expectIds(ALL_IDS, "Clear issues-only");
+        requireCondition(!visible($("#issuesOnly")) && !$$("button").some(button => visible(button) &&
+          /Issues only/i.test(text(button))), "Redundant Issues only control remains");
+        const counts = get("#metrics .metric-counts");
+        requireCondition(text(counts).includes("27 binds") && text(counts).includes("18 sources"),
+          "Passive bind and source counts are not grouped");
+        requireCondition(!counts.querySelector("button, [role=button], [tabindex]") &&
+          !counts.contains(get('#metrics [data-finding="conflicts"]')),
+          "Passive counts contain an interactive finding control");
+        const totals = summaryText();
+        for (const finding of ["conflicts", "overlaps"]) {
+          await click('#metrics [data-finding="' + finding + '"]');
+          await expectIds(initial.summary.rowIds[finding], finding + " rows");
+          requireCondition(summaryText() === totals, finding + " changed authoritative totals");
+          await click('#metrics [data-finding="' + finding + '"]');
+          await expectIds(ALL_IDS, "Clear " + finding);
+        }
       });
       await check("Findings filter and related binding inspector", async () => {
         await reset();
@@ -490,15 +514,15 @@
         await tab("devices");
         requireCondition($$("select, input[type=checkbox]").filter(visible).length === 0,
           "Native dropdown or checkbox is visible in shared UI");
-        requireCondition(get("#issuesOnly").getAttribute("role") === "checkbox" &&
+        requireCondition(option("devices", "Keyboard").getAttribute("role") === "checkbox" &&
           option("devices", "Keyboard").getAttribute("aria-checked") !== null,
           "Custom controls lack checkbox accessibility semantics");
         const panel = get("#filterPanel").getBoundingClientRect();
         requireCondition(panel.width > 0 && panel.height > 0 && panel.left >= -2 && panel.right <= innerWidth + 2 &&
           panel.top >= -2 && panel.bottom <= innerHeight + 2, "Filter panel extends beyond the viewport");
-        await closeFilters();
         const dropdownColor = getComputedStyle(get("#groupButton")).backgroundColor;
-        const checkboxColor = getComputedStyle(get("#issuesOnly .check-mark")).backgroundColor;
+        const checkboxColor = getComputedStyle(option("devices", "Keyboard").querySelector(".check-mark")).backgroundColor;
+        await closeFilters();
         const opaqueDark = color => {
           const channels = color.match(/[\d.]+/g)?.map(Number) || [];
           return channels.length >= 3 && channels.slice(0, 3).every(channel => channel < 128) &&

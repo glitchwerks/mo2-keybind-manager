@@ -1,10 +1,10 @@
 # Key filtering
 
 The MO2 table combines a text query, keys and modifiers, device, findings,
-winning source kind and provenance,
-**Issues only** and the [scope selection](context-sidebar.md). Each condition
-must pass. Search is always available. **Add filter…** opens a chooser with
-Scope, Keys, Device, Findings, Source and Set in pages. Active chips show the current choices.
+winning source kind, provenance and the [scope selection](context-sidebar.md).
+Each condition must pass. Search is always available. **Add filter…** opens a
+chooser with Scope, Keys, Device, Findings, Source and Set in pages. Active
+chips show the current choices.
 Select a chip to remove its individual choice.
 **Reset** restores the current analysis population, preserving save,
 visibility, grouping, sort and the Include assumed setting (#113,
@@ -21,7 +21,9 @@ categories include the union of their matching bindings. Select a chosen
 category again to clear it. The choices survive rescans of the same profile
 and save, with matching IDs rebuilt from the new scan. The table and Keys picker
 intersect these IDs with all other filters. The Findings page and summary counts
-share the same category selection (#66, #113).
+share the same category selection (#66, #113). Use these findings controls to
+filter by issues (#156). Binds and Sources are adjacent informational totals
+separated from the findings controls (#157).
 
 Conflicts select all affected bindings. Overlaps select only modified chords
 outside conflict groups. Modifier warnings select the bare key. Unbound and
@@ -81,7 +83,7 @@ rescans and dialog restarts (#121).
   An empty control imposes no restriction.
 - **Choices** are grouped by key type. The picker stays open during changes.
   Toggle a selection or remove its chip to clear it.
-- **Counts** use the scope selection, device, query, Issues only and the other
+- **Counts** use the scope selection, device, query and the other
   active facets.
   Key and group counts ignore the current key and group checks but honor
   modifiers. Modifier counts do the reverse. A checked key absent from the
@@ -133,16 +135,15 @@ clears both facets along with the other browsing choices (#114, #122,
 
 ## Row marks and persistence
 
-**Issues only** includes conflicts, overlaps, modifier warnings and unpaired
-modifiers. It also includes assumed conflicts and overlaps when enabled (#50).
 A bare key overlapping a combo marks the combo. A bare key used as
-a modifier gets the modifier warning. Same-mod notes alone do not qualify
+a modifier gets the modifier warning
 (`keybind_manager/view.py:L26-L29`, `L308-L329` and `L533-L540`).
 
-MO2 remembers device, grouping, sort, key labels, group names, modifiers,
-source kinds and provenance. Scope choices, text query, summary categories and
-Issues only start fresh when the dialog opens. A jump to a binding outside the
-current filters clears them and selects All. Hidden contexts remain hidden
+MO2 remembers device, grouping, sort, column order, inspector width, key labels,
+group names, modifiers, source kinds and provenance. Scope choices, text
+query and summary categories start fresh when the dialog opens. A jump to a
+binding outside the current filters clears them and selects All. Hidden contexts
+remain hidden
 (`keybind_manager/assets/viewer/unified.js:L91-L126` and `L697-L712`).
 
 [Architecture](README.md) · [Query tests](../../tests/test_query.py) · [Key filter tests](../../tests/test_view_key_filter.py)

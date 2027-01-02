@@ -122,13 +122,19 @@ Changing visibility keeps your other browsing filters. If you hide the last
 selected mod, Scope returns to **All**. The viewer shortcut check uses the
 full scan, and the launch export applies saved mod and context visibility.
 
-In the binding table, **Group by Key** shows the base key once per header, with
+On wide layouts, drag table column headers to change their order, or focus a
+header and press **Alt+Left** or **Alt+Right**. Click a column header to sort by
+its values. Use **Group by** to group bindings by any table column, or choose
+**None** for an ungrouped table. The compact layout continues to show Key and
+Binding together.
+
+**Group by Key** shows the base key once per header, with
 a device icon and binding count. Each binding row shows its
 modifier chips (or **No modifiers**) alongside the mod and action. Conflict
 groups have a severity icon and accent. Hover over a header for its full device
 name and conflict details. Unpaired and unbound rows retain their status, and
 the inspector shows the selected binding's complete chord and code.
-**Group by Mod** and **None** show complete chords and codes in every row.
+Other grouping choices and **None** show complete chords and codes in every row.
 
 Click a group header to collapse or expand its rows, or focus it and use
 **Space** or **Enter**. Filter changes and new scan generations reopen the groups.
@@ -138,7 +144,10 @@ Jumping to a binding from the details pane opens its group automatically.
 ## Opening files
 
 The inspector groups binding, findings, context, source and overridden sources.
-Collapse it to give the table more room, then reopen it to return to the selected binding.
+Drag the divider beside the inspector on wide layouts to adjust its width,
+or focus the divider and press **Left** or **Right**. Collapse the inspector
+to give the table more room, then reopen it to return to the selected binding.
+MO2 remembers the column order and inspector width.
 
 **Open source file** opens a text source in VS Code at the recorded line
 when available. To use another editor, set
@@ -270,13 +279,13 @@ Check the SKSE log to confirm the plugin loaded.
 ## Conflict levels
 
 Global bindings are checked against every visible context. Left and right
-modifiers count separately. **Issues only** includes warnings and excludes
-rows marked solely as Same mod.
+modifiers count separately.
 
 Select a summary count for conflicts, overlap warnings, modifier warnings,
 unbound keys or unpaired modifiers to filter the table. Use **Tab** and
 **Space** for keyboard access. Select the same count again to clear it.
 Other filters stay in effect, so the table may show fewer rows than the total.
+The adjacent Binds and Sources counts are informational.
 
 | Level | Rule |
 |---|---|

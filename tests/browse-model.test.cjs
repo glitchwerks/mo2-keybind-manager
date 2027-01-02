@@ -125,6 +125,29 @@ test("column sorting reorders rows within each group and retains v1.8 tie order"
   assert.deepEqual(model.project(data, state).groups[0].rowIds, [20, 22, 23, 21]);
 });
 
+test("grouping by each additional column partitions bindings by the displayed value", () => {
+  const sample = {...data, rows: data.rows.filter(row => [1, 2, 4, 6, 9, 13].includes(row.id))};
+  const expected = {
+    Action: {"Toggle casting mode": [1], "Toggle HUD": [2], "Cycle target": [4],
+      "Toggle head tracking": [6], Activate: [9], Accept: [13]},
+    Context: {"Gameplay (assumed)": [1, 2, 4, 6], Gameplay: [9], "Menu Mode": [13]},
+    Source: {"MCM hotkey": [1, 2], "MCM keymap": [4, 6], "controlmap.txt": [9, 13]},
+    "Set in": {Overwrite: [1, 2, 4], "Mod default": [6], "Mod file": [9, 13]}
+  };
+  for (const [group, groups] of Object.entries(expected)) {
+    const state = stateFor();
+    state.group = group;
+    state.sort = "action";
+    state.descending = true;
+    const output = model.project(sample, state);
+    assert.deepEqual(Object.fromEntries(output.groups.map(bucket => [bucket.title, ids(bucket.rows)])), groups, group);
+    for (const bucket of output.groups) {
+      const actions = bucket.rows.map(row => row.sort.action);
+      assert.deepEqual(actions, actions.slice().sort().reverse(), group);
+    }
+  }
+});
+
 test("scope includes published Global rows while marginal counts describe direct scope", () => {
   assert.equal(typeof model.project, "function");
   const state = stateFor();

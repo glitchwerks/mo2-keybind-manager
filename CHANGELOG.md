@@ -5,10 +5,26 @@ All notable changes to this project are documented here. This project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- Reorder the binding table columns by dragging their headers (#154).
+- Resize the inspector on wide layouts by dragging the divider (#155).
+- Group bindings by any table column (#158).
+
+### Changed
+
+- Display Binds and Sources together, visually separated from interactive
+  findings controls (#157).
+
 ### Fixed
 
 - Read SkyrimNet's native hotkey configuration and select the active hotkey
   system using the saved mode flag (#159).
+
+### Removed
+
+- Remove the Issues only button. Use the existing findings controls to filter
+  by conflicts and warnings (#156).
 
 ## [2.0.0] - 2027-01-01
 
