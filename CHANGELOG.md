@@ -16,6 +16,11 @@ All notable changes to this project are documented here. This project adheres to
 - Display Binds and Sources together, visually separated from interactive
   findings controls (#157).
 
+### Fixed
+
+- Read SkyrimNet's native hotkey configuration and select the active hotkey
+  system using the saved mode flag (#159).
+
 ### Removed
 
 - Remove the Issues only button. Use the existing findings controls to filter

@@ -2,9 +2,10 @@
 
 SKSE plugins share no schema, so every key comes from an explicit rule (file,
 setting, code scheme, modifier), never from guessing at setting names. INI
-and TOML are read with the line-tracking INI scanner; JSON with the
-position-keeping JSON reader. The file's owner is the mod that first shipped
-it; a patch or Overwrite copy that wins is the source, the others are layers.
+and TOML are read with the line-tracking INI scanner; JSON and flat integer
+YAML mappings keep their value positions too. The file's owner is the mod that
+first shipped it, or the winning plugin DLL's owner when specified by a rule.
+A patch or Overwrite copy that wins is the source, the others are layers.
 
 Rule format: see the ``_comment`` in the rules file.
 """
@@ -13,11 +14,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass
 
 from ..keycodes import is_unbound, is_valid_code, name_to_code, parse_chord, parse_int, vk_to_dik
 from ..model import GAMEPLAY, BindStatus, Keybind, KeyChord, ParseResult, SourceRef
-from ..textlines import JsonError, ini_lookup, load_json, scan_ini
+from ..textlines import JsonError, ini_lookup, load_json, scan_ini, strip_bom
 from ..vfs import Vfs, read_error, read_text, set_in_for
 from .mcm_common import owner_of
 
@@ -36,6 +38,7 @@ class _File:
 
     def __init__(self, vfs: Vfs, vfs_path: str, result: ParseResult):
         self.vfs_path = vfs_path
+        self.yaml = vfs_path.casefold().endswith((".yaml", ".yml"))
         self.copies: list[dict[str, Value]] = []  # winner first
         for copy in vfs.origins(vfs_path):
             try:
@@ -56,6 +59,12 @@ class _File:
                 if values is None:  # keep its place: it still shadows lower copies
                     result.warnings.append(f"{copy.origin}: {vfs_path} is not valid JSON")
                     values = {}
+            elif self.yaml:
+                try:
+                    values = _yaml_values(text, ref)
+                except ValueError as exc:
+                    result.warnings.append(f"{copy.origin}: {vfs_path}: {exc}")
+                    values = {}  # failed winner still shadows lower copies
             else:
                 values = {
                     f"{section}:{key}": Value(
@@ -67,7 +76,7 @@ class _File:
 
     def get(self, setting: str) -> tuple[Value | None, list[Value]]:
         """The winning copy's value and the values of losing copies."""
-        key = setting.casefold()
+        key = setting if self.yaml else setting.casefold()
         found = [c[key] for c in self.copies if key in c]
         if not self.copies or key not in self.copies[0]:
             return None, found
@@ -95,6 +104,33 @@ def _json_values(text: str, ref) -> dict[str, Value] | None:
         setting = ".".join(path)
         out[setting.casefold()] = Value(raw, ref(setting, pos.line, pos.column, raw))
     return out
+
+
+_YAML_INTEGER_ENTRY = re.compile(
+    r"(?P<key>[A-Za-z_][A-Za-z0-9_]*):[ \t]+(?P<value>-?[0-9]+)(?:[ \t]+#.*)?[ \t]*"
+)
+
+
+def _yaml_values(text: str, ref) -> dict[str, Value]:
+    """Read the flat decimal integer YAML mapping used by native hotkey configs.
+
+    Nested data, quoted values, aliases and duplicate keys are outside this
+    format. Reject them so a malformed winning config cannot imply bindings.
+    """
+    values = {}
+    for line, raw in enumerate(strip_bom(text).splitlines(), start=1):
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        match = _YAML_INTEGER_ENTRY.fullmatch(raw)
+        if match is None:
+            raise ValueError(f"unsupported flat integer YAML at line {line}")
+        key, value = match.group("key", "value")
+        if key in values:
+            raise ValueError(f"duplicate YAML key at line {line}")
+        if value.startswith("-") and value != "-1":
+            raise ValueError(f"unsupported YAML negative value at line {line}")
+        values[key] = Value(value, ref(key, line, match.start("value") + 1, value))
+    return values
 
 
 def _unquote(text: str) -> str:
@@ -179,10 +215,18 @@ class SkseRulesParser:
         with open(self.rules_path, encoding="utf-8") as fp:
             plugins = json.load(fp)["plugins"]
         for plugin in plugins:
+            dll = plugin.get("dll")
+            dll_copies = vfs.origins(dll) if dll else []
+            if dll and not dll_copies:
+                continue  # a stale user config alone does not establish the installed plugin
             files = [_File(vfs, p, result) for p in plugin["files"]]
             if not any(f.copies for f in files):
                 continue
-            owner = owner_of(vfs, next(f.vfs_path for f in files if f.copies))
+            owner = (
+                dll_copies[0].origin
+                if dll_copies
+                else owner_of(vfs, next(f.vfs_path for f in files if f.copies))
+            )
             for rule in plugin["binds"]:
                 self._bind(files, owner, rule, result)
         return result
@@ -282,7 +326,10 @@ class SkseRulesParser:
         result.binds.append(
             Keybind(
                 chord=KeyChord(chord[0], frozenset(modifiers)),
-                status=BindStatus.SET_IN_GAME,
+                status=BindStatus.UNCONFIRMED
+                if rule.get("activation_note")
+                else BindStatus.SET_IN_GAME,
+                behavior_note=rule.get("activation_note", ""),
                 **common,
             )
         )

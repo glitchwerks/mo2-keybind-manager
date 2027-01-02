@@ -3,6 +3,7 @@
 import os
 import unittest
 
+from keybind_manager.parsers.skse_rules import PARSER as SKSE_PARSER
 from keybind_manager.scanner import scan, to_json
 from keybind_manager.snapshot import capture
 from keybind_manager.vfs import DirVfs
@@ -31,6 +32,20 @@ class CountingVfs:
 
 
 class TestSnapshot(unittest.TestCase):
+    def test_skyrimnet_nested_native_config_captured(self):
+        files = {
+            "mods/SkyrimNet/SKSE/Plugins/SkyrimNet.dll": "",
+            "overwrite/SKSE/Plugins/SkyrimNet/config/Hotkey.yaml": "recordSpeech: 65\n",
+        }
+        with TempTree(files) as root:
+            vfs = CountingVfs(DirVfs(root))
+            snap = capture(vfs)
+            vfs.closed = True
+            result = SKSE_PARSER.parse(snap)
+            self.assertEqual(len(result.binds), 1)
+            self.assertEqual(result.binds[0].chord.code, 30)
+            self.assertEqual(snap.misses, set())
+
     def test_scan_over_snapshot_matches_live_vfs(self):
         for name in ("golden", "modlist"):
             with self.subTest(name):
