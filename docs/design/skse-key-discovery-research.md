@@ -1,0 +1,544 @@
+# SKSE runtime keybind discovery research
+
+This branch preserves the native Skyrim SE 1.5.97 / SKSE 2.0.20 experiments
+from [#101](https://github.com/glitchwerks/mo2-keybind-manager/issues/101) and
+[the original mixed PR #102](https://github.com/glitchwerks/mo2-keybind-manager/pull/102).
+The [offline discovery guide](generic-key-discovery.md) describes the separately
+delivered generic extraction and supporting evidence. The runtime prototype is
+a controlled opt-in laboratory and requires independent verification before
+production integration.
+
+## Native compatibility boundary
+
+NAC uses Skyrim 1.5.97 and SKSE 2.0.20. The official 2.0.20 distribution
+was downloaded from [SKSE](https://skse.silverlock.org/) on 2026-12-27 for
+reference only. Its `skse64_1_5_97.dll` SHA-256
+`20627F8F5A16F868A0B59DF5639C5D9A7BA25D1C0AAE14B979B5A832C5BA1044`
+matches the installed NAC DLL exactly. Its matching source is available for
+local ABI research. Hook installation still requires validation of targeted
+descriptors, existing hooks, arguments, caller identity, original-call
+forwarding and a disposable fixture on the actual runtime. The passive
+companion is being developed independently of the laboratory MCM traversal.
+
+The 0.3.0 native diagnostic scaffold introduced the independent `KBM-PASSIVE1`
+request and report contract. It validates the selected ESS/co-save fingerprints
+and request metadata, consumes a request ID once per process, bounds event
+storage and separates successful load generations. A present passive request
+suspends active MCM traversal for that load, including malformed or previously
+consumed requests. Report capability statuses are explicit and the Python
+validator accepts only the supported producer contract. The originating
+request fingerprints do not independently establish which file the game loaded.
+
+The request helper requires precomputed profile, load-order and source
+fingerprints in addition to the matching save files. To inspect the contract:
+
+```bash
+python -m tools.probe_passive_keybinds --help
+python -m tools.probe_passive_keybinds request --help
+python -m tools.probe_passive_keybinds analyze --help
+```
+
+The optional request belongs at `SKSE/Plugins/KeybindDiscovery/passive-request.txt`;
+the native report path is `SKSE/Plugins/KeybindDiscovery/passive-runtime.json`.
+The 0.3.1 registration observer installs only when a valid passive request
+is present before Skyrim starts. It independently matches the released
+SKSE DLL hash, exact native descriptors, callback pointers, vtable slots and
+code signatures before atomically replacing per-descriptor callback pointers.
+The callback slot at offset `0x50` and short-signature flag at offset `0x58`
+were verified in the 18 registration constructors of the matching binary.
+It forwards the original exactly once and records bounded copied parameters,
+including numeric key bits, control names, a FormID or alias ID when available,
+and whether the invocation occurred during the selected load. It cannot infer
+the calling script, VM handle, or whether the registration mutation succeeded.
+The dedicated reporter publishes debounced, atomic snapshots of copied events;
+`observed` means all 18 hooks are installed with no dropped events at the time
+of publication. It does not imply a complete list of current keybindings.
+
+The raw recipient and control-map snapshots remain unavailable until engine
+thread confinement is substantiated. SKSE's 2.0.20 NewGame notification is sent
+after the engine reset, so the controlled trial must load the requested save
+once without switching saves or starting a new game. Existing saved registrations
+remain available through the offline co-save reader. Natural MCM observations
+need an independently validated hook; the registration observer dispatches
+no menu callbacks.
+See [`passive_capture.cpp`](../../skse/KeybindDiscovery/src/passive_capture.cpp),
+[`passive_protocol.h`](../../skse/KeybindDiscovery/src/passive_protocol.h) and
+[`registration_hooks.cpp`](../../skse/KeybindDiscovery/src/registration_hooks.cpp),
+[`probe_passive_keybinds.py`](../../tools/probe_passive_keybinds.py).
+The native and Python protocol tests exercise the 0.3.1 observer contract.
+For live verification, stage the DLL and matching request, launch the selected
+profile, load the selected ESS, wait through a controlled passive interval,
+preserve the final runtime report and SKSE log, then exit without saving.
+Validate the preserved request and report with `probe_passive_keybinds analyze`
+and compare the original ESS/co-save hashes. A successful live trial still
+requires an independent check of original-call behavior and attribution.
+
+An independent ABI audit also located a possible natural SkyUI observer
+at the original SKSE `UIInvokeDelegate::Run` boundary. The matching 2.0.20
+source and binary describe a serialized UI queue that invokes the original
+command and deletes it afterward. The NAC archived `SKI_ConfigBase.pex`
+was verified to write option flags, label buffers and numeric value buffers
+followed by a bounded flush of at most 128 options. Page and menu titles
+are separate commands, so a future observer must correlate only complete
+sequences and preserve ambiguous ownership. This is a follow-on feasibility
+finding, with no UI hook installed in 0.3.1. See #101 for the sanitized audit
+checkpoint.
+
+The 0.3.1 local Debug build, two native protocol tests, 1,051 offscreen
+Python tests, eleven viewer tests and an independent static review passed.
+The registration DLL and request were retained for the controlled NAC test.
+
+### Live NAC registration measurement
+
+On 2026-12-27 the exact reviewed 0.3.1 Debug DLL was temporarily staged in
+NAC's MO2 Overwrite and loaded by the configured portable-instance SKSE
+shortcut. All 18 guarded registration callback descriptors installed
+successfully. The newest existing NAC save loaded once, and the matching
+generation-one report was captured 152 seconds after its first publication.
+The final report had 18 validated descriptor records and 111 forwarded
+registration operations, with zero dropped events. All operations occurred
+after the successful load. The final report bytes matched the earlier
+snapshot published once the callbacks settled.
+
+| Live operation | Count |
+| --- | ---: |
+| RegisterForKey | 43 |
+| UnregisterForKey | 12 |
+| UnregisterForAllKeys | 49 |
+| RegisterForControl | 3 |
+| UnregisterForControl | 2 |
+| UnregisterForAllControls | 2 |
+
+Of the 43 key-registration attempts, 31 had valid keycodes (20 Form and
+11 Alias calls), covering 26 distinct codes (18 keyboard and eight gamepad).
+The other 12 used `0xffffffff` or `888`, six calls each. There were 19 distinct
+known FormID/key pairs across 15 FormIDs. Seventeen pairs overlapped prior
+co-save low-32-bit recipient/key hints. Two absent pairs were Complete
+Crafting Overhaul Remastered `F` and Additional Attack `LAlt`, using static
+plugin-origin hints. `LAlt` was also absent from the saved set of 37 distinct
+valid codes. The three named-control registrations covered Activate and Jump.
+
+Five of the 82 candidate mods had provisional static form-origin matches in
+valid registration calls. All five had already appeared in the offline
+co-save recipient hints. Two live FormID/value pairs also matched the typed
+PEX/ESS value evidence exactly (Fill Her Up and OCum Settings Loader).
+The union of prior saved origin hints and offline named valid-value providers
+remains 11 of 82 candidates. Forwarded callback observations do not establish
+successful registration mutation, caller-script identity or a complete
+configured-action inventory. Persistent saved subscriptions may not invoke
+registration natives during a normal load, and Alias receiver IDs are scoped
+to an unresolved quest. The passive MCM, recipient and control-map capabilities
+remain unavailable, with `complete=false` and echoed expected save identity.
+
+The selected report passed independent Python validation and coverage audit.
+Skyrim exited without saving, the temporary DLL/request/report were removed
+after archiving the evidence, and all eight save-file and four fingerprinted
+profile-input hashes matched the before manifest. The NAC profile and Nolvus
+launcher selection were restored. See #101 and draft PR #102 for the sanitized
+live checkpoint; the request, runtime JSON, log and audit remain private.
+
+### Direct runtime subscription snapshot (0.3.2)
+
+SKSE's `RegisterForKey` and `RegisterForControl` implementations share two
+native registration tables across Form, Alias and ActiveMagicEffect. The
+exact 2.0.20 DLL identified above references the key registry at module RVA
+`0x134FA0` and the control registry at `0x134FB8`. The released binary's
+KEYR/CTLR serializer calls at `0x19400` and `0x19421` independently identify
+the same tables. Each holder has a native `SimpleLock` and an ordered map
+of key/control to a set of VM handles. The source `BSFixedString` comparator
+orders interned string pointers, matching the native control dispatcher.
+
+The 0.3.2 companion samples each table under its existing nonblocking lock,
+with bounded tree traversal, checked memory reads, a time limit, and copied
+scalar memberships. It invokes no input events or Papyrus callbacks and reads
+no VM or ControlMap objects. The report worker replaces the previous snapshot
+on the next callback-driven publication or at the scheduled 5-, 20- and
+45-second refreshes after successful load. Each table is sampled separately.
+An unavailable or partial table retains its status and cannot establish absence.
+The `registration_snapshot` capability and `subscription` events contain
+current raw VM handles and either a raw numeric key or a named control.
+
+Compare a private runtime report against the same selected ESS/co-save, prior
+passive request/report and candidate inventory with:
+
+```bash
+python -m tools.probe_registry_snapshot --help
+```
+
+The comparison separates exact raw membership overlap, provisional low-32-bit
+FormID/key overlap, distinct key codes, and candidate form-origin hints. The
+selected save's plugin-slot table is used only for provisional attribution;
+actual caller/attached-script identity and configured action semantics remain
+unverified. A complete table snapshot identifies current subscriptions. Each
+subscription still needs action attribution before it can count as a binding.
+
+See [`registration_snapshot.cpp`](../../skse/KeybindDiscovery/src/registration_snapshot.cpp),
+[`registration_snapshot_reader.h`](../../skse/KeybindDiscovery/src/registration_snapshot_reader.h),
+[`probe_registry_snapshot.py`](../../tools/probe_registry_snapshot.py), and
+[SKSE event registration](https://github.com/ianpatt/skse64/blob/master/skse64/PapyrusEvents.h).
+
+#### Live NAC result (2026-12-27)
+
+The exact 0.3.2 Debug DLL ran in the existing NAC profile. The same four
+save pairs and four profile inputs matched the earlier 0.3.1 trial before
+launch. All 18 registration hooks installed, the newest save loaded once,
+and both registration tables were fully observed. The samples at 20.367
+and 45 seconds after successful load contain identical event records.
+
+| Measure | Selected co-save | Live registry |
+| --- | ---: | ---: |
+| Raw numeric key memberships | 45 | 45 |
+| Valid numeric key memberships | 41 | 41 |
+| Named-control memberships | 4 | 4 |
+| Distinct recipient handles | 31 | 31 |
+| Distinct valid numeric keys | 37 | 36 |
+| Provisional candidate form-origin providers | 9 | 9 |
+
+Forty-seven of 49 raw memberships overlapped, including 39 of 41 valid
+numeric key memberships. Two saved valid memberships were absent from the
+runtime sample and two current memberships were absent from the co-save.
+The latter matched the two prior hook hints, Complete Crafting Overhaul
+Remastered `F` and Additional Attack `LAlt`. All 19 prior FormID/key
+registration-attempt pairs had matching current low-32-bit membership
+hints. The report had 111 forwarded registration operations and no dropped
+events. Those checks establish a stronger current-subscription measurement.
+
+The snapshot added four candidate origin hints compared with the five from
+the passive hook report alone. All nine snapshot hints were already in the
+co-save inventory. The combined discovery evidence stayed at 11 of 82
+candidate mods, with zero new candidate providers beyond existing offline
+and passive-hook evidence. These are provisional provider hints, with unique
+configured action coverage still subject to script/action attribution.
+
+The archived request and 45-second report passed the new comparator. The
+native build passed three CTest targets, the Python suite passed 1,058 tests,
+the viewer passed eleven tests, and Ruff lint and format passed. The game
+exited without a new save, and a subsequent launch was closed at its main
+menu. The test DLL, request and report were removed from MO2 after
+preserving the evidence. All eight save-file and four profile-input hashes
+matched the before manifest, and NAC remained selected. The raw reports
+and associated provider names remain private.
+
+### Engine map, Papyrus queries and native listeners (0.3.3)
+
+Three independent read-only or observational paths complement the shared SKSE
+subscription tables. A selected successful load schedules an SKSE task. The
+task verifies Skyrim's exact SE `Main` singleton and two vtable pointers,
+checks its stored thread against the game window's owning thread/process, and
+confirms the generation and exact SKSE module align. The NAC trials established
+that queued tasks can execute on different worker threads from each other and
+the game window. Each snapshot therefore uses its own copy protections.
+It rejects reset, shutdown and unstable Main identities. It copies the two engine
+snapshots and schedules a report. A second task is queued at the 20-second
+refresh, with the same checks. The worker publishes the latest owned snapshot,
+with no borrowed engine pointers. SKSE 2.0.20 `Hooks_Threads.cpp` dispatches the
+queued task after releasing its queue lock. This remains a controlled
+single-existing-save experiment.
+
+* The `control_map_raw` capability copies all valid raw rows from the 17 SE
+  contexts and three device arrays. Matching SKSE source and DLL disassembly
+  identify Skyrim's singleton RVA `0x02EC5BD0`, also resolved by Address
+  Library ID 514705. The reader performs two full bounded read-only passes and
+  compares each device's array header, raw data and copied names. It
+  rejects unstable state, bounds its time and row count, and preserves raw
+  keys, modifiers, context/device identities and mapping flags. Linked target,
+  active context stack, enabled flags and gamepad family remain unverified.
+* The `native_listener_snapshot` capability copies the active input event sink
+  list under the engine's native nonblocking lock. Address Library ID 516574
+  and the matching SDK identify input device manager RVA `0x02F257A8`.
+  Direct lock access requires the dispatcher to reside in writable committed
+  image memory belonging to SkyrimSE.exe, verified on the live NAC process.
+  Listener vtable/handler addresses are used only during attribution. The
+  report retains the listener index, sanitized module basename when known,
+  and owner-evidence status. An input listener is evidence of input handling
+  capability. Each accepted key still requires a separate value source.
+* The `input_query` capability observes the exact SKSE 2.0.20 static Input
+  natives `IsKeyPressed`, `GetMappedKey` and `GetMappedControl`. At bootstrap,
+  a bounded nonblocking lookup of the existing VM type table can locate an
+  unlinked Input class without forcing it to link. The SDK
+  descriptors' short callbacks are validated and each original forwards once.
+  A per-descriptor native Run shadow preserves the original vtable entries
+  and RTTI locator and records synchronous executing-frame context using
+  thread-local storage. Caller attribution requires the matching native
+  descriptor, stack top and ID, and same-stack previous ScriptFunction frame.
+  Missing or invalid callers remain unresolved. The sampler deduplicates up
+  to 512 observations per load and admits at most 128 samples/second/API,
+  reporting throttled, contended and unavailable values separately. Numeric
+  key arguments/results supply query evidence. Action meaning requires
+  additional attribution.
+
+The Python evidence readers understand the 0.3.3 version while preserving
+the three earlier producer contracts. The comparison tool uses the released
+controlmap parser and the active loose MO2 file providers. It counts base-key
+matches per named context, action and device, compares caller-attributed
+numeric query hints against the existing candidate union, and counts native
+listener owner hints separately. Gamepad normalization uses XInput-mask
+candidates, and raw linked/modifier values are retained for later comparison.
+The comparison also reports whether apparent runtime-only mappings already
+have the same action, device and key in another offline context.
+
+```bash
+python -m tools.probe_runtime_capture --help
+```
+
+See [`control_map_snapshot.cpp`](../../skse/KeybindDiscovery/src/control_map_snapshot.cpp),
+[`native_listener_snapshot.cpp`](../../skse/KeybindDiscovery/src/native_listener_snapshot.cpp),
+[`input_query_hooks.cpp`](../../skse/KeybindDiscovery/src/input_query_hooks.cpp),
+[`passive_capture.cpp`](../../skse/KeybindDiscovery/src/passive_capture.cpp), and
+[`probe_runtime_capture.py`](../../tools/probe_runtime_capture.py).
+
+#### Controlled NAC result
+
+The third 0.3.3 trial (Skyrim SE 1.5.97, SKSE 2.0.20, same selected save
+as the 0.3.2 baseline) reached the 45-second refresh with all three new
+capabilities observed, 18 registration callbacks and three query callbacks
+installed, 110 registration attempts, 49 registry memberships and zero
+dropped events. Two earlier trials stopped the engine snapshots at the
+thread identity gate and found the Input class unavailable. The final build
+uses the independently validated window identity, read/lock protections
+and existing unlinked type lookup described above.
+
+| Capture | Live measurement | Incremental key evidence |
+| --- | --- | --- |
+| Engine map | 332 raw rows; 254 distinct valid named mappings; 62 linked rows | 229 context/action/device/key matches with 257 offline mappings. The remaining 25 live mappings all match offline action/device/key values in another context. |
+| Papyrus Input | Two valid `GetMappedKey` results; both caller-attributed | Two engine control lookups; zero new candidate providers with key-value evidence. |
+| Native listeners | 48 active sinks, 42 distinct modules, 39 active loose mod provider hints | Four previously unaccounted-for candidate providers have listener ownership hints. Their key values remain unknown. |
+
+The engine difference is concentrated in context index 16. The winning text
+file includes an AE Creations Menu block before Favor; SE exposes the former
+block's values under its Favor index. All 25 apparent additions share their
+action/device/key with the offline Creations Menu entries. This is a
+context-label/layout discrepancy and establishes zero additional base-key
+values. The three remaining offline rows in that context have no valid
+matching live mapping. Context interpretation, linked values and gamepad
+normalization still require care. The comparator uses the released
+[`SE_CONTEXTS`](../../keybind_manager/parsers/controlmap.py) ordering.
+
+The existing candidate-provider value-evidence union remained 11 of 82
+(13.4%). The four separate native capability hints bring the known
+provider evidence of either kind to 15 of 82 (18.3%) for this trial. The
+live report does not establish four new configured hotkeys. No MCM pages
+were driven. All eight save/co-save hashes and four profile input hashes
+matched their before manifests after exit. The diagnostic DLL and request
+were removed, and NAC remained active. The raw evidence and provider names
+remain local.
+
+## Build the runtime resolver
+
+The native DLL is an experimental Windows x64 target for Skyrim SE runtime
+1.5.97. Build it with CMake 3.21 or newer, a C++23-capable MSVC toolchain, and
+a compatible CommonLibSSE package that exports `CommonLibSSE::CommonLibSSE`.
+The local debug build used CommonLibSSE NG 3.6.0. The game requires SKSE64
+and the SE Address Library. See the [native CMake target](../../skse/KeybindDiscovery/CMakeLists.txt)
+and [plugin declaration](../../skse/KeybindDiscovery/src/plugin.cpp).
+
+From Bash with the Visual Studio toolchain available at the repository root, use an installed
+CommonLibSSE CMake package and set `CommonLibSSE_DIR` to its package configuration
+directory. If its dependencies use a separate installed prefix, pass that prefix
+to CMake as well. Select the generator for your installed Visual Studio version.
+
+```bash
+cmake -S skse/KeybindDiscovery -B dist/skse-discovery-build \
+  -G 'Visual Studio 18 2026' -A x64 \
+  -DCommonLibSSE_DIR='/path/to/lib/cmake/CommonLibSSE' \
+  -DCMAKE_PREFIX_PATH='/path/to/dependency/prefix'
+cmake --build dist/skse-discovery-build --config Debug --parallel 4
+```
+
+With the Visual Studio generator, the DLL is at
+`dist/skse-discovery-build/Debug/KeybindDiscovery.dll`. Use a build configuration
+that agrees with the supplied CommonLibSSE library and dependencies.
+
+### Resolve the request in Skyrim
+
+1. Prepare a temporary MO2 mod containing `SKSE/Plugins/KeybindDiscovery.dll`
+   and `SKSE/Plugins/KeybindDiscovery/request.txt` at its root. Use the request
+   created for the selected co-save and retain the initial profile selection.
+2. Enable the temporary mod in the matching profile and launch Skyrim through
+   SKSE in MO2. Load the exact save that produced the request.
+3. After the successful load, collect
+   `SKSE/Plugins/KeybindDiscovery/runtime.json` from virtual Data. MO2 may
+   place a newly created report in Overwrite. Use a fresh report for each run.
+4. Repeat the offline command with the same inputs and append
+   `--runtime-json '/path/to/runtime.json'`. Choose a new `--output` path to
+   retain both measurements. The output includes the runtime evidence for each
+   requested recipient.
+5. Exit Skyrim without making a new save, preserve the private reports, and
+   remove the temporary diagnostic files and mod. Restore the initial profile
+   selection if it changed.
+
+The resolver reads the request when SKSE sends `kPreLoadGame`, matches the
+requested save stem, and runs after a successful `kPostLoadGame`. It remaps
+each saved handle through SKSE's serialization interface and reads the Papyrus
+VM attached-script map under its lock. The VM access is read-only. The report
+contains the runtime version, request digest, save name and one row per
+requested handle with its remapped handle (or `null`) and script type names.
+See `skse/KeybindDiscovery/src/plugin.cpp:L40-L99` and `L128-L202`.
+
+The Python reader validates the echoed digest, save name and complete handle
+set against the selected co-save. The check establishes an exact match of the
+request metadata only. The DLL echoes the supplied digest and checks the save
+stem. The verifier must establish independently which save was loaded, using
+the intended MO2 profile and recorded load provenance. An empty script list
+means the VM lookup returned no valid attached script names. A returned name
+is evidence of an attached script and requires further verification to identify
+which script registered or handles the particular key. See
+`tools/probe_key_registrations.py:L147-L187`.
+
+## Automated MCM capture experiment
+
+SkyUI assembles rendered MCM option entries with text, numeric value, type and
+flags. MCM Replacer provides a reference for reading the keymap descriptors
+(`optionType` 7), including their actual displayed labels and configured
+keycodes. See [SkyUI option data](https://github.com/schlangster/skyui/blob/835428728e2305865e220fdfc99d791434955eb1/src/ModConfigPanel/ConfigPanel.as#L345-L378)
+and [MCM Replacer](https://github.com/IvarsLegacy/MCMReplacer/blob/main/src/mcm.cpp#L971-L1030)
+(fetched 2026-12-27).
+
+The original controlled #101 experiment requested a single automatic dump of
+registered MCMs and their pages. A page snapshot contains its registration slot, actual menu script
+and plugin identity, page index and name, keymap label, configured numeric
+value, option index, state name when available and flags. The option type comes from the
+low byte of the flags buffer; SkyUI defines keymap as type 7. The high byte
+holds option flags. See [option type and flags](https://github.com/schlangster/skyui/blob/835428728e2305865e220fdfc99d791434955eb1/src/ModConfigPanel/OptionsListEntry.as#L10-L22)
+and [SkyUI page and option lifecycle](https://github.com/schlangster/skyui/blob/835428728e2305865e220fdfc99d791434955eb1/dist/Data/Scripts/Source/SKI_ConfigBase.psc#L728-L769)
+(fetched 2026-12-27).
+
+The user initiates one scan by providing an explicit request associated with
+the selected saved game. The runtime waits for menu registration and
+dispatches each menu and page in sequence, collecting output after its
+Papyrus callback completes. Each page and menu retains a completion status.
+An interrupted or timed-out traversal produces a partial diagnostic. The
+prototype invokes menu-opening and page callbacks, which can run mod-specific
+Papyrus behavior. Use a controlled load of an existing save and exit the game
+without saving after the test. It never invokes option selection, remap or
+default-reset methods. The native code uses a 15-second initial delay, a
+15-second stable registration window, a 60-second readiness bound, a
+20-second callback bound and a 15-minute overall bound. It compares the
+registration snapshot again after traversal. After a stalled dispatch the
+prototype blocks further dispatch for that game process. See
+[`mcm_capture.cpp`](../../skse/KeybindDiscovery/src/mcm_capture.cpp).
+
+An initial NAC runtime test on 2026-12-27 successfully loaded the 0.2.0 DLL
+and the requested saved game, then produced a matching incomplete report.
+The registry's classic arrays were unavailable to the capture code, and no
+menus were traversed. NAC's winning `SKI_ConfigManager.pex` is supplied by
+Menu Maid 2. Its installed 2.2.3 script source registers menus with a native
+registry and can return a successful registration ID beyond the classic
+128-entry arrays. See also [Menu Maid 2's feature description](https://www.nexusmods.com/skyrimspecialedition/mods/67556)
+(fetched 2026-12-27). The selected ESS contains 160 `SKI_ConfigBase`-derived
+script instances, including 46 with strict matching registration evidence and
+111 additional initialized instances containing nonempty menu names. Both
+classic manager arrays are present in that ESS with 128 slots and a recorded
+configuration count of 46 (#101). This motivates the fallback that inspects each attached
+`SKI_ConfigBase` object's initialized state, registered manager and
+nonnegative registration ID. The fallback uses separate synthetic row indices
+and preserves the observed registration ID. Its report is incomplete because
+an external native registry may contain additional menus. The private runtime
+reports and verified unchanged save fingerprints remain local (#101).
+
+The 0.2.1 retry reached the matching save and reported that the manager stayed
+in its `BUSY` state for the full readiness window. Menu Maid 2's manager
+defines a `BUSY` state with an empty cleanup implementation and rejects new
+registrations in that state. The 0.2.2 prototype can inspect a `BUSY` manager
+after its registration evidence and state remain stable. This classification
+retains incomplete roster status and records the observed manager state.
+See the [native registry reader](../../skse/KeybindDiscovery/src/mcm_capture.cpp)
+and the local NAC test observations in #101.
+
+The first 0.2.2 traversal dispatched the page callbacks but rejected populated
+option buffers. CommonLibSSE-NG 3.6.0's `RE::BSScript::Array::empty()`
+implementation returns `size() > 0`. Version 0.2.3 uses explicit bounded
+array lengths, checks aligned buffer types and lengths, and logs each completed
+menu. See the [native buffer reader](../../skse/KeybindDiscovery/src/mcm_capture.cpp)
+and the local NAC verification recorded in #101.
+
+The 0.2.3 live NAC verification on 2026-12-27 completed all 46 validated
+registrations and 237 page snapshots automatically. The report contained 59
+keymap observations across 19 menus, including 30 visible, enabled, valid
+keycodes across 13 menus and 29 unbound controls. All values were representable.
+Counts are control observations and include repeated controls on the default
+and named pages. Six of the 82 unsupported candidate mods had a loose menu
+provider match, and one had valid-key observations (Fill Her Up - OStim
+Edition v0.5.4), which also appeared in the earlier co-save registration
+measurement. The replacement manager's full roster remains unverified:
+160 attached scripts were observed, and 46 registrations were validated.
+Menu Maid 2's expanded registry is the next coverage gap. The original ESS
+and co-save fingerprints matched after the controlled exit, with four save
+files present before and after the trial (#101).
+
+### Request and collect a bulk dump
+
+Use the same local build and temporary mod procedure as the runtime resolver.
+Generate a unique request for the selected co-save.
+
+```bash
+python -m tools.probe_mcm_keymaps request '/path/to/selected-save.skse' \
+  --output dist/discovery/mcm-request.txt
+```
+
+1. Copy the request to `SKSE/Plugins/KeybindDiscovery/mcm-request.txt` in the
+   temporary MO2 mod, alongside the same DLL used for recipient resolution.
+   Retain a private copy of the original request.
+2. Launch Skyrim through SKSE in the matching profile and load the selected
+   save. Acknowledge any startup notifications so the game can run with the
+   Journal closed. The traversal opens each registered configuration
+   programmatically. If a notification blocks the readiness window, create
+   a fresh request and reload the same save after preserving the diagnostic.
+3. Collect `SKSE/Plugins/KeybindDiscovery/mcm-runtime.json` from virtual Data.
+   MO2 may write the report to Overwrite. Exit without saving and remove the
+   temporary files after collecting evidence.
+4. Validate the report against the original request and co-save.
+
+```bash
+python -m tools.probe_mcm_keymaps report '/path/to/selected-save.skse' \
+  --request dist/discovery/mcm-request.txt \
+  --runtime-json '/path/to/mcm-runtime.json' \
+  --output dist/discovery/mcm-analysis.json
+```
+
+Supply `--modlist`, `--mods` and `--inventory` together to compare provisional
+script and form providers against the existing candidate inventory. The
+request ID distinguishes reports from separate runs of the same save. The
+DLL echoes the co-save digest, so the operator verifies the actual save load.
+
+The report preserves raw key codes, sentinel values, option flags and state
+names, including the default page at index `-1`. Labels can be untranslated
+localization tokens. A menu may populate controls through custom Flash UI or
+set a key value afterwards via `SetKeyMapOptionValue`, which only updates the
+Flash UI in stock SkyUI. A callback can also wait for a visible message dialog.
+The capture measures the descriptors produced in the Papyrus page buffers.
+The prototype polls the VM on SKSE's main-thread task queue following a
+successful-load notification. It assumes serialized save-load notifications
+and an otherwise quiescent menu during each buffer read. Concurrent
+mod-specific refresh logic can change the observed controls.
+See [SkyUI's configuration base](https://github.com/schlangster/skyui/blob/835428728e2305865e220fdfc99d791434955eb1/dist/Data/Scripts/Source/SKI_ConfigBase.psc)
+and [SKSE's UI invocation implementation](https://github.com/ianpatt/skse64/blob/master/skse64/PapyrusUI.cpp#L47-L63)
+(fetched 2026-12-27).
+
+The previous source-family measurement identified 25 keymap-marker candidates
+with no valid-key form-provider match. Compare collected keymap descriptors
+against rendered menu controls and co-save registration evidence before
+introducing them into the scanner. A displayed label and keycode establish the
+configured control. Recipient ownership, actual event handling, chords and
+context may still require corroboration. The bulk-dump requirements and live
+verification are tracked in #101.
+
+## Verification scope
+
+The synthetic cases in [test_skse_registration.py](../../tests/test_skse_registration.py),
+[test_registration_probe.py](../../tests/test_registration_probe.py) and
+[test_mcm_keymap_probe.py](../../tests/test_mcm_keymap_probe.py) cover
+format boundaries, malformed data, full/light/dynamic handles, independent
+loose provider attribution for form and script names, runtime response matching,
+PEX source-marker counts, MCM capture evidence and partial report handling.
+Run them from the repository root. The native protocol test checks request
+parsing, keymap type and flag decoding, numeric values and JSON serialization.
+
+```bash
+python -m unittest tests.test_skse_registration tests.test_registration_probe tests.test_mcm_keymap_probe -v
+ctest --test-dir dist/skse-discovery-build -C Debug --output-on-failure
+```
+
+The native debug DLL compiled locally. Live verification and its measured
+coverage remain tracked under #101. Use the diagnostic outputs to evaluate
+candidate integrations with the main scanner and conflict engine.
